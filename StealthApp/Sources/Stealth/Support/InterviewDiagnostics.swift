@@ -1,0 +1,56 @@
+import Foundation
+import CryptoKit
+
+/// Lightweight structured diagnostics wrapper around DebugLog for interview operations.
+public enum InterviewDiagnostics {
+    public static func logKnowledgeLoaded(itemCount: Int, categoryCount: Int, durationMs: Double) {
+        DebugLog.log(String(
+            format: "KNOWLEDGE loaded items=%d categories=%d duration_ms=%.1f",
+            itemCount,
+            categoryCount,
+            durationMs
+        ))
+    }
+
+    public static func logKnowledgeFailed(reason: String) {
+        DebugLog.log("KNOWLEDGE failed reason=\"\(reason)\"")
+    }
+
+    public static func logQuestionAssembled(question: AssembledQuestion) {
+        let hash = shortHash(of: question.text)
+        DebugLog.log("QUESTION assembled lines=\(question.lineCount) chars=\(question.text.count) scenario=\(question.containsScenarioCue) hash=\(hash)")
+    }
+
+    public static func logQuestionRouted(route: QuestionRoute) {
+        let secondaries = route.secondary.map { $0.rawValue }.sorted().joined(separator: ",")
+        DebugLog.log("QUESTION routed primary=\(route.primary.rawValue) secondary=[\(secondaries)]")
+    }
+
+    public static func logRetrieval(
+        itemIDs: [String],
+        evidenceCount: Int,
+        boundariesCount: Int,
+        durationMs: Double
+    ) {
+        DebugLog.log(String(
+            format: "RETRIEVAL items=[%@] evidence=%d boundaries=%d duration_ms=%.1f",
+            itemIDs.joined(separator: ","),
+            evidenceCount,
+            boundariesCount,
+            durationMs
+        ))
+    }
+
+    public static func logAnswerRequest(itemCount: Int, promptChars: Int) {
+        DebugLog.log("ANSWER request items=\(itemCount) prompt_chars=\(promptChars)")
+    }
+
+    public static func logFirstTokenLatency(latencyMs: Double) {
+        DebugLog.log(String(format: "ANSWER first_token latency_ms=%.0f", latencyMs))
+    }
+
+    private static func shortHash(of text: String) -> String {
+        let digest = Insecure.SHA1.hash(data: Data(text.utf8))
+        return digest.prefix(4).map { String(format: "%02x", $0) }.joined()
+    }
+}

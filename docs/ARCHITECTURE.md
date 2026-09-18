@@ -27,34 +27,48 @@ Two audio sources each run their own Realtime WebSocket session and feed a singl
 ┌─────────────────────────┐        24kHz PCM16         ┌───────────────────────────────┐
 │ AudioCaptureManager     │ ─── onPCM16(Data) ───────▶ │ RealtimeClient(.them)         │
 │ (ScreenCaptureKit)      │                            │  • WebSocket → OpenAI Realtime│
-└─────────────────────────┘                            │  • transcription + suggestions│
-                                                        └───────────────┬───────────────┘
-┌─────────────────────────┐        24kHz PCM16                          │ deltas / completed / suggestion
+└─────────────────────────┘                            │  • live transcription         │
+                                                       └───────────────┬───────────────┘
+┌─────────────────────────┐        24kHz PCM16                          │ deltas / completed
 │ MicCaptureManager       │ ─── onPCM16(Data) ───────▶ ┌────────────────┴──────────────┐
 │ (AVAudioEngine + AEC)   │                            │ RealtimeClient(.you)          │
 └─────────────────────────┘                            │  • transcription only         │
-                                                        └───────────────┬───────────────┘
-                                                                        │
-                              ┌─────────────────────────────────────────┴──────────┐
-                              ▼                                                      ▼
-                    ┌──────────────────┐   requestSuggestion(context)   ┌────────────────────┐
-   ⌥Space  ───────▶ │ AppCoordinator   │ ─────────────────────────────▶ │ SuggestionStore    │
-                    │ (wires pipeline) │                                └─────────┬──────────┘
-                    └────────┬─────────┘                                          │
-                             │ commit / partial                                   │
-                             ▼                                                     ▼
-                    ┌──────────────────┐                              ┌────────────────────┐
-                    │ TranscriptStore  │ ───────────────────────────▶ │ OverlayView        │
-                    │ (You/Them lines) │                              │ (NSPanel, stealth) │
-                    └────────┬─────────┘                              └────────────────────┘
-                             │ on stop
-                             ▼
-                    ┌──────────────────┐
-                    │ SessionStore     │  (local history of past meetings)
-                    └──────────────────┘
+                                                       └───────────────┬───────────────┘
+                                                                       │
+                               ┌───────────────────────────────────────┴───────────────┐
+                               ▼                                                       │
+                     ┌──────────────────┐                                              │
+                     │ TranscriptStore  │ ◀────────────────────────────────────────────┘
+                     │ (You/Them lines) │
+                     └────────┬─────────┘
+                              │ completed lines
+                              ▼
+                     ┌────────────────────┐
+    ⌥Space  ───────▶ │ QuestionAssembler  │ (turn & scenario reconstruction)
+                     └────────┬───────────┘
+                              ▼
+                     ┌────────────────────┐
+                     │   QuestionRouter   │ (rule-based intent classification)
+                     └────────┬───────────┘
+                              ▼
+                     ┌────────────────────┐     in-memory     ┌────────────────────────┐
+                     │ KnowledgeRetriever │ ◀──────────────── │ KnowledgeStore (RAM)   │
+                     └────────┬───────────┘    deterministic  │ (from knowledge.json)  │
+                              ▼                               └────────────────────────┘
+                     ┌────────────────────┐
+                     │   PromptBuilder    │ (grounded compact prompt + boundaries)
+                     └────────┬───────────┘
+                              ▼ requestSuggestion(instructions, inputText)
+                     ┌────────────────────┐
+                     │ RealtimeClient     │
+                     └────────┬───────────┘
+                              ▼ deltas
+                     ┌────────────────────┐
+                     │  SuggestionStore   │ ───▶ OverlayView (NSPanel, stealth)
+                     └────────────────────┘
 ```
 
-`AppCoordinator` is the **single source of truth** and the wiring hub — it owns the stores, both capture managers, and both Realtime clients, and connects their callbacks.
+`AppCoordinator` is the **single source of truth** and the wiring hub — it owns the stores, knowledge engine, interview pipeline, capture managers, and Realtime clients.
 
 ## Module map
 
@@ -63,8 +77,17 @@ All source lives under `StealthApp/Sources/Stealth/`.
 | Path | Responsibility |
 |---|---|
 | `StealthApp.swift` | `@main`. `MenuBarExtra` + `AppDelegate` (owns the overlay panel, global hotkeys, settings window). |
+| **Knowledge/** | |
+| `KnowledgeItem.swift` | Core models: `QuestionType`, `KnowledgeItem`, `KnowledgeDocument`, `RetrievedKnowledge`. |
+| `KnowledgeStore.swift` | Loads bundled `knowledge.json` once into RAM at startup; builds in-memory indexes and manages safe mode. |
+| `KnowledgeRetriever.swift` | Deterministic in-memory evidence scoring, boundary force-inclusion, diversity selection. |
+| `TextNormalizer.swift` | Pure shared normalization and tokenization helper. |
+| **Interview/** | |
+| `QuestionAssembler.swift` | Reconstructs conversational turns and multi-line scenarios across VAD transcript chunks. |
+| `QuestionRouter.swift` | Rule-based classifier mapping question intent to `QuestionRoute` with strict precedence. |
+| `PromptBuilder.swift` | Centralized prompt construction using only retrieved evidence, boundaries, and transferable bridges. |
 | **Stores/** | |
-| `AppCoordinator.swift` | Pipeline wiring + lifecycle. Owns everything; exposes app state to the UI (`@MainActor ObservableObject`). |
+| `AppCoordinator.swift` | Pipeline wiring + lifecycle. Coordinates `QuestionAssembler -> QuestionRouter -> KnowledgeRetriever -> PromptBuilder -> RealtimeClient`. |
 | `TranscriptStore.swift` | `[TranscriptLine{speaker, at, content}]` plus per-speaker streaming partials. Updated immutably. |
 | `SuggestionStore.swift` | Latest suggested reply + loading / error state. |
 | `SessionStore.swift` / `SessionRecord.swift` | Local history of past listening sessions. |
@@ -72,7 +95,7 @@ All source lives under `StealthApp/Sources/Stealth/`.
 | `AudioCaptureManager.swift` | System audio via ScreenCaptureKit → 24 kHz PCM16, emitted via `onPCM16`. |
 | `MicCaptureManager.swift` | Mic via AVAudioEngine (+ optional AEC / voice processing) → 24 kHz PCM16. |
 | **Realtime/** | |
-| `RealtimeClient.swift` | One WebSocket session: connect, configure transcription, stream audio up, surface transcript deltas/completions, and (for the `.them` client) request suggestions. |
+| `RealtimeClient.swift` | WebSocket transport: connect, configure transcription, stream audio, emit transcript and suggestion deltas, measure first-token latency. |
 | **Overlay/** | |
 | `OverlayWindow.swift` | The stealth `NSPanel` — `sharingType = .none`, floating, all Spaces, draggable, resizable. |
 | `OverlayView.swift` | SwiftUI: scrollable transcript + suggestion card + resize handle. |
@@ -84,7 +107,8 @@ All source lives under `StealthApp/Sources/Stealth/`.
 | `HistoryView.swift` | Browse saved sessions. |
 | `KeyRecorderView.swift` | Record a custom hotkey combo. |
 | **Support/** | |
-| `Config.swift` | All tuning knobs (model, sample rate, VAD, limits, prompts). Start here to tune behavior. |
+| `InterviewDiagnostics.swift` | Structured diagnostic logging (KNOWLEDGE loaded, QUESTION assembled/routed, RETRIEVAL, latency). |
+| `Config.swift` | All tuning knobs (model, sample rate, VAD, limits, prompts). |
 | `KeychainStore.swift` | OpenAI key in the macOS Keychain (never on disk). |
 | `AppInfo.swift` | Reads version/build from the bundle (the build number shown in the UI). |
 | `DebugLog.swift` | File logger → `~/Library/Logs/Stealth/stealth.log`. |

@@ -65,11 +65,15 @@ Stealth runs **two independent audio pipelines**, each with its own OpenAI Realt
 System audio (ScreenCaptureKit)  → RealtimeClient(speaker: .them) ─┐
 Microphone   (AVAudioEngine+AEC)  → RealtimeClient(speaker: .you)  ─┤
                                                                     ├→ TranscriptStore (speaker-labelled, timestamped)
-[⌥Space hotkey] → systemRealtime.requestSuggestion(context) ───────┴→ SuggestionStore → OverlayView card
+[⌥Space hotkey] ───────────────────────────────────────────────────┴→ QuestionAssembler → QuestionRouter
+                                                                          → KnowledgeRetriever (RAM KnowledgeStore)
+                                                                          → PromptBuilder
+                                                                          → systemRealtime.requestSuggestion()
+                                                                          → SuggestionStore → OverlayView card
 ```
 
 - Both audio sources are downsampled to **24 kHz mono PCM16** and streamed over WebSocket to the **OpenAI Realtime API** (model `gpt-realtime`, transcription `gpt-4o-transcribe`).
-- Only the `.them` client generates **reply suggestions** — it gets a rolling transcript window as context when you press the hotkey.
+- On `⌥Space`, the app reconstructs the current interviewer turn (`QuestionAssembler`), classifies intent (`QuestionRouter`), retrieves verified evidence and explicit boundaries from in-memory `KnowledgeStore` (`KnowledgeRetriever`), builds a grounded compact prompt (`PromptBuilder`), and streams the answer back.
 - The overlay renders the live transcript plus the latest suggestion card.
 
 See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for the full technical reference, data flow, and the hard-won gotchas from live bring-up.
@@ -148,22 +152,30 @@ After editing, re-run `./run.sh` and confirm the **build number** (shown in the 
 Stealth/
 ├── README.md                 ← you are here
 ├── CLAUDE.md                 ← agent/dev context for the codebase
-├── docs/ARCHITECTURE.md      ← full technical reference
+├── docs/                     ← technical reference, design & implementation plans
+│   ├── ARCHITECTURE.md
+│   ├── INTERVIEW_ASSIST_DESIGN.md
+│   └── IMPLEMENTATION_PLAN.md
 ├── tasks/                    ← working notes (todo, lessons)
 └── StealthApp/
     ├── project.yml           ← xcodegen spec (source of truth for the Xcode project)
     ├── run.sh                ← build + sign + install to /Applications + launch
     ├── setup-signing.sh      ← one-time stable signing identity
-    ├── Resources/            ← Info.plist, entitlements
-    └── Sources/Stealth/
-        ├── StealthApp.swift        ← @main, MenuBarExtra + AppDelegate
-        ├── Audio/                  ← ScreenCaptureKit + mic capture
-        ├── Realtime/               ← OpenAI Realtime WebSocket client
-        ├── Stores/                 ← AppCoordinator + transcript/suggestion/session state
-        ├── Overlay/                ← the stealth NSPanel + SwiftUI overlay
-        ├── Hotkeys/                ← global Carbon hotkeys
-        ├── Settings/               ← API key entry, tone, history
-        └── Support/                ← Config, Keychain, DebugLog, AppInfo
+    ├── Resources/
+    │   ├── Info.plist, entitlements
+    │   └── Knowledge/        ← Matrix.md, knowledge.json
+    ├── Sources/Stealth/
+    │   ├── StealthApp.swift        ← @main, MenuBarExtra + AppDelegate
+    │   ├── Audio/                  ← ScreenCaptureKit + mic capture
+    │   ├── Knowledge/              ← KnowledgeItem, KnowledgeStore, KnowledgeRetriever
+    │   ├── Interview/              ← QuestionAssembler, QuestionRouter, PromptBuilder
+    │   ├── Realtime/               ← OpenAI Realtime WebSocket client
+    │   ├── Stores/                 ← AppCoordinator + transcript/suggestion/session state
+    │   ├── Overlay/                ← the stealth NSPanel + SwiftUI overlay
+    │   ├── Hotkeys/                ← global Carbon hotkeys
+    │   ├── Settings/               ← API key entry, tone, history
+    │   └── Support/                ← Config, Keychain, DebugLog, AppInfo, InterviewDiagnostics
+    └── Tests/StealthTests/         ← Pure logic XCTest suite (retrieval, assembly, routing, prompt)
 ```
 
 ## Troubleshooting
