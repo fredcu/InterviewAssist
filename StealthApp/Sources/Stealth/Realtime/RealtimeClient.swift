@@ -192,7 +192,7 @@ final class RealtimeClient: NSObject, ObservableObject {
         }
         let task: String
         switch mode {
-        case .reply: task = "Suggest my spoken reply now."
+        case .reply: task = "Answer the exact current interview question in the most recent Them: line. Do not replace it with a generic framework."
         case .recap: task = "Recap the conversation so far."
         case .followUp: task = "Suggest one follow-up question I could ask."
         }
@@ -216,6 +216,7 @@ final class RealtimeClient: NSObject, ObservableObject {
         ---
         \(context.isEmpty ? "(no speech captured yet)" : context)
         ---
+        Treat the most recent Them: line as the CURRENT interview question unless the transcript clearly shows otherwise.
         \(task)
         """
 
