@@ -197,4 +197,44 @@ final class KnowledgeRetrieverTests: XCTestCase {
         XCTAssertFalse(retrieved.itemIDs.contains("procurement.paper-cups"), "Unrelated item procurement.paper-cups must not be retrieved")
         XCTAssertFalse(retrieved.itemIDs.contains("procurement.supplier-exit"), "Unrelated item procurement.supplier-exit must not be retrieved")
     }
+
+    func testSupplierDelayScenarioRetrieval() {
+        let text = """
+        Imagine a key supplier tells you production will be delayed by two weeks. \
+        You have customer orders due next week and inventory is already low. \
+        What would you do?
+        """
+        let question = AssembledQuestion(
+            text: text,
+            lineCount: 3,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: true
+        )
+        let route = router.classify(text)
+
+        XCTAssertEqual(route.primary, .scenario, "Expected route primary to be .scenario, got: \(route.primary)")
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        XCTAssertTrue(
+            retrieved.itemIDs.contains("planning.supply-core"),
+            "Expected planning.supply-core in retrieved items: \(retrieved.itemIDs)"
+        )
+
+        let joinedEvidence = retrieved.evidence.joined(separator: " ")
+        let containsRecoveryOption = joinedEvidence.contains("refurbishment") ||
+            joinedEvidence.contains("reallocation") ||
+            joinedEvidence.contains("Temporary substitutes") ||
+            joinedEvidence.contains("Selective air freight") ||
+            joinedEvidence.contains("corrective actions")
+        XCTAssertTrue(
+            containsRecoveryOption,
+            "Expected retrieved evidence to contain at least one verified supply-continuity recovery option, got: \(retrieved.evidence)"
+        )
+
+        // Ensure no unverified claims exist in evidence
+        XCTAssertFalse(joinedEvidence.contains("SAP"), "Must not claim SAP in evidence")
+        XCTAssertFalse(joinedEvidence.contains("Oracle"), "Must not claim Oracle in evidence")
+    }
 }

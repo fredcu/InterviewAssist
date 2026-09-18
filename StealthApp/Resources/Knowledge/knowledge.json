@@ -309,7 +309,8 @@
       "category": "planning",
       "questionTypes": [
         "personalExperience",
-        "hypothetical"
+        "hypothetical",
+        "scenario"
       ],
       "topics": [
         "supply planning",
@@ -320,14 +321,31 @@
         "air freight",
         "moq",
         "container",
-        "stock balancing"
+        "stock balancing",
+        "supplier delay",
+        "supplier delays",
+        "supply delay",
+        "supply shortage",
+        "shortage",
+        "stockout",
+        "supply continuity",
+        "expedite",
+        "expediting",
+        "urgent supply",
+        "customer orders",
+        "delayed purchase order"
       ],
       "aliases": [
         "supply plan",
         "replenishment planning",
         "order planning",
         "interstate replenishment",
-        "po tracking"
+        "po tracking",
+        "production delay",
+        "delayed supplier",
+        "stockout mitigation",
+        "shortage recovery",
+        "supplier delay recovery"
       ],
       "evidence": [
         "Balanced demand against stock on hand, open POs, supplier lead times, MOQ, factory cut-off dates, and container-loading constraints.",
@@ -335,14 +353,21 @@
         "Commonly tracked 20 to 30 active open POs across supplier acknowledgement, production readiness, vessel booking, and ETA tracking.",
         "Coordinated interstate replenishment and stock balancing across NSW, QLD, VIC, WA, and SA branches.",
         "Reduced emergency air freight shipments from 10+ per year to approximately 2 to 3 per year through proactive exception management and earlier PO placement.",
-        "Supported refurbishment requirement planning when finished-goods shortages existed."
+        "Supported refurbishment requirement planning when finished-goods shortages existed.",
+        "Supplier-delay recovery options included increased refurbishment output where applicable.",
+        "Group/global stock reallocation was considered where available.",
+        "Temporary substitutes could be used only after approval from Engineering/Product and Operations.",
+        "Selective air freight was used only when justified.",
+        "Material corrective actions were proposed for management approval and executed within delegated authority."
       ],
       "outcomes": [
         "Reduced emergency air freight from more than 10 occurrences per year to approximately 2 to 3 per year through proactive exception management."
       ],
       "boundaries": [
         "No factory or production scheduling ownership.",
-        "Supported refurbishment requirements planning, but did not run factory production schedules."
+        "Supported refurbishment requirements planning, but did not run factory production schedules.",
+        "Temporary substitutes require Engineering/Product and Operations sign-off; do not approve product changes independently.",
+        "Material corrective actions and air freight expenditure outside delegated authority require management approval."
       ],
       "bridges": [
         "Supply planning across multi-location distribution networks, managing supplier constraints and container economics."

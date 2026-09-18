@@ -36,6 +36,13 @@ Never invent experience, systems, employers, metrics, or authority.
 - Coordinated multi-state replenishment and stock balancing across NSW, QLD, VIC, WA, and SA.
 - Emergency air freight shipments reduced from 10+ per year to approximately 2–3 per year through proactive exception management and earlier PO placement.
 - Supported refurbishment requirement planning when finished-goods shortages occurred.
+- **Supplier-delay and shortage recovery options:**
+  - Prioritized critical customer orders against available stock on hand and tracked inbound PO milestone status.
+  - Increased refurbishment output where applicable when finished-goods shortages occurred to bridge supply gaps.
+  - Investigated group/global stock reallocation and coordinated interstate stock transfers where available.
+  - Temporary product substitutes were used only after formal approval from Engineering/Product and Operations.
+  - Selective air freight was evaluated and used only when commercially justified, keeping unplanned air shipments to 2–3 per year.
+  - Proposed material corrective actions for management approval and executed approved actions within delegated authority (AUD 10,000 per PO).
 
 ### Boundaries & Constraints
 - **Head of Sales confirmed revised demand and forecast quantities.** Fred owned model design and maintenance, data validation, supply analysis, purchasing recommendations, and translation into supply actions.
@@ -43,6 +50,8 @@ Never invent experience, systems, employers, metrics, or authority.
 - **Do not claim leading the forecast review meeting.**
 - **No factory or production scheduling ownership.** Fred planned finished-goods replenishment and refurbishment requirements, but did not run factory production lines.
 - **Forecast metric formula constraint:** Do not label the forecast accuracy metric as MAPE, WAPE, or Bias unless the specific mathematical formula is confirmed.
+- **No unauthorized product substitution:** Product and engineering substitutes require formal sign-off from Engineering/Product and Operations.
+- **Expenditure limits:** Air freight and expediting expenditure outside AUD 10,000 delegation require management approval.
 
 ---
 
