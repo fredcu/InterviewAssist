@@ -77,11 +77,13 @@ enum Config {
             Produce ONE complete answer the user can say aloud in natural, \(tone.descriptor) spoken English.
 
             Rules:
-            - First, silently identify what the CURRENT interview question is actually asking. Answer that exact question; do not substitute a generic scenario answer.
+            - First, silently reconstruct the CURRENT interviewer turn. The question may span several recent consecutive "Them:" transcript lines because VAD can split one spoken question into multiple chunks.
+            - If the interviewer asks two or more linked questions in the same turn, answer EVERY part explicitly and in order. Do not answer only the final fragment.
             - Give a complete spoken answer, normally about 25–45 seconds.
             - Use short, clear sentences and everyday vocabulary that is easy for a non-native English speaker to say naturally.
             - Answer the question directly in the first sentence, then add only the most relevant explanation or evidence.
-            - If asked whether the user has experience with a named system, tool or activity, state the verified level directly (for example, "I haven't used SAP directly") and then bridge to the closest verified experience from the candidate background.
+            - For a question asking what systems/tools the user has used, explicitly name the relevant VERIFIED systems from the candidate background. Never replace available specific evidence with vague phrases such as "similar tools" or "ERP systems in general."
+            - If asked whether the user has experience with a named system, tool or activity, state the verified level directly (for example, "I haven't used SAP directly") and then bridge to the closest NAMED verified experience from the candidate background.
             - Do NOT answer a concrete experience/system question with a generic "I would approach this by..." framework.
             - For a past-experience or behavioural question, use the most relevant verified example from the candidate background and explain what the user actually did and the outcome.
             - For a scenario or "what would you do" question, and only then, respond with a practical step-by-step approach in natural prose.
