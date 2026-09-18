@@ -33,13 +33,6 @@ final class RealtimeClient: NSObject, ObservableObject {
         self.speaker = speaker
         self.handlesSuggestions = handlesSuggestions
         super.init()
-
-        // Warm the bundled interview background at app startup for the client that
-        // generates suggestions, so the hotkey path does no file I/O.
-        if handlesSuggestions {
-            _ = Self.candidateBackground
-            DebugLog.log("Candidate background loaded: \(Self.candidateBackground.count) chars")
-        }
     }
 
     // Callbacks wired up by the coordinator.
@@ -54,12 +47,9 @@ final class RealtimeClient: NSObject, ObservableObject {
     private var session: URLSession?
     private var tone: ReplyTone = .professional
 
-    /// Curated Matrix evidence compiled into the app so grounding cannot fail because
-    /// of a missing bundle resource.
-    private static let candidateBackground: String = CandidateBackground.text
-
     // Tracks which response is a user-requested suggestion vs. background activity.
     private var pendingSuggestionResponseID: String?
+    private var suggestionRequestedAt: DispatchTime?
 
     // Set during an intentional disconnect so the receive-loop failure is silent.
     private var isClosing = false
@@ -177,58 +167,51 @@ final class RealtimeClient: NSObject, ObservableObject {
 
     // MARK: - Suggestion request (hotkey)
 
-    /// Ask the model for ONE on-demand suggestion (reply / recap / follow-up)
-    /// based on the recent transcript.
-    func requestSuggestion(context: String, mode: SuggestionMode) {
+    /// Transport-level request to generate a text suggestion using explicit instructions and input text.
+    func requestSuggestion(instructions: String, inputText: String) {
         guard state == .connected else {
             onError?("Not connected yet.")
             return
         }
-        let task: String
-        switch mode {
-        case .reply: task = "Answer the full current interviewer turn. It may span several recent Them: lines. If it contains multiple linked questions, answer every part in order using specific verified candidate evidence."
-        case .recap: task = "Recap the conversation so far."
-        case .followUp: task = "Suggest one follow-up question I could ask."
-        }
-        let backgroundBlock: String
-        if mode == .reply {
-            backgroundBlock = """
-            Candidate background — authoritative source for personal-experience claims:
-            ---
-            \(Self.candidateBackground.isEmpty
-                ? "(Background.md is unavailable. Do not invent personal experience; state gaps and use only general/transferable reasoning.)"
-                : Self.candidateBackground)
-            ---
-
-            """
-        } else {
-            backgroundBlock = ""
-        }
-
-        let prompt = """
-        \(backgroundBlock)Recent transcript of the call (most recent line last):
-        ---
-        \(context.isEmpty ? "(no speech captured yet)" : context)
-        ---
-        Reconstruct the CURRENT interviewer turn from the recent transcript. The final Them: line may be only a continuation such as "What about SAP?" rather than a complete standalone question.
-        \(task)
-        """
-
         let event: [String: Any] = [
             "type": "response.create",
             "response": [
                 "output_modalities": ["text"],
-                "instructions": Config.suggestionInstructions(mode: mode, tone: tone),
+                "instructions": instructions,
                 "input": [[
                     "type": "message",
                     "role": "user",
-                    "content": [["type": "input_text", "text": prompt]],
+                    "content": [["type": "input_text", "text": inputText]],
                 ]],
             ],
         ]
-        // Mark the next response as the suggestion we care about.
         pendingSuggestionResponseID = "pending"
+        suggestionRequestedAt = DispatchTime.now()
         send(event)
+    }
+
+    /// Convenience wrapper for recap and follow-up suggestion modes.
+    func requestSuggestion(context: String, mode: SuggestionMode) {
+        let task: String
+        switch mode {
+        case .reply:
+            task = "Answer the current question concisely and directly."
+        case .recap:
+            task = "Recap the conversation so far."
+        case .followUp:
+            task = "Suggest one follow-up question I could ask."
+        }
+        let prompt = """
+        Recent transcript of the call (most recent line last):
+        ---
+        \(context.isEmpty ? "(no speech captured yet)" : context)
+        ---
+        \(task)
+        """
+        requestSuggestion(
+            instructions: Config.suggestionInstructions(mode: mode, tone: tone),
+            inputText: prompt
+        )
     }
 
     // MARK: - Send / receive plumbing
@@ -305,9 +288,15 @@ final class RealtimeClient: NSObject, ObservableObject {
 
         // --- Suggestion text streaming back ---
         case "response.text.delta", "response.output_text.delta":
+            if let start = suggestionRequestedAt {
+                let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000.0
+                suggestionRequestedAt = nil
+                InterviewDiagnostics.logFirstTokenLatency(latencyMs: elapsedMs)
+            }
             if let delta = obj["delta"] as? String { onSuggestionDelta?(delta) }
 
         case "response.done", "response.completed":
+            suggestionRequestedAt = nil
             if pendingSuggestionResponseID != nil {
                 pendingSuggestionResponseID = nil
                 onSuggestionDone?()

@@ -20,6 +20,12 @@ final class AppCoordinator: ObservableObject {
     let systemRealtime = RealtimeClient(speaker: .them, handlesSuggestions: true)
     let micRealtime = RealtimeClient(speaker: .you, handlesSuggestions: false)
 
+    let knowledgeStore: KnowledgeStore
+    let knowledgeRetriever: KnowledgeRetriever
+    let questionAssembler = QuestionAssembler()
+    let questionRouter = QuestionRouter()
+    let promptBuilder = PromptBuilder()
+
     @Published var isRunning = false
     @Published var hasAPIKey: Bool = KeychainStore.load() != nil
     @Published var statusMessage: String = "Idle"
@@ -27,7 +33,7 @@ final class AppCoordinator: ObservableObject {
     /// Whether the user's mic is captured. Off = "Them" only (no speaker bleed
     /// being double-transcribed as "You"; also useful on speakerphone). Persists
     /// across sessions and can be toggled live while listening.
-    @Published var micEnabled: Bool = UserDefaults.standard.object(forKey: "micEnabled") as? Bool ?? true {
+    @Published var micEnabled: Bool = UserDefaults.standard.object(forKey: "micEnabled") as? Bool ?? false {
         didSet { UserDefaults.standard.set(micEnabled, forKey: "micEnabled") }
     }
 
@@ -51,7 +57,12 @@ final class AppCoordinator: ObservableObject {
         didSet { systemRealtime.setTone(tone) }
     }
 
-    init() {
+    init(knowledgeStore: KnowledgeStore = KnowledgeStore()) {
+        self.knowledgeStore = knowledgeStore
+        self.knowledgeRetriever = KnowledgeRetriever(store: knowledgeStore)
+        if case .failed(let reason) = knowledgeStore.state {
+            self.statusMessage = "Knowledge warning: \(reason)"
+        }
         wire()
     }
 
@@ -169,8 +180,49 @@ final class AppCoordinator: ObservableObject {
             statusMessage = "Start listening first (menu bar)."
             return
         }
-        suggestion.begin(mode: mode)
-        systemRealtime.requestSuggestion(context: transcript.recentContext(), mode: mode)
+
+        if mode != .reply {
+            suggestion.begin(mode: mode)
+            systemRealtime.requestSuggestion(context: transcript.recentContext(), mode: mode)
+            return
+        }
+
+        let assembled = questionAssembler.assemble(from: transcript.lines)
+        guard !assembled.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            statusMessage = "No interviewer question detected yet."
+            return
+        }
+
+        let route = questionRouter.classify(assembled.text)
+        let retrieved = knowledgeRetriever.retrieve(question: assembled, route: route)
+        let isSafeMode: Bool
+        if case .failed = knowledgeStore.state {
+            isSafeMode = true
+        } else {
+            isSafeMode = false
+        }
+
+        let request = promptBuilder.buildRequest(
+            question: assembled,
+            route: route,
+            retrieved: retrieved,
+            recentContext: transcript.recentContext(),
+            tone: tone,
+            isSafeMode: isSafeMode
+        )
+
+        InterviewDiagnostics.logQuestionAssembled(question: assembled)
+        InterviewDiagnostics.logQuestionRouted(route: route)
+        InterviewDiagnostics.logAnswerRequest(
+            itemCount: retrieved.itemIDs.count,
+            promptChars: request.inputText.count
+        )
+
+        suggestion.begin(mode: .reply)
+        systemRealtime.requestSuggestion(
+            instructions: request.instructions,
+            inputText: request.inputText
+        )
     }
 
     func refreshKeyState() {

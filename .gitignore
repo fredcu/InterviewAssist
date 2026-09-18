@@ -8,6 +8,7 @@ StealthApp/.signing/
 
 # ── Xcode / build artifacts ────────────────────────────
 build/
+build-test/
 DerivedData/
 *.xcodeproj          # generated from project.yml by xcodegen
 xcuserdata/
