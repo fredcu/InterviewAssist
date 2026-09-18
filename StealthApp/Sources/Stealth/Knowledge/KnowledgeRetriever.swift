@@ -59,7 +59,30 @@ public final class KnowledgeRetriever: Sendable {
 
         let normQuestion = TextNormalizer.normalize(question.text)
         let questionTokens = Set(TextNormalizer.tokenize(question.text))
-        let isWMSFocusedQuestion = (normQuestion.contains("wms") || normQuestion.contains("warehouse management system")) && !normQuestion.contains("erp")
+
+        let isWMSFocusedQuestion = normQuestion.contains("wms") ||
+            normQuestion.contains("warehouse management system") ||
+            normQuestion.contains("warehouse system")
+
+        let erpSpecificSignals: [String] = [
+            "erp",
+            "sap",
+            "oracle",
+            "dynamics",
+            "netsuite",
+            "salesforce",
+            "tsm",
+            "ufida",
+            "yonyou",
+            "pronto erp",
+            "ifs erp",
+            "enterprise resource planning"
+        ]
+        let hasERPSpecificReference = erpSpecificSignals.contains { signal in
+            TextNormalizer.phraseMatches(phrase: signal, in: normQuestion) || normQuestion.contains(signal)
+        }
+
+        let isWMSOnlyQuestion = isWMSFocusedQuestion && !hasERPSpecificReference
 
         // Step 1: Detect explicit boundary triggers
         var forceIncludedIDs = Set<String>()
@@ -89,7 +112,7 @@ public final class KnowledgeRetriever: Sendable {
                 if TextNormalizer.phraseMatches(phrase: topic, in: normQuestion) {
                     // WMS-domain relevance guard: generic "systems" in erp.systems.core does not score
                     // as a domain topic match for WMS-only questions.
-                    if item.id == "erp.systems.core" && (topic == "systems" || topic == "business systems") && isWMSFocusedQuestion {
+                    if item.id == "erp.systems.core" && (topic == "systems" || topic == "business systems") && isWMSOnlyQuestion {
                         continue
                     }
                     lexicalScore += 12
@@ -167,13 +190,13 @@ public final class KnowledgeRetriever: Sendable {
 
         // Regular candidate items clearing threshold or force-included
         let candidates = scoredItems.filter { scored in
-            if isWMSFocusedQuestion && scored.item.id == "profile.core" {
+            if isWMSOnlyQuestion && (scored.item.id == "profile.core" || scored.item.id == "erp.systems.core") {
                 return false
             }
             return !isBoundary(scored.item) && (scored.lexicalScore >= minPrePriorityScore || forceIncludedIDs.contains(scored.item.id))
         }.sorted { (a, b) -> Bool in
             // For a WMS-only question, prefer warehouse.wms
-            if isWMSFocusedQuestion {
+            if isWMSOnlyQuestion {
                 if a.item.id == "warehouse.wms" && b.item.id != "warehouse.wms" {
                     return true
                 }
@@ -261,10 +284,9 @@ public final class KnowledgeRetriever: Sendable {
 
             for ev in item.evidence {
                 // WMS-domain relevance guard:
-                // If erp.systems.core or other items are retrieved through generic lexical overlap for a WMS-only question,
-                // do not allow unrelated ERP platforms (NetSuite, Salesforce, UFIDA, Yonyou, TSM) to dominate.
+                // For a WMS-only question, do not allow unrelated ERP platforms (NetSuite, Salesforce, UFIDA, Yonyou, TSM) to dominate.
                 // Do NOT suppress IFS or Pronto names from the answer.
-                if isWMSFocusedQuestion {
+                if isWMSOnlyQuestion {
                     let evLower = ev.lowercased()
                     let isUnrelatedERP = evLower.contains("netsuite") ||
                         evLower.contains("salesforce") ||
@@ -290,7 +312,7 @@ public final class KnowledgeRetriever: Sendable {
             }
 
             for boundary in item.boundaries {
-                if item.id == "erp.systems.core" && isWMSFocusedQuestion {
+                if item.id == "erp.systems.core" && isWMSOnlyQuestion {
                     let bLower = boundary.lowercased()
                     if bLower.contains("sap") || bLower.contains("oracle") || bLower.contains("dynamics") {
                         continue
@@ -303,7 +325,7 @@ public final class KnowledgeRetriever: Sendable {
             }
 
             for bridge in item.bridges {
-                if item.id == "erp.systems.core" && isWMSFocusedQuestion {
+                if item.id == "erp.systems.core" && isWMSOnlyQuestion {
                     continue
                 }
                 if !seenBridges.contains(bridge) {

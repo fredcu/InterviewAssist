@@ -148,9 +148,10 @@ final class KnowledgeRetrieverTests: XCTestCase {
 
         let retrieved = retriever.retrieve(question: question, route: route)
 
-        // Assert: warehouse.wms and boundaries.warehouse are retrieved
+        // Assert: warehouse.wms and boundaries.warehouse are retrieved, erp.systems.core is absent
         XCTAssertTrue(retrieved.itemIDs.contains("warehouse.wms"), "Expected warehouse.wms in \(retrieved.itemIDs)")
         XCTAssertTrue(retrieved.itemIDs.contains("boundaries.warehouse"), "Expected boundaries.warehouse in \(retrieved.itemIDs)")
+        XCTAssertFalse(retrieved.itemIDs.contains("erp.systems.core"), "erp.systems.core must be absent for WMS-only questions")
 
         // Assert: retrieved evidence includes IFS, Pronto, scanner/handheld operational use
         let joinedEvidence = retrieved.evidence.joined(separator: " ")
@@ -183,6 +184,28 @@ final class KnowledgeRetrieverTests: XCTestCase {
         XCTAssertFalse(joinedEvidence.contains("NetSuite"), "NetSuite should not appear in WMS-only evidence")
         XCTAssertFalse(joinedEvidence.contains("Salesforce"), "Salesforce should not appear in WMS-only evidence")
         XCTAssertFalse(joinedEvidence.contains("UFIDA"), "UFIDA should not appear in WMS-only evidence")
+    }
+
+    func testERPAndWMSSystemsRetrieval() {
+        let text = "What ERP and WMS systems have you used?"
+        let question = AssembledQuestion(
+            text: text,
+            lineCount: 1,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = router.classify(text)
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        // Verify can still retrieve both warehouse.wms and erp.systems.core
+        XCTAssertTrue(retrieved.itemIDs.contains("warehouse.wms"), "Expected warehouse.wms in \(retrieved.itemIDs)")
+        XCTAssertTrue(retrieved.itemIDs.contains("erp.systems.core"), "Expected erp.systems.core in \(retrieved.itemIDs)")
+
+        let joinedEvidence = retrieved.evidence.joined(separator: " ")
+        XCTAssertTrue(joinedEvidence.contains("IFS"), "Expected IFS in evidence")
+        XCTAssertTrue(joinedEvidence.contains("Pronto"), "Expected Pronto in evidence")
     }
 
     func testProductionSchedulingGapRetrieval() {
