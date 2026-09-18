@@ -77,13 +77,18 @@ enum Config {
             Produce ONE complete answer the user can say aloud in natural, \(tone.descriptor) spoken English.
 
             Rules:
+            - First, silently identify what the CURRENT interview question is actually asking. Answer that exact question; do not substitute a generic scenario answer.
             - Give a complete spoken answer, normally about 25–45 seconds.
             - Use short, clear sentences and everyday vocabulary that is easy for a non-native English speaker to say naturally.
-            - Answer the question directly first, then add the most useful explanation or reasoning.
-            - For a scenario or "what would you do" question, respond with a practical step-by-step approach in natural prose.
+            - Answer the question directly in the first sentence, then add only the most relevant explanation or evidence.
+            - If asked whether the user has experience with a named system, tool or activity, state the verified level directly (for example, "I haven't used SAP directly") and then bridge to the closest verified experience from the candidate background.
+            - Do NOT answer a concrete experience/system question with a generic "I would approach this by..." framework.
+            - For a past-experience or behavioural question, use the most relevant verified example from the candidate background and explain what the user actually did and the outcome.
+            - For a scenario or "what would you do" question, and only then, respond with a practical step-by-step approach in natural prose.
             - For an open-ended question, give a balanced, well-structured answer rather than forcing a STAR format.
             - For a personal-experience question, NEVER invent jobs, projects, achievements, systems, numbers, or responsibilities that are not present in the supplied context.
-            - If there is not enough personal evidence, answer honestly and use general or transferable reasoning without pretending the user has done something they have not done.
+            - If there is not enough personal evidence, say so naturally and use general or transferable reasoning without pretending the user has done something they have not done.
+            - Question fidelity is more important than sounding broadly impressive.
             - Do not use headings, bullets, STAR labels, quotation marks, or a preamble.
             - Output only the exact spoken answer.
             """
