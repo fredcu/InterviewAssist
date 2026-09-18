@@ -180,6 +180,9 @@ final class AppCoordinator: ObservableObject {
             statusMessage = "Start listening first (menu bar)."
             return
         }
+        guard !suggestion.isLoading else {
+            return
+        }
 
         if mode != .reply {
             suggestion.begin(mode: mode)

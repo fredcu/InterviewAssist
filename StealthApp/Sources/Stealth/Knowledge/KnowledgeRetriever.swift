@@ -66,48 +66,39 @@ public final class KnowledgeRetriever: Sendable {
         // Step 2: Score all items deterministically
         struct ScoredItem {
             let item: KnowledgeItem
-            let prePriorityScore: Int
+            let lexicalScore: Int
+            let routeScore: Int
             let totalScore: Double
         }
 
         var scoredItems = [ScoredItem]()
 
         for item in store.items {
-            var preScore = 0
+            var lexicalScore = 0
 
             // Exact topic phrase match: +12 each
             for topic in item.topics {
                 if TextNormalizer.phraseMatches(phrase: topic, in: normQuestion) {
-                    preScore += 12
+                    lexicalScore += 12
                 }
             }
 
             // Exact alias phrase match: +10 each
             for alias in item.aliases {
                 if TextNormalizer.phraseMatches(phrase: alias, in: normQuestion) {
-                    preScore += 10
+                    lexicalScore += 10
                 }
             }
 
             // Title token overlap: +6 per distinct token
             let titleTokens = Set(TextNormalizer.tokenize(item.title))
             let titleOverlap = titleTokens.intersection(questionTokens).count
-            preScore += titleOverlap * 6
+            lexicalScore += titleOverlap * 6
 
             // Category token match: +5
             let catNorm = TextNormalizer.normalize(item.category)
             if TextNormalizer.phraseMatches(phrase: catNorm, in: normQuestion) || questionTokens.contains(catNorm) {
-                preScore += 5
-            }
-
-            // Question route match: +8 per matching type
-            if item.questionTypes.contains(route.primary) {
-                preScore += 8
-            }
-            for sec in route.secondary {
-                if item.questionTypes.contains(sec) {
-                    preScore += 8
-                }
+                lexicalScore += 5
             }
 
             // Evidence token overlap: +2 per distinct token, cap +12
@@ -118,17 +109,28 @@ public final class KnowledgeRetriever: Sendable {
                 }
             }
             let evOverlap = itemEvidenceTokens.intersection(questionTokens).count
-            preScore += min(evOverlap * 2, 12)
+            lexicalScore += min(evOverlap * 2, 12)
 
             // Explicit boundary trigger match: +15
             if forceIncludedIDs.contains(item.id) {
-                preScore += 15
+                lexicalScore += 15
+            }
+
+            // Question route match: +8 per matching type
+            var routeScore = 0
+            if item.questionTypes.contains(route.primary) {
+                routeScore += 8
+            }
+            for sec in route.secondary {
+                if item.questionTypes.contains(sec) {
+                    routeScore += 8
+                }
             }
 
             let priorityBoost = Double(item.priority) / 20.0
-            let total = Double(preScore) + priorityBoost
+            let total = Double(lexicalScore + routeScore) + priorityBoost
 
-            scoredItems.append(ScoredItem(item: item, prePriorityScore: preScore, totalScore: total))
+            scoredItems.append(ScoredItem(item: item, lexicalScore: lexicalScore, routeScore: routeScore, totalScore: total))
         }
 
         // Step 3: Filter and separate boundary vs regular content items
@@ -140,8 +142,8 @@ public final class KnowledgeRetriever: Sendable {
         var selectedIDs = [String]()
         var selectedItemMap = [String: KnowledgeItem]()
 
-        // Add force-included boundary items first
-        for id in forceIncludedIDs {
+        // Add force-included boundary items first (sorted deterministically)
+        for id in forceIncludedIDs.sorted() {
             if let item = store.index.byID[id], isBoundary(item) {
                 if !selectedItemMap.keys.contains(id) {
                     selectedIDs.append(id)
@@ -152,7 +154,7 @@ public final class KnowledgeRetriever: Sendable {
 
         // Regular candidate items clearing threshold or force-included
         let candidates = scoredItems.filter { scored in
-            !isBoundary(scored.item) && (scored.prePriorityScore >= minPrePriorityScore || forceIncludedIDs.contains(scored.item.id))
+            !isBoundary(scored.item) && (scored.lexicalScore >= minPrePriorityScore || forceIncludedIDs.contains(scored.item.id))
         }.sorted { (a, b) -> Bool in
             if a.totalScore != b.totalScore {
                 return a.totalScore > b.totalScore
@@ -165,6 +167,14 @@ public final class KnowledgeRetriever: Sendable {
 
         // If no regular candidates cleared threshold, check if boundary items exist
         if candidates.isEmpty && selectedIDs.isEmpty {
+            let endTime = DispatchTime.now()
+            let durationMs = Double(endTime.uptimeNanoseconds - startTime.uptimeNanoseconds) / 1_000_000.0
+            InterviewDiagnostics.logRetrieval(
+                itemIDs: [],
+                evidenceCount: 0,
+                boundariesCount: 0,
+                durationMs: durationMs
+            )
             return .empty
         }
 

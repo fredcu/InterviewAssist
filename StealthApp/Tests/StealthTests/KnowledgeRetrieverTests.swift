@@ -157,4 +157,44 @@ final class KnowledgeRetrieverTests: XCTestCase {
         let joinedBoundaries = retrieved.boundaries.joined(separator: " ")
         XCTAssertTrue(joinedBoundaries.contains("tender") || joinedBoundaries.contains("RFP") || joinedBoundaries.contains("RFT"), "Expected tender boundary in boundaries")
     }
+
+    func testRouteMatchAloneDoesNotQualifyItemIntoCandidates() {
+        // Query has zero lexical overlap with any knowledge items or triggers
+        let text = "xyzzy qux zebra alpha beta"
+        let question = AssembledQuestion(
+            text: text,
+            lineCount: 1,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        // Route matches questionTypes on multiple items (personalExperience / openEnded)
+        let route = QuestionRoute(primary: .personalExperience, secondary: [.openEnded])
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        // Route score (+8) alone must NOT qualify items into the candidate pool
+        XCTAssertTrue(retrieved.itemIDs.isEmpty, "Expected no items to be retrieved on zero lexical match, got: \(retrieved.itemIDs)")
+    }
+
+    func testLexicalSeparationExcludesUnrelatedRouteMatchingItems() {
+        // Question matches automation.bom-kit lexically and routes to personalExperience
+        let text = "Tell me about your Python script and BOM updates"
+        let question = AssembledQuestion(
+            text: text,
+            lineCount: 1,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = router.classify(text)
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        // Item with strong lexical match must be present
+        XCTAssertTrue(retrieved.itemIDs.contains("automation.bom-kit"), "Expected automation.bom-kit in \(retrieved.itemIDs)")
+
+        // Unrelated items sharing the personalExperience questionType must not be admitted
+        XCTAssertFalse(retrieved.itemIDs.contains("procurement.paper-cups"), "Unrelated item procurement.paper-cups must not be retrieved")
+        XCTAssertFalse(retrieved.itemIDs.contains("procurement.supplier-exit"), "Unrelated item procurement.supplier-exit must not be retrieved")
+    }
 }

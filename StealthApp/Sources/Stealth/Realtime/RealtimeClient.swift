@@ -303,6 +303,8 @@ final class RealtimeClient: NSObject, ObservableObject {
             }
 
         case "error":
+            suggestionRequestedAt = nil
+            pendingSuggestionResponseID = nil
             let err = obj["error"] as? [String: Any]
             let message = err?["message"] as? String ?? "Unknown realtime error"
             let code = err?["code"] as? String ?? "?"

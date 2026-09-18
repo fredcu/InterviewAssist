@@ -59,16 +59,6 @@ public final class QuestionAssembler: Sendable {
         "forecast accuracy"
     ]
 
-    public static let continuationSignals: [String] = [
-        "what about sap",
-        "and why",
-        "what happened next",
-        "how did you handle that",
-        "what was the result",
-        "anything else",
-        "what about forecasting"
-    ]
-
     public init() {}
 
     /// Assembles the current interviewer question from transcript lines.
