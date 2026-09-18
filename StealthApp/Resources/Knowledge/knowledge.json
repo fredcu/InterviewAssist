@@ -358,7 +358,7 @@
         "Group/global stock reallocation was considered where available.",
         "Temporary substitutes could be used only after approval from Engineering/Product and Operations.",
         "Selective air freight was used only when justified.",
-        "Material corrective actions were proposed for management approval and executed within delegated authority."
+        "Material corrective actions were proposed for management approval. Fred executed approved actions within delegated authority and coordinated other teams for actions outside his authority."
       ],
       "outcomes": [
         "Reduced emergency air freight from more than 10 occurrences per year to approximately 2 to 3 per year through proactive exception management."
@@ -367,7 +367,7 @@
         "No factory or production scheduling ownership.",
         "Supported refurbishment requirements planning, but did not run factory production schedules.",
         "Temporary substitutes require Engineering/Product and Operations sign-off; do not approve product changes independently.",
-        "Material corrective actions and air freight expenditure outside delegated authority require management approval."
+        "Material corrective actions, including selective air freight where applicable, were subject to management approval when outside Fred's delegated authority."
       ],
       "bridges": [
         "Supply planning across multi-location distribution networks, managing supplier constraints and container economics."
