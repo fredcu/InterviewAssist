@@ -7,7 +7,7 @@ struct StealthApp: App {
 
     var body: some Scene {
         // Menu-bar only — no dock icon (LSUIElement in Info.plist).
-        MenuBarExtra("Stealth", systemImage: appDelegate.coordinator.isRunning ? "waveform" : "waveform.slash") {
+        MenuBarExtra("InterviewAssist", systemImage: appDelegate.coordinator.isRunning ? "waveform" : "waveform.slash") {
             MenuContent(coordinator: appDelegate.coordinator,
                         openSettings: appDelegate.openSettings,
                         openHistory: appDelegate.openHistory,
@@ -47,7 +47,7 @@ private struct MenuContent: View {
 
         Button("History…") { openHistory() }
         Button("Settings…") { openSettings() }
-        Button("Quit Stealth") { NSApp.terminate(nil) }
+        Button("Quit InterviewAssist") { NSApp.terminate(nil) }
 
         Divider()
 
@@ -101,7 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let hosting = NSHostingController(rootView: SettingsView(coordinator: coordinator))
         let window = NSWindow(contentViewController: hosting)
-        window.title = "Stealth"
+        window.title = "InterviewAssist"
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
         window.center()
@@ -118,7 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let hosting = NSHostingController(rootView: HistoryView(store: coordinator.sessions))
         let window = NSWindow(contentViewController: hosting)
-        window.title = "Stealth — History"
+        window.title = "InterviewAssist — History"
         window.styleMask = [.titled, .closable, .resizable]
         window.isReleasedWhenClosed = false
         window.setContentSize(NSSize(width: 720, height: 460))
