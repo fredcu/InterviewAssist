@@ -192,7 +192,7 @@ final class RealtimeClient: NSObject, ObservableObject {
         }
         let task: String
         switch mode {
-        case .reply: task = "Answer the exact current interview question in the most recent Them: line. Do not replace it with a generic framework."
+        case .reply: task = "Answer the full current interviewer turn. It may span several recent Them: lines. If it contains multiple linked questions, answer every part in order using specific verified candidate evidence."
         case .recap: task = "Recap the conversation so far."
         case .followUp: task = "Suggest one follow-up question I could ask."
         }
@@ -216,7 +216,7 @@ final class RealtimeClient: NSObject, ObservableObject {
         ---
         \(context.isEmpty ? "(no speech captured yet)" : context)
         ---
-        Treat the most recent Them: line as the CURRENT interview question unless the transcript clearly shows otherwise.
+        Reconstruct the CURRENT interviewer turn from the recent transcript. The final Them: line may be only a continuation such as "What about SAP?" rather than a complete standalone question.
         \(task)
         """
 
