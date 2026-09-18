@@ -1,0 +1,1018 @@
+{
+  "schemaVersion": 1,
+  "generatedFrom": "Matrix.md",
+  "items": [
+    {
+      "id": "profile.core",
+      "title": "Fred Cao Professional Profile",
+      "category": "profile",
+      "questionTypes": [
+        "openEnded",
+        "factualBackground"
+      ],
+      "topics": [
+        "profile",
+        "background",
+        "experience",
+        "introduction",
+        "tell me about yourself",
+        "career"
+      ],
+      "aliases": [
+        "about yourself",
+        "who are you",
+        "overview",
+        "work history"
+      ],
+      "evidence": [
+        "Supply chain operator and analyst with practical experience across supply planning, inventory control, operational procurement, warehouse and WMS execution, ERP and UAT, logistics, master data, reporting, and automation.",
+        "Recent role at Culligan Australia (formerly Waterlogic Australia) from July 2019 to July 2026, progressing from warehouse/inventory operations to supply planning, operational procurement, forecasting, systems UAT, and process improvement.",
+        "Earlier role as Warehouse Manager at Phonix Holdings in Sydney from March 2014 to June 2019.",
+        "Earlier career as Test Automation Manager at UFIDA/Yonyou in Beijing from November 2003 to December 2012."
+      ],
+      "outcomes": [
+        "Seven-year track record of expanding responsibility across supply planning, inventory control, procurement, and systems at Culligan Australia."
+      ],
+      "boundaries": [
+        "Do not invent unverified employers, roles, or degrees.",
+        "Do not claim formal people management of the Culligan planning team."
+      ],
+      "bridges": [
+        "Combines deep hands-on warehouse and inventory operations with rigorous planning, data analysis, and systems UAT capabilities."
+      ],
+      "priority": 90
+    },
+    {
+      "id": "erp.systems.core",
+      "title": "ERP Systems and Enterprise Applications",
+      "category": "erp",
+      "questionTypes": [
+        "personalExperience",
+        "gapBridge"
+      ],
+      "topics": [
+        "erp",
+        "sap",
+        "pronto",
+        "ifs",
+        "netsuite",
+        "salesforce",
+        "ufida",
+        "yonyou",
+        "tsm",
+        "systems",
+        "business systems"
+      ],
+      "aliases": [
+        "enterprise resource planning",
+        "business system",
+        "business systems",
+        "erp experience",
+        "what erp",
+        "what systems"
+      ],
+      "evidence": [
+        "Worked extensively with Pronto 720 and later upgraded to Pronto Xi.",
+        "Worked with IFS across supply chain operations and UAT.",
+        "Hands-on experience with Salesforce for integration validation and supply chain business workflows.",
+        "Approximately two years hands-on experience with NetSuite, strictly within Stock and Inventory modules.",
+        "Earlier career experience with UFIDA/Yonyou ERP test automation.",
+        "Operational experience with legacy TSM system.",
+        "Validated Pronto integration with Smarter Freight for carrier dispatch, consignment data, and shipping labels."
+      ],
+      "outcomes": [
+        "Successfully navigated multiple enterprise ERP environments and upgrades without operational disruption."
+      ],
+      "boundaries": [
+        "No hands-on SAP experience.",
+        "No Oracle ERP experience.",
+        "No Microsoft Dynamics experience.",
+        "No SAP IBP/APO experience.",
+        "Do not claim technical ERP migration or data load ownership.",
+        "Do not claim coding ERP defect fixes.",
+        "Do not claim database administration."
+      ],
+      "bridges": [
+        "Deep cross-system experience across Pronto Xi, IFS, and NetSuite combined with extensive UAT testing makes onboarding to a new ERP such as SAP fast and straightforward."
+      ],
+      "priority": 100
+    },
+    {
+      "id": "erp.uat-migration",
+      "title": "ERP Transformation and UAT Leadership",
+      "category": "erp",
+      "questionTypes": [
+        "personalExperience",
+        "behavioural"
+      ],
+      "topics": [
+        "uat",
+        "migration",
+        "erp migration",
+        "system implementation",
+        "go live",
+        "hypercare",
+        "testing",
+        "sop",
+        "training"
+      ],
+      "aliases": [
+        "user acceptance testing",
+        "erp transformation",
+        "system rollout",
+        "system transition",
+        "system testing"
+      ],
+      "evidence": [
+        "Sole Supply Chain UAT representative over six months for the 2019 TSM-to-IFS migration, subsequently training interstate warehouse staff.",
+        "Represented Supply Chain in the 2022 to September 2024 IFS-to-Pronto 720 plus Salesforce transformation leading to September 2024 go-live.",
+        "Supported the 2025 Pronto 720 to Pronto Xi upgrade.",
+        "Designed and executed more than 200 UAT scenarios covering Purchasing, Inventory, Warehouse, and Manufacturing/BOM workflows.",
+        "Logged, triaged, and retested more than 50 defects and issues working alongside the Project Manager, IT, and external software developers.",
+        "Prepared and validated business migration data across item master, suppliers, BOMs, kits, inventory balances, open POs, pricing, and locations.",
+        "Authored 10 operational SOPs and trained approximately 8 key users across interstate branches."
+      ],
+      "outcomes": [
+        "Reduced post-go-live hypercare issues from over 30 per week to approximately 2 per week.",
+        "Achieved smooth operational sign-off and cutover across all supply chain departments."
+      ],
+      "boundaries": [
+        "Never describe the program as IFS to Pronto Xi; it was IFS to Pronto 720, followed by a later upgrade to Pronto Xi.",
+        "Developers performed technical data extraction, migration loads, and fix coding; Fred owned business preparation, scenario testing, defect validation, and user sign-off."
+      ],
+      "bridges": [
+        "Rigorous UAT methodology and business process validation directly transfer to any enterprise systems rollout or enhancement."
+      ],
+      "priority": 95
+    },
+    {
+      "id": "erp.serial-truncation",
+      "title": "Serial Number Truncation Defect Investigation",
+      "category": "erp",
+      "questionTypes": [
+        "behavioural",
+        "personalExperience"
+      ],
+      "topics": [
+        "serial truncation",
+        "defect",
+        "system issue",
+        "salesforce",
+        "pronto",
+        "integration",
+        "troubleshooting"
+      ],
+      "aliases": [
+        "serial number bug",
+        "field length issue",
+        "integration error",
+        "swap failure",
+        "system bug"
+      ],
+      "evidence": [
+        "Identified and investigated an integration defect where product serial numbers sent from Pronto were truncated in Salesforce, leading to warranty and field-swap failures.",
+        "Traced the transaction flow and JSON payload logs across the integration boundary to identify the character-length discrepancy in the target Salesforce field.",
+        "Compiled a comprehensive repair list of affected serial records for business remediation.",
+        "Collaborated with developers to adjust field parameters and verified data repair scripts before testing the live fix."
+      ],
+      "outcomes": [
+        "Resolved field-swap failures and restored accurate end-to-end serial traceability between Pronto and Salesforce."
+      ],
+      "boundaries": [
+        "Developers made the schema changes and ran backend repairs; Fred diagnosed the root cause, isolated the affected records, and validated the fix."
+      ],
+      "bridges": [
+        "Demonstrates root-cause investigation skills bridging operational workflows and IT/development teams."
+      ],
+      "priority": 90
+    },
+    {
+      "id": "erp.negative-stock",
+      "title": "Negative Stock Transaction Defect",
+      "category": "erp",
+      "questionTypes": [
+        "behavioural",
+        "personalExperience"
+      ],
+      "topics": [
+        "negative stock",
+        "inventory defect",
+        "transaction bug",
+        "reproduction",
+        "troubleshooting"
+      ],
+      "aliases": [
+        "negative inventory",
+        "stock anomaly",
+        "transaction error"
+      ],
+      "evidence": [
+        "Uncovered a recurring inventory defect where certain technician transaction sequences resulted in negative stock balances.",
+        "Reproduced the exact failure sequence involving one technician installing different product models on the same day.",
+        "Documented the operational and inventory accounting impact for IT and external developers.",
+        "Retested and verified the logic fix across multi-scenario test batches."
+      ],
+      "outcomes": [
+        "Eliminated the negative stock anomaly and protected inventory ledger integrity."
+      ],
+      "boundaries": [
+        "Did not code the software fix; discovered, reproduced, documented impact, and validated the fix."
+      ],
+      "bridges": [
+        "Demonstrates persistence in defect reproduction and deep understanding of inventory transaction logic."
+      ],
+      "priority": 85
+    },
+    {
+      "id": "erp.stocktake-p0",
+      "title": "Stocktake P0 Critical Transaction Incident",
+      "category": "erp",
+      "questionTypes": [
+        "behavioural",
+        "personalExperience"
+      ],
+      "topics": [
+        "stocktake incident",
+        "p0",
+        "escalation",
+        "critical bug",
+        "reconciliation",
+        "stocktake"
+      ],
+      "aliases": [
+        "stocktake blockage",
+        "transaction lock",
+        "emergency workaround"
+      ],
+      "evidence": [
+        "Encountered a critical ERP system lock immediately prior to an annual stocktake where users could not issue or close inventory transactions.",
+        "Recommended immediate P0 incident escalation and supported management decision to postpone the physical count by one week.",
+        "Established a temporary manual paper tracking process for critical urgent customer dispatches during the system lock.",
+        "Post-fix, led reconciliation of all manual movements and supervised batch electronic transaction imports to restore accurate opening balances."
+      ],
+      "outcomes": [
+        "Avoided inventory count distortion while maintaining critical customer deliveries during a major system outage."
+      ],
+      "boundaries": [
+        "Did not resolve the backend lock code; managed operational contingency, P0 escalation, and post-fix data reconciliation."
+      ],
+      "bridges": [
+        "High-stakes incident management and pragmatic operational contingency planning under pressure."
+      ],
+      "priority": 85
+    },
+    {
+      "id": "planning.forecast-core",
+      "title": "Rolling Demand Forecasting and Review Process",
+      "category": "planning",
+      "questionTypes": [
+        "personalExperience",
+        "hypothetical"
+      ],
+      "topics": [
+        "forecasting",
+        "forecast",
+        "demand planning",
+        "forecast accuracy",
+        "sku",
+        "sales review",
+        "head of sales"
+      ],
+      "aliases": [
+        "demand plan",
+        "demand model",
+        "sales forecast",
+        "12 month forecast",
+        "rolling forecast"
+      ],
+      "evidence": [
+        "Maintained a rolling 12-month finished-goods planning and forecasting model covering 60+ finished-goods SKUs.",
+        "Maintained a 12-week weekly finished-goods projection for short-term operational supply visibility.",
+        "Workbook included recurring monthly Forecast Accuracy percentage tracking comparing actual sales against forecast.",
+        "Led a recurring monthly forecast review meeting with the Head of Sales and National Service Manager, reviewing variances, market trends, and pipeline changes.",
+        "Translated agreed forecast adjustments into concrete supply requirements and purchasing recommendations."
+      ],
+      "outcomes": [
+        "Maintained continuous finished-goods supply alignment across 60+ key SKUs while keeping stakeholders informed of demand shifts."
+      ],
+      "boundaries": [
+        "Head of Sales owned and confirmed demand forecast changes; Fred owned model maintenance, validation, and supply translation.",
+        "No formal S&OP or IBP ownership.",
+        "Do not label forecast accuracy metric as MAPE, WAPE, or Bias without confirmed formula."
+      ],
+      "bridges": [
+        "Collaborative forecasting discipline, stakeholder management, and translating numbers into operational procurement."
+      ],
+      "priority": 100
+    },
+    {
+      "id": "planning.supply-core",
+      "title": "Supply Planning, Lead Times and Replenishment",
+      "category": "planning",
+      "questionTypes": [
+        "personalExperience",
+        "hypothetical"
+      ],
+      "topics": [
+        "supply planning",
+        "lead time",
+        "replenishment",
+        "purchase orders",
+        "sea freight",
+        "air freight",
+        "moq",
+        "container",
+        "stock balancing"
+      ],
+      "aliases": [
+        "supply plan",
+        "replenishment planning",
+        "order planning",
+        "interstate replenishment",
+        "po tracking"
+      ],
+      "evidence": [
+        "Balanced demand against stock on hand, open POs, supplier lead times, MOQ, factory cut-off dates, and container-loading constraints.",
+        "Managed 9 to 13 weeks sea-freight lead times from overseas manufacturers.",
+        "Commonly tracked 20 to 30 active open POs across supplier acknowledgement, production readiness, vessel booking, and ETA tracking.",
+        "Coordinated interstate replenishment and stock balancing across NSW, QLD, VIC, WA, and SA branches.",
+        "Reduced emergency air freight from more than 10 occurrences per year to approximately 2 to 3 per year through proactive exception management.",
+        "Supported refurbishment requirement planning when finished-goods shortages existed."
+      ],
+      "outcomes": [
+        "Reduced emergency air freight occurrences by more than 70% while maintaining national stock availability."
+      ],
+      "boundaries": [
+        "No factory or production scheduling ownership.",
+        "Supported refurbishment requirements planning, but did not run factory production schedules."
+      ],
+      "bridges": [
+        "Supply planning across multi-location distribution networks, managing supplier constraints and container economics."
+      ],
+      "priority": 95
+    },
+    {
+      "id": "planning.forecast-boundaries",
+      "title": "Planning and Forecasting Governance Boundaries",
+      "category": "planning",
+      "questionTypes": [
+        "gapBridge"
+      ],
+      "topics": [
+        "s&op",
+        "sop",
+        "ibp",
+        "production scheduling",
+        "factory scheduling",
+        "mape",
+        "wape",
+        "bias"
+      ],
+      "aliases": [
+        "sales and operations planning",
+        "integrated business planning",
+        "manufacturing scheduling",
+        "statistical forecasting",
+        "demand planning",
+        "forecasting boundaries",
+        "planning boundaries"
+      ],
+      "evidence": [
+        "Coordinated monthly demand review with commercial leaders and owned supply translation model.",
+        "Planned finished-goods replenishment and refurbishment demand requirements."
+      ],
+      "outcomes": [
+        "Clear operational alignment between commercial sales forecasts and supply purchasing."
+      ],
+      "boundaries": [
+        "No formal S&OP or IBP process ownership.",
+        "No factory or manufacturing production scheduling ownership.",
+        "Do not claim MAPE, WAPE, or Bias forecasting methodology unless separately confirmed."
+      ],
+      "bridges": [
+        "Experience running monthly cross-functional demand-supply reviews provides a solid operational foundation to participate in formal S&OP/IBP cycles."
+      ],
+      "priority": 80
+    },
+    {
+      "id": "procurement.core",
+      "title": "Operational Procurement and Purchase Order Management",
+      "category": "procurement",
+      "questionTypes": [
+        "personalExperience"
+      ],
+      "topics": [
+        "procurement",
+        "purchasing",
+        "purchase orders",
+        "po",
+        "supplier management",
+        "supplier",
+        "lead time",
+        "approval"
+      ],
+      "aliases": [
+        "buying",
+        "vendor management",
+        "po execution",
+        "procurement volume"
+      ],
+      "evidence": [
+        "Managed approximately AUD 8 million in annual operational procurement activity.",
+        "Monthly workload included ~10 overseas POs, ~30 NSW local POs raised, and review/approval of ~80 state-generated local POs.",
+        "Held PO approval authority up to AUD 10,000 per PO within company delegation limits.",
+        "Managed end-to-end purchasing operations: PO creation, approval routing, supplier follow-up, lead-time and ETA tracking, price list maintenance, shipment coordination, and invoice variance resolution.",
+        "Coordinated supplier quality issues with Warehouse, Operations, and Engineering for credits, replacements, and returns."
+      ],
+      "outcomes": [
+        "Smooth execution of AUD 8M annual spend with minimal supply disruptions and tight lead-time management."
+      ],
+      "boundaries": [
+        "No strategic category ownership.",
+        "No formal tender, RFT, or RFP leadership.",
+        "No contract award authority.",
+        "No public-sector procurement governance depth.",
+        "Technical acceptance and product approval remained with Engineering and Product teams."
+      ],
+      "bridges": [
+        "Solid grounding in operational purchasing, supplier accountability, and commercial negotiation."
+      ],
+      "priority": 95
+    },
+    {
+      "id": "procurement.supplier-exit",
+      "title": "Supplier Exit and Inventory Transition Negotiation",
+      "category": "procurement",
+      "questionTypes": [
+        "behavioural",
+        "personalExperience"
+      ],
+      "topics": [
+        "supplier exit",
+        "negotiation",
+        "payment terms",
+        "inventory transition",
+        "cost reduction"
+      ],
+      "aliases": [
+        "vendor transition",
+        "supplier phase out",
+        "terms negotiation"
+      ],
+      "evidence": [
+        "Managed the phase-out of a key supplier involving approximately AUD 120,000 in committed inventory.",
+        "Negotiated payment terms extension from 60 days to 90 days to protect cash flow.",
+        "Staged purchase orders and supplier invoices over a three-month transition window.",
+        "Rerouted shipments through a direct US route to optimize logistics."
+      ],
+      "outcomes": [
+        "Achieved approximately 10% lower landed cost while preventing obsolete stock exposure and maintaining supply continuity."
+      ],
+      "boundaries": [
+        "Conducted operational and commercial terms negotiation within approved management guidelines."
+      ],
+      "bridges": [
+        "Commercial negotiation, supplier risk management, and cash flow protection during transitions."
+      ],
+      "priority": 85
+    },
+    {
+      "id": "procurement.paper-cups",
+      "title": "Paper Cup Consumables Cost Optimization",
+      "category": "procurement",
+      "questionTypes": [
+        "behavioural",
+        "personalExperience"
+      ],
+      "topics": [
+        "paper cups",
+        "cost saving",
+        "price reduction",
+        "cost reduction",
+        "savings"
+      ],
+      "aliases": [
+        "consumables procurement",
+        "landed cost reduction",
+        "price negotiation"
+      ],
+      "evidence": [
+        "Initiated supplier price review and negotiation for high-volume paper cup consumables.",
+        "Negotiated price reduction from AUD 34 to AUD 29 per carton on an average volume of 600 cartons per month."
+      ],
+      "outcomes": [
+        "Achieved approximately 15% reduction in landed cost, generating roughly AUD 36,000 in annualized savings."
+      ],
+      "boundaries": [
+        "Operational consumable renegotiation, not an enterprise-wide multi-category tender."
+      ],
+      "bridges": [
+        "Proactive identification of recurring cost drivers and disciplined supplier renegotiation."
+      ],
+      "priority": 80
+    },
+    {
+      "id": "procurement.boundaries",
+      "title": "Procurement Strategic Governance Boundaries",
+      "category": "procurement",
+      "questionTypes": [
+        "gapBridge"
+      ],
+      "topics": [
+        "tender",
+        "rfp",
+        "rft",
+        "contract award",
+        "category management",
+        "strategic sourcing",
+        "public sector"
+      ],
+      "aliases": [
+        "formal tender",
+        "request for proposal",
+        "tender leadership",
+        "strategic category"
+      ],
+      "evidence": [
+        "Operational procurement execution across AUD 8M annual spend, supplier negotiation, PO governance, and supplier performance management."
+      ],
+      "outcomes": [
+        "Disciplined procurement operations and commercial term management."
+      ],
+      "boundaries": [
+        "No strategic category ownership.",
+        "No formal tender, RFT, or RFP leadership.",
+        "No contract award authority.",
+        "No public-sector procurement governance depth.",
+        "Technical acceptance remained with Engineering/Product."
+      ],
+      "bridges": [
+        "Strong operational supplier management, commercial negotiations, and contract compliance provide a reliable bridge to formal sourcing frameworks."
+      ],
+      "priority": 75
+    },
+    {
+      "id": "inventory.core",
+      "title": "Inventory Control, Stocktake and Accuracy",
+      "category": "inventory",
+      "questionTypes": [
+        "personalExperience",
+        "behavioural"
+      ],
+      "topics": [
+        "inventory",
+        "stocktake",
+        "stock accuracy",
+        "inventory control",
+        "variance",
+        "obsolete stock",
+        "slow moving",
+        "sku"
+      ],
+      "aliases": [
+        "stock control",
+        "cycle count",
+        "stock count",
+        "inventory accuracy",
+        "inventory management"
+      ],
+      "evidence": [
+        "Primary responsibility for approximately AUD 3 million in NSW stock across roughly 800 active SKUs, within an approximately AUD 6 million national network.",
+        "Coordinated national stock transfers and replenishment across 5 states.",
+        "Led annual NSW physical stocktakes, collaborating directly with Finance on transaction-level variance investigations and reconciliation.",
+        "Maintained overall inventory-value accuracy at approximately 96%.",
+        "Used SQL/ODBC-fed Excel and Power Query models to identify slow-moving stock with 15+ months without movement, supporting controlled write-off reviews.",
+        "Maintained item master, warehouse locations, product supersessions, BOM/kit settings, and serial tracking parameters."
+      ],
+      "outcomes": [
+        "Maintained 96% inventory-value accuracy and improved visibility over obsolete and slow-moving stock."
+      ],
+      "boundaries": [
+        "Finance owned official financial ledger entries and provisioning policies; Fred owned physical and transactional inventory control."
+      ],
+      "bridges": [
+        "Proven methodology in variance root-cause analysis, stock reconciliation, and inventory health analytics."
+      ],
+      "priority": 95
+    },
+    {
+      "id": "warehouse.wms",
+      "title": "Warehouse Operations and WMS Execution",
+      "category": "warehouse",
+      "questionTypes": [
+        "personalExperience",
+        "gapBridge"
+      ],
+      "topics": [
+        "warehouse",
+        "wms",
+        "warehouse management system",
+        "receiving",
+        "picking",
+        "packing",
+        "dispatch",
+        "put away",
+        "stock movement"
+      ],
+      "aliases": [
+        "warehouse operations",
+        "warehouse execution",
+        "wms experience",
+        "what wms"
+      ],
+      "evidence": [
+        "Hands-on WMS operational experience across warehouse management roles.",
+        "Executed and supervised daily WMS functions: receiving, put-away, bin/location control, stock transfers, order picking, packing, dispatch, customer returns, stocktakes, and serial traceability.",
+        "Extensive experience in warehouse operations both as Warehouse Manager at Phonix Holdings and across Culligan distribution facilities."
+      ],
+      "outcomes": [
+        "Smooth day-to-day warehouse operations, accurate dispatch verification, and reliable location tracking."
+      ],
+      "boundaries": [
+        "Do not name a specific WMS product brand unless separately confirmed.",
+        "No WMS administration or system configuration ownership.",
+        "No technical WMS implementation or technical ERP-to-WMS integration build ownership."
+      ],
+      "bridges": [
+        "Hands-on mastery of standard WMS workflows and warehouse operational processes enables rapid adaptation to any commercial WMS platform."
+      ],
+      "priority": 90
+    },
+    {
+      "id": "automation.bom-kit",
+      "title": "BOM and Kit Python Automation Project",
+      "category": "automation",
+      "questionTypes": [
+        "personalExperience",
+        "behavioural"
+      ],
+      "topics": [
+        "python",
+        "automation",
+        "bom",
+        "kit",
+        "script",
+        "master data",
+        "item code"
+      ],
+      "aliases": [
+        "python script",
+        "bom automation",
+        "kit updates",
+        "mass update"
+      ],
+      "evidence": [
+        "Maintained ~150 active manufactured item BOMs and ~2,000 kit configurations aligned with Salesforce.",
+        "Executed a major controlled engineering change requiring 147 item-code changes and 294 BOM updates.",
+        "Developed a custom Python automation script to automate the updates.",
+        "Built and validated the script in approximately one day; executed the 294 BOM updates in roughly 30 minutes versus an estimated full week of manual entry.",
+        "Extracted post-update data to perform reconciliation and verification against source master data."
+      ],
+      "outcomes": [
+        "Saved approximately one week of manual data entry while eliminating human transcription errors across 294 BOMs."
+      ],
+      "boundaries": [
+        "Developed operational automation scripts for Supply Chain data maintenance; not commercial software engineering."
+      ],
+      "bridges": [
+        "Combines deep supply-chain domain knowledge with pragmatic programming to solve operational bottlenecks."
+      ],
+      "priority": 90
+    },
+    {
+      "id": "automation.replenishment-app",
+      "title": "Replenishment Decision-Support Application",
+      "category": "automation",
+      "questionTypes": [
+        "personalExperience",
+        "behavioural"
+      ],
+      "topics": [
+        "replenishment app",
+        "react",
+        "fastapi",
+        "sqlite",
+        "odbc",
+        "automation",
+        "decision support"
+      ],
+      "aliases": [
+        "replenishment tool",
+        "custom app",
+        "internal tool",
+        "stock tool"
+      ],
+      "evidence": [
+        "Designed and developed a custom operational replenishment decision-support tool using React, FastAPI (Python), SQLite, and Pronto ODBC.",
+        "Tool pulled live operational data overnight, automated replenishment rule calculations, and highlighted daily exception alerts.",
+        "Eliminated up to half a day of manual data gathering, spreadsheet copying, and formula verification each week."
+      ],
+      "outcomes": [
+        "Saved approximately half a day of manual preparation weekly and improved replenishment response speed."
+      ],
+      "boundaries": [
+        "Built as an operational internal utility to support supply chain decisions, not an enterprise IT application."
+      ],
+      "bridges": [
+        "Bridges modern web/Python technical capabilities with practical inventory and supply chain replenishment needs."
+      ],
+      "priority": 85
+    },
+    {
+      "id": "analytics.sql-powerquery",
+      "title": "Operational Analytics with SQL, Power Query and Power BI",
+      "category": "analytics",
+      "questionTypes": [
+        "personalExperience"
+      ],
+      "topics": [
+        "sql",
+        "odbc",
+        "power query",
+        "power bi",
+        "excel",
+        "reporting",
+        "analytics"
+      ],
+      "aliases": [
+        "database query",
+        "bi reporting",
+        "data analysis",
+        "pronto odbc"
+      ],
+      "evidence": [
+        "Constructed multi-table SQL queries connecting directly to Pronto ERP via ODBC.",
+        "Built automated Excel and Power Query models for recurring operational reporting, freight spend tracking, and inventory health analysis.",
+        "Developed Power BI reporting dashboards for operational visibility.",
+        "Used SQL/ODBC models to analyze stock with 15+ months of zero movement for obsolescence provisioning."
+      ],
+      "outcomes": [
+        "Transformed manual reporting into automated, repeatable data pipelines for operational decision-making."
+      ],
+      "boundaries": [
+        "Do not claim database administration (DBA) or enterprise data warehouse architecture ownership."
+      ],
+      "bridges": [
+        "Self-sufficient data extraction and analytical modeling directly supporting supply chain operations."
+      ],
+      "priority": 85
+    },
+    {
+      "id": "logistics.freight",
+      "title": "Freight Coordination and Spend Variance Analysis",
+      "category": "logistics",
+      "questionTypes": [
+        "personalExperience",
+        "behavioural"
+      ],
+      "topics": [
+        "freight",
+        "logistics",
+        "sea freight",
+        "air freight",
+        "3pl",
+        "carrier",
+        "freight analysis",
+        "variance"
+      ],
+      "aliases": [
+        "shipping",
+        "freight management",
+        "transport",
+        "freight reduction"
+      ],
+      "evidence": [
+        "Coordinated international sea-freight and domestic freight across interstate warehouse networks and 3PL partners.",
+        "Factored pallet cube utilization, container capacities, and transit schedules into overseas PO planning.",
+        "Conducted in-depth freight variance analysis across multiple months of carrier invoices, identifying service-tier discrepancies and shipment fragmentation drivers.",
+        "Reduced emergency air freight shipments from more than 10 per year to approximately 2 to 3 per year through better exception planning."
+      ],
+      "outcomes": [
+        "Substantially reduced air freight expenditures and identified actionable carrier billing and dispatch optimizations."
+      ],
+      "boundaries": [
+        "Do not claim technical ERP-to-3PL EDI or API integration build ownership."
+      ],
+      "bridges": [
+        "Practical freight logistics execution combined with analytical spend control."
+      ],
+      "priority": 85
+    },
+    {
+      "id": "leadership.ufida",
+      "title": "Earlier Leadership and Test Automation at UFIDA/Yonyou",
+      "category": "leadership",
+      "questionTypes": [
+        "personalExperience",
+        "behavioural"
+      ],
+      "topics": [
+        "ufida",
+        "yonyou",
+        "leadership",
+        "test automation",
+        "c#",
+        "nunit",
+        "loadrunner",
+        "qa"
+      ],
+      "aliases": [
+        "team lead",
+        "test manager",
+        "testing team",
+        "qa manager"
+      ],
+      "evidence": [
+        "Managed a 3-person test automation team at UFIDA/Yonyou in Beijing (Nov 2003 – Dec 2012).",
+        "Designed and implemented a C# and NUnit-based functional test automation framework for commercial ERP software modules.",
+        "Developed LoadRunner performance and load test scripts for enterprise ERP systems.",
+        "Demonstrates a solid technical foundation in software testing and quality assurance methodology."
+      ],
+      "outcomes": [
+        "Successfully automated regression test suites and verified performance benchmarks for enterprise ERP packages."
+      ],
+      "boundaries": [
+        "This is valid earlier software testing and automation experience; do not present it as recent commercial software development or enterprise engineering ownership.",
+        "At Culligan, coordinated planning activity in a 2-person team without formal line management."
+      ],
+      "bridges": [
+        "Software testing mindset, systematic verification, and structured problem reproduction directly enhance business UAT and systems transformation."
+      ],
+      "priority": 75
+    },
+    {
+      "id": "boundaries.systems",
+      "title": "Systems Experience Hard Boundaries",
+      "category": "boundaries",
+      "questionTypes": [
+        "gapBridge"
+      ],
+      "topics": [
+        "sap",
+        "oracle",
+        "dynamics",
+        "microsoft dynamics",
+        "sap ibp",
+        "sap apo"
+      ],
+      "aliases": [
+        "sap experience",
+        "oracle experience",
+        "dynamics experience",
+        "oracle erp"
+      ],
+      "evidence": [
+        "Extensive verified ERP experience in Pronto 720, Pronto Xi, IFS, NetSuite (inventory), and UAT transformations."
+      ],
+      "outcomes": [],
+      "boundaries": [
+        "No hands-on SAP experience.",
+        "No Oracle ERP experience.",
+        "No Microsoft Dynamics experience.",
+        "No SAP IBP/APO experience."
+      ],
+      "bridges": [
+        "State the gap honestly ('I haven\\'t worked directly with SAP') and bridge to proven experience mastering Pronto, IFS, and NetSuite through structured UAT, master data validation, and operational workflows."
+      ],
+      "priority": 100
+    },
+    {
+      "id": "boundaries.planning",
+      "title": "Planning and Forecasting Hard Boundaries",
+      "category": "boundaries",
+      "questionTypes": [
+        "gapBridge"
+      ],
+      "topics": [
+        "s&op",
+        "sop",
+        "ibp",
+        "factory scheduling",
+        "production scheduling",
+        "mape",
+        "wape",
+        "bias"
+      ],
+      "aliases": [
+        "integrated business planning",
+        "formal sop",
+        "manufacturing scheduling"
+      ],
+      "evidence": [
+        "Maintained rolling 12-month FG forecast model for 60+ SKUs and translated agreed sales position into supply and purchasing plans."
+      ],
+      "outcomes": [],
+      "boundaries": [
+        "No formal S&OP or IBP process ownership.",
+        "No factory or manufacturing production scheduling ownership.",
+        "Do not label forecast accuracy metric as MAPE, WAPE, or Bias without confirmed formula."
+      ],
+      "bridges": [
+        "Translate supply planning and replenishment modeling into an understanding of production requirement planning without claiming factory scheduling."
+      ],
+      "priority": 95
+    },
+    {
+      "id": "boundaries.procurement",
+      "title": "Procurement and Sourcing Hard Boundaries",
+      "category": "boundaries",
+      "questionTypes": [
+        "gapBridge"
+      ],
+      "topics": [
+        "tender",
+        "rfp",
+        "rft",
+        "contract award",
+        "category ownership",
+        "strategic sourcing"
+      ],
+      "aliases": [
+        "formal tender",
+        "tender leadership",
+        "strategic sourcing ownership"
+      ],
+      "evidence": [
+        "Managed AUD 8M annual operational procurement, PO execution, lead-time control, and supplier issue resolution."
+      ],
+      "outcomes": [],
+      "boundaries": [
+        "No strategic category management ownership.",
+        "No formal tender, RFT, or RFP leadership.",
+        "No contract award authority.",
+        "No public-sector procurement governance depth.",
+        "Technical product acceptance remained with Engineering/Product teams."
+      ],
+      "bridges": [
+        "Focus on demonstrated strengths in operational buying, supplier negotiations, and landed-cost optimization."
+      ],
+      "priority": 90
+    },
+    {
+      "id": "boundaries.warehouse",
+      "title": "Warehouse and WMS Hard Boundaries",
+      "category": "boundaries",
+      "questionTypes": [
+        "gapBridge"
+      ],
+      "topics": [
+        "wms brand",
+        "wms admin",
+        "wms configuration",
+        "wms implementation"
+      ],
+      "aliases": [
+        "wms product name",
+        "wms technical setup",
+        "wms developer"
+      ],
+      "evidence": [
+        "Comprehensive hands-on operational experience using WMS across receiving, storage, picking, dispatch, and reconciliation."
+      ],
+      "outcomes": [],
+      "boundaries": [
+        "Do not name a specific WMS product brand unless separately confirmed.",
+        "No WMS administration or configuration ownership.",
+        "No technical WMS implementation or technical integration ownership."
+      ],
+      "bridges": [
+        "Emphasize deep practical familiarity with core WMS workflows, location control, and stock movements across warehouse environments."
+      ],
+      "priority": 85
+    },
+    {
+      "id": "boundaries.technical-ownership",
+      "title": "Technical and Software Engineering Hard Boundaries",
+      "category": "boundaries",
+      "questionTypes": [
+        "gapBridge"
+      ],
+      "topics": [
+        "database admin",
+        "database administrator",
+        "dba",
+        "code the fix",
+        "software engineering",
+        "technical migration load"
+      ],
+      "aliases": [
+        "enterprise software engineer",
+        "backend developer",
+        "dba ownership"
+      ],
+      "evidence": [
+        "Built Python scripts, React/FastAPI tools, and SQL queries to automate supply chain workflows and validated UAT fixes."
+      ],
+      "outcomes": [],
+      "boundaries": [
+        "Developers performed technical data extraction, migration loads, and coded ERP fixes.",
+        "Do not claim database administration (DBA).",
+        "Do not claim commercial enterprise software development ownership."
+      ],
+      "bridges": [
+        "Highlight the rare ability to bridge business operations with technical developers through precise defect reproduction, log tracing, and data validation."
+      ],
+      "priority": 85
+    }
+  ]
+}

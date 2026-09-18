@@ -1,0 +1,167 @@
+# Fred Cao — Interview Evidence Matrix
+
+This file is the human-editable source of truth for InterviewAssist.
+All structured runtime records in `knowledge.json` derive from verified facts in this document.
+Never invent experience, systems, employers, metrics, or authority.
+
+---
+
+## 1. Candidate Profile
+
+- **Full Name:** Fred Cao
+- **Role Profile:** Supply chain operator and business systems analyst with hands-on experience across supply planning, demand forecasting models, inventory control, operational procurement, warehouse & WMS execution, ERP migration & UAT, logistics coordination, master data management, reporting, and operational automation.
+- **Language Profile:** Non-native English speaker on live calls with native Australian / US English speakers. Needs concise, natural, easy-to-say spoken English answers.
+
+### Employment History
+- **Culligan Australia** (formerly Waterlogic Australia), Sydney: July 2019 – July 2026.
+  - Progression: Warehouse/inventory operations -> Inventory Control -> Supply Planning, Operational Procurement & Forecasting -> Systems, UAT & Process Improvement.
+  - Organization context: Small 2-person demand planning team; coordinated planning activity.
+- **Phonix Holdings**, Sydney: March 2014 – June 2019.
+  - Warehouse Manager: warehouse operations, inventory control, team supervision, WMS operational use.
+- **UFIDA / Yonyou**, Beijing: November 2003 – December 2012.
+  - Test Automation Manager: managed 3-person test automation team, built C#/NUnit test automation framework for ERP solutions, LoadRunner performance testing.
+
+---
+
+## 2. Supply Planning and Demand Forecasting
+
+### Core Evidence
+- Maintained a rolling 12-month finished-goods planning and forecasting model covering 60+ finished-goods SKUs.
+- Maintained a 12-week weekly finished-goods projection for short-term supply visibility.
+- Forecasting model included recurring monthly Forecast Accuracy percentage tracking, comparing actual demand against forecast.
+- Held monthly forecast review meetings with the Head of Sales and National Service Manager, reviewing demand variations, market conditions, and required forecast adjustments.
+- Translated agreed forecast position into supply and purchasing actions (PO creation, container scheduling, supplier expediting).
+- Managed trade-offs between demand requirements, stock on hand, inbound purchase orders, supplier lead times, MOQ, factory cut-off dates, ordering windows, and container-loading constraints.
+- Typical overseas sea-freight lead times: 9–13 weeks.
+- Regularly tracked 20–30 active open POs across supplier acknowledgement, production readiness, vessel booking, and ETA updates.
+- Coordinated multi-state replenishment and stock balancing across NSW, QLD, VIC, WA, and SA.
+- Emergency air freight shipments reduced from 10+ per year to approximately 2–3 per year through proactive exception management and earlier PO placement.
+- Supported refurbishment requirement planning when finished-goods shortages occurred.
+
+### Boundaries & Constraints
+- **Head of Sales** owns and confirms all demand forecast changes. Fred owns the supply-planning model, data validation, translation into supply requirements, and purchasing recommendations.
+- **No formal S&OP or IBP ownership.** Do not claim S&OP/IBP process ownership or design.
+- **No factory or production scheduling ownership.** Fred planned finished-goods replenishment and refurbishment requirements, but did not run factory production lines.
+- **Forecast metric formula constraint:** Do not label the forecast accuracy metric as MAPE, WAPE, or Bias unless the specific mathematical formula is confirmed.
+
+---
+
+## 3. Operational Procurement and Supplier Management
+
+### Core Evidence
+- Managed approximately AUD 8 million in annual procurement activity.
+- Monthly execution volume: ~10 overseas POs and ~30 NSW local POs raised, plus review and approval of roughly 80 state-generated local POs.
+- PO approval authority up to AUD 10,000 per PO within the company approval hierarchy.
+- Scope: purchase planning, PO creation, approval workflows, supplier communication, lead-time tracking, ETA updates, price-list maintenance, shipment coordination, invoice variance checking, and supplier operational resolution.
+- Supplier quality coordination: gathered operational evidence from Warehouse, Field Operations, and Engineering; coordinated replacement, credit notes, or corrective actions with suppliers; arranged returns.
+
+### Procurement Examples
+- **Paper cups cost reduction:** Reduced purchase price from AUD 34 to AUD 29 per carton on ~600 cartons/month volume, achieving ~15% lower landed cost and ~AUD 36,000 annualized savings.
+- **Supplier exit transition:** Managed ~AUD 120,000 committed inventory during a supplier exit, negotiated payment terms from 60 days to 90 days, staged POs and invoices over ~3 months, switched to a direct US shipping route, and achieved ~10% lower landed cost.
+
+### Boundaries & Constraints
+- **No strategic sourcing or category management ownership.**
+- **No formal tender, RFT, or RFP leadership.**
+- **No contract award authority.**
+- **No commercial contract ownership or public-sector procurement governance depth.**
+- Technical acceptance and engineering product approval remained with Engineering/Product stakeholders, not Fred.
+
+---
+
+## 4. Inventory, Warehouse and WMS Operations
+
+### Core Evidence
+- Primary inventory responsibility for ~AUD 3 million in NSW stock across ~800 active SKUs, within an ~AUD 6 million national inventory network across 5 states.
+- Coordinated national stock transfers and replenishment; NSW was direct physical/operational responsibility, other states were planning and transfer coordination.
+- Led annual NSW physical stocktakes and partnered with Finance on transaction-level variance investigation and reconciliations.
+- Maintained inventory-value accuracy at approximately 96%.
+- Built SQL/ODBC-fed Excel and Power Query models to identify slow-moving stock (15+ months without movement) and support provision/write-off reviews.
+- Maintained item master settings, warehouse locations, product supersessions, BOM/kit structures, and serial-tracking attributes.
+- Hands-on WMS operational experience across receiving, put-away, bin/location control, internal stock movements, picking, packing, dispatch, customer returns, inventory adjustments, stocktake counting, and serial-level traceability.
+
+### Boundaries & Constraints
+- **Do not name a specific WMS product brand** unless separately confirmed.
+- **No WMS administration, system configuration, or technical implementation ownership.**
+- **No technical ERP-to-WMS integration architecture ownership.**
+
+---
+
+## 5. ERP, Business Systems, UAT and Integrations
+
+### Confirmed Systems
+- **Pronto 720 and Pronto Xi:** extensive operational and UAT experience.
+- **IFS:** operational use and UAT representation.
+- **Salesforce:** integration testing and Supply Chain business process validation.
+- **NetSuite:** ~2 years hands-on, limited strictly to Stock and Inventory modules.
+- **Legacy systems:** TSM and other legacy operational systems.
+- **Smarter Freight:** dispatch software integrated with Pronto (validated shipment data, carrier labels, dispatch outputs). OpenFreight was previously used as a manual/unintegrated dispatch tool.
+- **Analytics/Tools:** Excel, Power Query, Power BI, Pronto ODBC, SQL, Python.
+
+### ERP Chronology
+1. **2019:** TSM to IFS migration. Fred was the sole Supply Chain UAT representative over ~6 months and later trained interstate warehouse users.
+2. **2022 to September 2024:** IFS to Pronto 720 plus Salesforce integration. Go-live September 2024.
+3. **2025:** Pronto 720 upgraded to Pronto Xi.
+*(Important: Never describe the program as "IFS to Pronto Xi" — it was IFS to Pronto 720, then later an upgrade to Pronto Xi).*
+
+### ERP Transformation & UAT Evidence
+- Designed and executed 200+ UAT test scenarios covering Purchasing, Inventory, Warehouse, and Manufacturing/BOM workflows.
+- Logged, investigated, and managed 50+ defects and change requests through clarification and retesting.
+- Partnered with Project Manager, IT leads, and external software vendor developers in cross-functional UAT triage.
+- Prepared and validated Supply Chain migration master data (item master, suppliers, BOMs, kits, on-hand inventory, open POs, pricing tiers, warehouse locations).
+- Wrote 10 operational SOPs and trained ~8 users across interstate teams.
+- During hypercare, defect/issue rate decreased from 30+ per week to ~2 per week.
+
+### Deep-Dive Incident / Defect Examples
+1. **Serial-number truncation defect:** Salesforce target field length truncated serial numbers passed from Pronto, causing field-swap and warranty registration failures. Fred traced the mismatch using JSON transaction payload logs, diagnosed the field-length limit, prepared a repair list of affected records, and validated the fix after developers expanded the field.
+2. **Negative-stock defect:** A repeatable sequence where a field technician installed different product models on the same day caused negative inventory in the system. Fred reproduced the defect, documented the inventory impact, and validated the development fix.
+3. **Stocktake P0 incident:** Before an annual stocktake, an ERP transaction lock prevented users from issuing and closing inventory transactions. Fred recommended P0 escalation, supported postponing the count by one week, instituted paper tracking for urgent dispatches, and led post-fix reconciliation and electronic batch import.
+
+### Boundaries & Constraints
+- **No hands-on SAP experience.** (State gap clearly: "I haven't used SAP directly", bridge to Pronto/IFS/UAT).
+- **No Oracle ERP experience.**
+- **No Microsoft Dynamics experience.**
+- **No SAP IBP/APO experience.**
+- **Developers performed technical data load and coded software fixes.** Fred owned business data preparation, operational validation, defect clarification, retesting, and sign-off.
+- **No database administration or enterprise backend development ownership.**
+
+---
+
+## 6. Master Data, BOM and Automation
+
+### Core Evidence
+- Owned item-master creation and maintenance within Supply Chain scope.
+- Maintained ~150 active manufactured item BOMs and ~2,000 kit configurations with Salesforce synchronization.
+- **Controlled kit change project:** Handled 147 item-code changes and 294 BOM updates. Developed a Python automation script: built and validated in ~1 day, executed in ~30 minutes vs ~1 week manual estimate, followed by data extraction and reconciliation.
+- **Replenishment decision-support application:** Built a custom operational app using React, FastAPI (Python), SQLite, and Pronto ODBC. Provided overnight data refresh and automated exception alerts, saving up to half a day of manual data gathering each week.
+- Built multi-table SQL queries over Pronto ODBC and reusable Excel/Power Query workflows for daily operational analytics.
+- Used Power BI for reporting dashboards.
+
+### Boundaries & Constraints
+- Do not overstate Power BI as enterprise data warehouse architecture.
+- Do not claim enterprise software engineering or DBA roles.
+
+---
+
+## 7. Freight and Logistics
+
+### Core Evidence
+- Coordinated international sea-freight and domestic freight movements.
+- Integrated pallet dimensions, container cube utilization, supplier cut-off dates, and transit times into PO planning.
+- Conducted freight variance analysis across multiple months of invoices, identifying courier service-level discrepancies and shipment fragmentation drivers, resulting in operational recommendations.
+- Worked with national 3PL providers and domestic carriers.
+
+### Boundaries & Constraints
+- Do not claim technical EDI or API integration build ownership for 3PL/freight systems.
+
+---
+
+## 8. Earlier Career and Leadership
+
+### Core Evidence
+- **UFIDA / Yonyou (Beijing):** Managed a 3-person test automation team. Developed C#/NUnit automated test suites for commercial ERP modules and conducted LoadRunner performance tests. Demonstrates strong foundational systems testing discipline.
+- **Phonix Holdings (Sydney):** Warehouse Manager leading warehouse staff, physical inventory, and day-to-day warehouse operations.
+- **Culligan:** Coordinated planning and inventory activity within a small team.
+
+### Boundaries & Constraints
+- At Culligan, Fred coordinated planning activity but did **not** have formal line management / HR reporting authority over the demand planning team.
+- UFIDA experience is valid historical software test automation, not recent commercial software engineering ownership.
