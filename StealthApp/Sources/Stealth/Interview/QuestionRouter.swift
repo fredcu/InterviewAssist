@@ -57,6 +57,24 @@ public final class QuestionRouter: Sendable {
         "rfp experience"
     ]
 
+    private static let wmsGapPhrases: [String] = [
+        "wms configuration",
+        "configuring wms",
+        "configure wms",
+        "configuration of wms",
+        "configuring the wms",
+        "wms implementation",
+        "implementing wms",
+        "implement wms",
+        "implementation of wms",
+        "implementing the wms",
+        "wms administration",
+        "wms admin",
+        "administering wms",
+        "administering the wms",
+        "administration of wms"
+    ]
+
     private static let personalExperienceSignals: [String] = [
         "what systems have you used",
         "what erp systems have you used",
@@ -149,7 +167,28 @@ public final class QuestionRouter: Sendable {
                 }
             }
         }
-        if isGapBridge {
+
+        // WMS configuration / implementation / administration check:
+        // Support specific phrases and WMS + config/implementation/admin keywords.
+        // Do not trigger on generic "configuration" or "implementation" alone.
+        let hasSpecificWMSGapPhrase = Self.wmsGapPhrases.contains { phrase in
+            TextNormalizer.phraseMatches(phrase: phrase, in: norm) || norm.contains(phrase)
+        }
+        let wmsIndicators = ["wms", "warehouse management system"]
+        let wmsGapKeywords = [
+            "configuration", "configuring", "configure",
+            "implementation", "implementing", "implement",
+            "administration", "administering", "admin"
+        ]
+        let hasWMS = wmsIndicators.contains { norm.contains($0) }
+        let hasWMSGapKeyword = wmsGapKeywords.contains { norm.contains($0) }
+
+        let isWMSGapQuestion = hasSpecificWMSGapPhrase || (hasWMS && hasWMSGapKeyword)
+        if isWMSGapQuestion {
+            isGapBridge = true
+            matchedTypes.insert(.gapBridge)
+            matchedTypes.insert(.personalExperience)
+        } else if isGapBridge {
             matchedTypes.insert(.gapBridge)
         }
 

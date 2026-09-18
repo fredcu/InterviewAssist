@@ -632,6 +632,14 @@
         "warehouse",
         "wms",
         "warehouse management system",
+        "ifs wms",
+        "pronto wms",
+        "warehouse scanner",
+        "handheld scanner",
+        "rf scanner",
+        "warehouse handheld",
+        "scanner picking",
+        "scanner receiving",
         "receiving",
         "picking",
         "packing",
@@ -643,25 +651,30 @@
         "warehouse operations",
         "warehouse execution",
         "wms experience",
-        "what wms"
+        "what wms",
+        "what wms systems",
+        "wms systems",
+        "scanner workflows",
+        "handheld workflows"
       ],
       "evidence": [
-        "Hands-on WMS operational experience across warehouse management roles.",
-        "Executed and supervised daily WMS functions: receiving, put-away, bin/location control, stock transfers, order picking, packing, dispatch, customer returns, stocktakes, and serial traceability.",
+        "Hands-on operational WMS experience in both IFS and Pronto warehouse environments.",
+        "Used dedicated handheld/scanner devices for warehouse execution including receiving, put-away, location control, stock transfers, picking, packing, dispatch, returns, stocktakes/reconciliation, and serial/inventory traceability.",
         "Extensive experience in warehouse operations both as Warehouse Manager at Phonix Holdings and across Culligan distribution facilities."
       ],
       "outcomes": [
         "Smooth day-to-day warehouse operations, accurate dispatch verification, and reliable location tracking."
       ],
       "boundaries": [
-        "Do not name a specific WMS product brand unless separately confirmed.",
+        "IFS and Pronto may be named as confirmed warehouse/WMS platforms.",
+        "Do not invent another standalone WMS product name.",
         "No WMS administration or system configuration ownership.",
         "No technical WMS implementation or technical ERP-to-WMS integration build ownership."
       ],
       "bridges": [
         "Hands-on mastery of standard WMS workflows and warehouse operational processes enables rapid adaptation to any commercial WMS platform."
       ],
-      "priority": 90
+      "priority": 95
     },
     {
       "id": "automation.bom-kit",
@@ -989,21 +1002,28 @@
         "wms brand",
         "wms admin",
         "wms configuration",
-        "wms implementation"
+        "wms implementation",
+        "wms administration",
+        "configuring wms",
+        "implementing wms",
+        "ifs wms",
+        "pronto wms"
       ],
       "aliases": [
         "wms product name",
         "wms technical setup",
-        "wms developer"
+        "wms developer",
+        "standalone wms"
       ],
       "evidence": [
-        "Comprehensive hands-on operational experience using WMS across receiving, storage, picking, dispatch, and reconciliation."
+        "Comprehensive hands-on operational WMS experience in both IFS and Pronto warehouse environments using dedicated handheld/scanner devices across receiving, storage, picking, dispatch, and reconciliation."
       ],
       "outcomes": [],
       "boundaries": [
-        "Do not name a specific WMS product brand unless separately confirmed.",
-        "No WMS administration or configuration ownership.",
-        "No technical WMS implementation or technical integration ownership."
+        "IFS and Pronto may be named as confirmed warehouse/WMS platforms.",
+        "Do not invent another standalone WMS product name.",
+        "No WMS administration or system configuration ownership.",
+        "No technical WMS implementation or technical ERP-to-WMS integration build ownership."
       ],
       "bridges": [
         "Emphasize deep practical familiarity with core WMS workflows, location control, and stock movements across warehouse environments."

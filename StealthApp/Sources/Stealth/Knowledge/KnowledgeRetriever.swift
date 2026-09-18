@@ -24,7 +24,14 @@ public final class KnowledgeRetriever: Sendable {
         ("rft", ["boundaries.procurement"]),
         ("contract award", ["boundaries.procurement"]),
         ("wms implementation", ["boundaries.warehouse", "warehouse.wms"]),
+        ("implementing wms", ["boundaries.warehouse", "warehouse.wms"]),
+        ("wms configuration", ["boundaries.warehouse", "warehouse.wms"]),
+        ("configuring wms", ["boundaries.warehouse", "warehouse.wms"]),
+        ("wms administration", ["boundaries.warehouse", "warehouse.wms"]),
         ("wms admin", ["boundaries.warehouse", "warehouse.wms"]),
+        ("warehouse scanner", ["boundaries.warehouse", "warehouse.wms"]),
+        ("handheld scanner", ["boundaries.warehouse", "warehouse.wms"]),
+        ("rf scanner", ["boundaries.warehouse", "warehouse.wms"]),
         ("warehouse system", ["boundaries.warehouse", "warehouse.wms"]),
         ("wms", ["boundaries.warehouse", "warehouse.wms"]),
         ("database admin", ["boundaries.technical-ownership"]),
@@ -52,6 +59,7 @@ public final class KnowledgeRetriever: Sendable {
 
         let normQuestion = TextNormalizer.normalize(question.text)
         let questionTokens = Set(TextNormalizer.tokenize(question.text))
+        let isWMSFocusedQuestion = (normQuestion.contains("wms") || normQuestion.contains("warehouse management system")) && !normQuestion.contains("erp")
 
         // Step 1: Detect explicit boundary triggers
         var forceIncludedIDs = Set<String>()
@@ -79,6 +87,11 @@ public final class KnowledgeRetriever: Sendable {
             // Exact topic phrase match: +12 each
             for topic in item.topics {
                 if TextNormalizer.phraseMatches(phrase: topic, in: normQuestion) {
+                    // WMS-domain relevance guard: generic "systems" in erp.systems.core does not score
+                    // as a domain topic match for WMS-only questions.
+                    if item.id == "erp.systems.core" && (topic == "systems" || topic == "business systems") && isWMSFocusedQuestion {
+                        continue
+                    }
                     lexicalScore += 12
                 }
             }
@@ -154,8 +167,20 @@ public final class KnowledgeRetriever: Sendable {
 
         // Regular candidate items clearing threshold or force-included
         let candidates = scoredItems.filter { scored in
-            !isBoundary(scored.item) && (scored.lexicalScore >= minPrePriorityScore || forceIncludedIDs.contains(scored.item.id))
+            if isWMSFocusedQuestion && scored.item.id == "profile.core" {
+                return false
+            }
+            return !isBoundary(scored.item) && (scored.lexicalScore >= minPrePriorityScore || forceIncludedIDs.contains(scored.item.id))
         }.sorted { (a, b) -> Bool in
+            // For a WMS-only question, prefer warehouse.wms
+            if isWMSFocusedQuestion {
+                if a.item.id == "warehouse.wms" && b.item.id != "warehouse.wms" {
+                    return true
+                }
+                if b.item.id == "warehouse.wms" && a.item.id != "warehouse.wms" {
+                    return false
+                }
+            }
             if a.totalScore != b.totalScore {
                 return a.totalScore > b.totalScore
             }
@@ -235,6 +260,22 @@ public final class KnowledgeRetriever: Sendable {
             itemIDs.append(item.id)
 
             for ev in item.evidence {
+                // WMS-domain relevance guard:
+                // If erp.systems.core or other items are retrieved through generic lexical overlap for a WMS-only question,
+                // do not allow unrelated ERP platforms (NetSuite, Salesforce, UFIDA, Yonyou, TSM) to dominate.
+                // Do NOT suppress IFS or Pronto names from the answer.
+                if isWMSFocusedQuestion {
+                    let evLower = ev.lowercased()
+                    let isUnrelatedERP = evLower.contains("netsuite") ||
+                        evLower.contains("salesforce") ||
+                        evLower.contains("ufida") ||
+                        evLower.contains("yonyou") ||
+                        evLower.contains("tsm")
+                    if isUnrelatedERP {
+                        continue
+                    }
+                }
+
                 if !seenEvidence.contains(ev) {
                     seenEvidence.insert(ev)
                     evidenceList.append(ev)
@@ -249,6 +290,12 @@ public final class KnowledgeRetriever: Sendable {
             }
 
             for boundary in item.boundaries {
+                if item.id == "erp.systems.core" && isWMSFocusedQuestion {
+                    let bLower = boundary.lowercased()
+                    if bLower.contains("sap") || bLower.contains("oracle") || bLower.contains("dynamics") {
+                        continue
+                    }
+                }
                 if !seenBoundaries.contains(boundary) {
                     seenBoundaries.insert(boundary)
                     boundariesList.append(boundary)
@@ -256,6 +303,9 @@ public final class KnowledgeRetriever: Sendable {
             }
 
             for bridge in item.bridges {
+                if item.id == "erp.systems.core" && isWMSFocusedQuestion {
+                    continue
+                }
                 if !seenBridges.contains(bridge) {
                     seenBridges.insert(bridge)
                     bridgesList.append(bridge)

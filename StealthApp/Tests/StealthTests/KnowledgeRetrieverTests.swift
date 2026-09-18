@@ -111,13 +111,78 @@ final class KnowledgeRetrieverTests: XCTestCase {
         )
         let route = router.classify(text)
 
+        XCTAssertEqual(route.primary, .personalExperience, "Expected primary route to be personalExperience")
+
         let retrieved = retriever.retrieve(question: question, route: route)
 
         XCTAssertTrue(retrieved.itemIDs.contains("warehouse.wms"), "Expected warehouse.wms in \(retrieved.itemIDs)")
         XCTAssertTrue(retrieved.itemIDs.contains("boundaries.warehouse"), "Expected boundaries.warehouse in \(retrieved.itemIDs)")
 
+        let joinedEvidence = retrieved.evidence.joined(separator: " ")
+        XCTAssertTrue(joinedEvidence.contains("IFS"), "Expected IFS in evidence")
+        XCTAssertTrue(joinedEvidence.contains("Pronto"), "Expected Pronto in evidence")
+        XCTAssertTrue(joinedEvidence.contains("scanner") || joinedEvidence.contains("handheld"), "Expected scanner/handheld in evidence")
+
         let joinedBoundaries = retrieved.boundaries.joined(separator: " ")
-        XCTAssertTrue(joinedBoundaries.contains("Do not name a specific WMS product brand") || joinedBoundaries.contains("Do not name a WMS"), "Expected WMS brand boundary")
+        XCTAssertTrue(
+            joinedBoundaries.contains("IFS and Pronto may be named as confirmed warehouse/WMS platforms") ||
+            joinedBoundaries.contains("Do not invent another standalone WMS product name"),
+            "Expected updated WMS boundary in: \(joinedBoundaries)"
+        )
+    }
+
+    func testWMSConfigImplementationGapRetrieval() {
+        let text = "What WMS systems have you used, and did you have any experience configuring or implementing the WMS?"
+        let question = AssembledQuestion(
+            text: text,
+            lineCount: 1,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = router.classify(text)
+
+        // Assert: primary == gapBridge, secondary contains personalExperience
+        XCTAssertEqual(route.primary, .gapBridge, "Expected primary route to be gapBridge, got \(route.primary)")
+        XCTAssertTrue(route.secondary.contains(.personalExperience), "Expected secondary to contain personalExperience, got \(route.secondary)")
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        // Assert: warehouse.wms and boundaries.warehouse are retrieved
+        XCTAssertTrue(retrieved.itemIDs.contains("warehouse.wms"), "Expected warehouse.wms in \(retrieved.itemIDs)")
+        XCTAssertTrue(retrieved.itemIDs.contains("boundaries.warehouse"), "Expected boundaries.warehouse in \(retrieved.itemIDs)")
+
+        // Assert: retrieved evidence includes IFS, Pronto, scanner/handheld operational use
+        let joinedEvidence = retrieved.evidence.joined(separator: " ")
+        XCTAssertTrue(joinedEvidence.contains("IFS"), "Expected IFS in evidence: \(joinedEvidence)")
+        XCTAssertTrue(joinedEvidence.contains("Pronto"), "Expected Pronto in evidence: \(joinedEvidence)")
+        XCTAssertTrue(
+            joinedEvidence.contains("scanner") || joinedEvidence.contains("handheld"),
+            "Expected scanner / handheld operational use in evidence: \(joinedEvidence)"
+        )
+
+        // Assert: boundaries prohibit WMS configuration / implementation ownership
+        let joinedBoundaries = retrieved.boundaries.joined(separator: " ")
+        XCTAssertTrue(
+            joinedBoundaries.contains("configuration"),
+            "Expected WMS configuration boundary in: \(joinedBoundaries)"
+        )
+        XCTAssertTrue(
+            joinedBoundaries.contains("implementation"),
+            "Expected WMS implementation boundary in: \(joinedBoundaries)"
+        )
+
+        // Assert: answer context must not require a fabricated standalone WMS brand
+        XCTAssertTrue(
+            joinedBoundaries.contains("Do not invent another standalone WMS") ||
+            joinedBoundaries.contains("confirmed warehouse/WMS platforms"),
+            "Expected boundary prohibiting invented standalone WMS brand in: \(joinedBoundaries)"
+        )
+
+        // Ensure unrelated ERP systems are not dominating evidence
+        XCTAssertFalse(joinedEvidence.contains("NetSuite"), "NetSuite should not appear in WMS-only evidence")
+        XCTAssertFalse(joinedEvidence.contains("Salesforce"), "Salesforce should not appear in WMS-only evidence")
+        XCTAssertFalse(joinedEvidence.contains("UFIDA"), "UFIDA should not appear in WMS-only evidence")
     }
 
     func testProductionSchedulingGapRetrieval() {

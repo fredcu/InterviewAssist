@@ -85,12 +85,16 @@ Never invent experience, systems, employers, metrics, or authority.
 - Maintained inventory-value accuracy at approximately 96%.
 - Built SQL/ODBC-fed Excel and Power Query models to identify slow-moving stock (15+ months without movement) and support provision/write-off reviews.
 - Maintained item master settings, warehouse locations, product supersessions, BOM/kit structures, and serial-tracking attributes.
-- Hands-on WMS operational experience across receiving, put-away, bin/location control, internal stock movements, picking, packing, dispatch, customer returns, inventory adjustments, stocktake counting, and serial-level traceability.
+- Hands-on WMS operational experience in both IFS and Pronto warehouse environments.
+- Both IFS and Pronto warehouse environments used dedicated handheld/scanner devices for warehouse execution.
+- Operational workflows included: receiving, put-away, bin/location control, stock transfers, picking, packing, dispatch, returns, stocktakes/reconciliation, and serial/inventory traceability.
 
 ### Boundaries & Constraints
-- **Do not name a specific WMS product brand** unless separately confirmed.
-- **No WMS administration, system configuration, or technical implementation ownership.**
-- **No technical ERP-to-WMS integration architecture ownership.**
+- **IFS and Pronto may be named as the confirmed WMS/warehouse platforms used. Do not invent any additional standalone WMS product name.**
+- **No WMS administration ownership.**
+- **No WMS system configuration ownership.**
+- **No technical WMS implementation ownership.**
+- **No technical ERP-to-WMS integration build ownership.**
 
 ---
 

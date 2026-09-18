@@ -62,4 +62,45 @@ final class QuestionRouterTests: XCTestCase {
 
         XCTAssertTrue(route.primary == .gapBridge || route.secondary.contains(.gapBridge))
     }
+
+    func testWMSMultiPartGapRoute() {
+        let text = "What WMS systems have you used, and did you have any experience configuring or implementing the WMS?"
+        let route = router.classify(text)
+
+        XCTAssertEqual(route.primary, .gapBridge)
+        XCTAssertTrue(route.secondary.contains(.personalExperience))
+    }
+
+    func testWMSConfigurationAndImplementationPhrases() {
+        let phrases = [
+            "wms configuration",
+            "configuring wms",
+            "wms implementation",
+            "implementing wms",
+            "wms administration",
+            "wms admin"
+        ]
+        for phrase in phrases {
+            let route = router.classify("Do you have experience with \(phrase)?")
+            XCTAssertEqual(route.primary, .gapBridge, "Expected '\(phrase)' to route primary to gapBridge")
+            XCTAssertTrue(route.secondary.contains(.personalExperience), "Expected '\(phrase)' secondary to contain personalExperience")
+        }
+    }
+
+    func testGenericConfigurationDoesNotTriggerWMSGap() {
+        let route = router.classify("Tell me about your system configuration approach.")
+        XCTAssertNotEqual(route.primary, .gapBridge)
+    }
+
+    func testGenericImplementationDoesNotTriggerWMSGap() {
+        let route = router.classify("Tell me about a software implementation you worked on.")
+        XCTAssertNotEqual(route.primary, .gapBridge)
+    }
+
+    func testWMSPersonalExperiencePreserved() {
+        let text = "What WMS have you used?"
+        let route = router.classify(text)
+
+        XCTAssertEqual(route.primary, .personalExperience)
+    }
 }
