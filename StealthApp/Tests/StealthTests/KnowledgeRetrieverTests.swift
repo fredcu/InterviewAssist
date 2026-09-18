@@ -132,6 +132,76 @@ final class KnowledgeRetrieverTests: XCTestCase {
         XCTAssertTrue(containsParticipationOrContribution, "Expected participation/contribution language in evidence/bridges, got: \(joinedEvidenceAndBridges)")
     }
 
+    func testForecastingMetricsGapRetrieval() {
+        let text = "What forecasting metrics have you used? Have you worked with MAPE, WAPE or forecast bias?"
+        let question = AssembledQuestion(
+            text: text,
+            lineCount: 2,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = router.classify(text)
+
+        // Assert: route.primary == .gapBridge
+        XCTAssertEqual(route.primary, .gapBridge, "Expected primary to be gapBridge, got \(route.primary)")
+
+        // Assert: route.secondary contains .personalExperience
+        XCTAssertTrue(route.secondary.contains(.personalExperience), "Expected secondary to contain personalExperience, got \(route.secondary)")
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        // Assert: retrieved contains planning.forecast-core
+        XCTAssertTrue(retrieved.itemIDs.contains("planning.forecast-core"), "Expected planning.forecast-core in \(retrieved.itemIDs)")
+
+        // Assert: retrieved contains planning.forecast-boundaries or boundaries.planning
+        let hasPlanningBoundaries = retrieved.itemIDs.contains("planning.forecast-boundaries") || retrieved.itemIDs.contains("boundaries.planning")
+        XCTAssertTrue(hasPlanningBoundaries, "Expected planning.forecast-boundaries or boundaries.planning in \(retrieved.itemIDs)")
+
+        // Assert: evidence contains Forecast Accuracy
+        let joinedEvidence = retrieved.evidence.joined(separator: " ")
+        XCTAssertTrue(joinedEvidence.contains("Forecast Accuracy"), "Expected Forecast Accuracy in evidence, got: \(joinedEvidence)")
+
+        // Assert: boundaries explicitly prohibit claiming MAPE/WAPE/Bias without confirmed formula
+        let joinedBoundaries = retrieved.boundaries.joined(separator: " ")
+        let prohibitsMapeWapeBias = joinedBoundaries.contains("MAPE") &&
+            joinedBoundaries.contains("WAPE") &&
+            joinedBoundaries.contains("Bias") &&
+            (joinedBoundaries.contains("without confirmed formula") || joinedBoundaries.contains("unless separately confirmed"))
+        XCTAssertTrue(prohibitsMapeWapeBias, "Expected boundaries to explicitly prohibit claiming MAPE/WAPE/Bias without confirmed formula, got: \(joinedBoundaries)")
+
+        // Assert: no evidence claims Fred used MAPE, WAPE or Bias
+        let joinedEvidenceLower = joinedEvidence.lowercased()
+        XCTAssertFalse(joinedEvidenceLower.contains("used mape"), "Evidence must not claim used MAPE")
+        XCTAssertFalse(joinedEvidenceLower.contains("used wape"), "Evidence must not claim used WAPE")
+        XCTAssertFalse(joinedEvidenceLower.contains("used bias"), "Evidence must not claim used bias")
+        XCTAssertFalse(joinedEvidenceLower.contains("mape"), "Evidence must not contain MAPE")
+        XCTAssertFalse(joinedEvidenceLower.contains("wape"), "Evidence must not contain WAPE")
+
+        // Assert: does not force unrelated planning.supply-core
+        XCTAssertFalse(retrieved.itemIDs.contains("planning.supply-core"), "Must not force unrelated planning.supply-core")
+    }
+
+    func testGenericBiasDoesNotTriggerPlanningGapBridge() {
+        let text = "Do you have experience managing cognitive bias in team decision making?"
+        let question = AssembledQuestion(
+            text: text,
+            lineCount: 1,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = router.classify(text)
+
+        // Assert: generic bias does NOT trigger gapBridge
+        XCTAssertNotEqual(route.primary, .gapBridge, "Generic 'bias' without forecasting context must not route primary to gapBridge")
+        XCTAssertFalse(route.secondary.contains(.gapBridge), "Generic 'bias' without forecasting context must not contain gapBridge in secondary")
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+        // Assert: planning hard boundaries are not triggered
+        XCTAssertFalse(retrieved.itemIDs.contains("boundaries.planning"), "Generic 'bias' must not force boundaries.planning")
+    }
+
     func testBehaviouralSystemIssueRetrieval() {
         let text = "Tell me about a system issue you identified and resolved."
         let question = AssembledQuestion(

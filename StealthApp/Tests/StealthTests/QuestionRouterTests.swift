@@ -103,4 +103,31 @@ final class QuestionRouterTests: XCTestCase {
 
         XCTAssertEqual(route.primary, .personalExperience)
     }
+
+    func testForecastingMetricGapRoutes() {
+        let testCases = [
+            "Have you worked with MAPE?",
+            "Have you used WAPE?",
+            "Do you have experience with forecast bias?",
+            "Have you worked with MAPE, WAPE or forecast bias?"
+        ]
+        for query in testCases {
+            let route = router.classify(query)
+            XCTAssertEqual(route.primary, .gapBridge, "Expected '\(query)' to route primary to gapBridge")
+            XCTAssertTrue(route.secondary.contains(.personalExperience), "Expected '\(query)' secondary to contain personalExperience")
+        }
+    }
+
+    func testGenericBiasDoesNotTriggerPlanningGapRoute() {
+        let queries = [
+            "Do you have experience managing cognitive bias in team decision making?",
+            "How do you address unconscious bias in the workplace?",
+            "Tell me about a time you noticed personal bias affecting a team decision."
+        ]
+        for query in queries {
+            let route = router.classify(query)
+            XCTAssertNotEqual(route.primary, .gapBridge, "Generic 'bias' query '\(query)' must not route primary to gapBridge")
+            XCTAssertFalse(route.secondary.contains(.gapBridge), "Generic 'bias' query '\(query)' must not contain gapBridge in secondary")
+        }
+    }
 }

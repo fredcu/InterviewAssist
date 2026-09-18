@@ -125,7 +125,10 @@ public final class QuestionRouter: Sendable {
         "tenders",
         "rfp",
         "rfps",
-        "rft"
+        "rft",
+        "mape",
+        "wape",
+        "forecast bias"
     ]
 
     public func classify(_ questionText: String) -> QuestionRoute {
