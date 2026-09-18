@@ -3,9 +3,10 @@ import CryptoKit
 
 /// Lightweight structured diagnostics wrapper around DebugLog for interview operations.
 public enum InterviewDiagnostics {
-    public static func logKnowledgeLoaded(itemCount: Int, categoryCount: Int, durationMs: Double) {
+    public static func logKnowledgeLoaded(source: String, itemCount: Int, categoryCount: Int, durationMs: Double) {
         DebugLog.log(String(
-            format: "KNOWLEDGE loaded items=%d categories=%d duration_ms=%.1f",
+            format: "KNOWLEDGE source=%@ loaded items=%d categories=%d duration_ms=%.1f",
+            source,
             itemCount,
             categoryCount,
             durationMs
@@ -14,6 +15,27 @@ public enum InterviewDiagnostics {
 
     public static func logKnowledgeFailed(reason: String) {
         DebugLog.log("KNOWLEDGE failed reason=\"\(reason)\"")
+    }
+
+    public static func logKnowledgeLocalInvalidFallback(reason: String) {
+        DebugLog.log("KNOWLEDGE local_invalid fallback=bundle reason=\"\(reason)\"")
+    }
+
+    public static func logMatrixGenerated(items: Int, facts: Int, durationMs: Double) {
+        DebugLog.log(String(
+            format: "MATRIX generated items=%d facts=%d duration_ms=%.1f",
+            items,
+            facts,
+            durationMs
+        ))
+    }
+
+    public static func logMatrixGenerationFailed(reason: String) {
+        DebugLog.log("MATRIX generation_failed reason=\"\(reason)\"")
+    }
+
+    public static func logMatrixBootstrapped(facts: Int) {
+        DebugLog.log("MATRIX bootstrapped facts=\(facts)")
     }
 
     public static func logQuestionAssembled(question: AssembledQuestion) {

@@ -55,6 +55,7 @@ Swift SwiftUI menu bar app, Zoom Google Meet Teams transcription, interview copi
 - ⌨️ **Global hotkeys** — `⌥Space` to suggest, `⌥H` to show/hide the overlay.
 - 🔐 **Key stays in the Keychain** — your OpenAI API key is stored in the macOS Keychain, never on disk or in the repo.
 - 🗂️ **Session history** — past meeting transcripts are kept locally so you can review them.
+- 🧾 **In-app Knowledge Manager** — add, edit, and delete verified interview facts from the menu bar (no Terminal/Xcode/rebuild); Generate JSON compiles them and hot-reloads the live knowledge base immediately.
 - ⚡ **Native performance** — Swift/SwiftUI + ScreenCaptureKit + AVAudioEngine. No browser, no Electron, no Node.
 
 ## How it works
@@ -126,8 +127,24 @@ Then:
 | **Change tone** | Settings → **Professional** / **Casual** |
 | **Move / resize overlay** | Drag anywhere; resize from the bottom-right handle |
 | **Review past sessions** | Settings → **History** |
+| **Add/edit interview facts** | Menu bar → **Knowledge Manager…** → Add Fact → choose Evidence/Boundary/Outcome/Bridge → select one or more runtime items → **Generate JSON** |
 
 The transcript shows **You** (blue) and **Them** (green), each line timestamped `HH:mm`. Transcription is **sentence-chunked**, not word-by-word (that's `gpt-4o-transcribe` behavior).
+
+### Knowledge Manager
+
+The Knowledge Manager (menu bar → **Knowledge Manager…**) is how you maintain the personal
+facts, boundaries, outcomes, and bridges the interview assistant grounds its answers in —
+entirely inside the app.
+
+- The editable source lives at `~/Library/Application Support/InterviewAssist/Knowledge/matrix.json`.
+- **Generate JSON** deterministically compiles it (native Swift, no LLM, no network call) into
+  `~/Library/Application Support/InterviewAssist/Knowledge/knowledge.json` and hot-reloads the
+  live `KnowledgeStore` — the very next `⌥Space` answer can use a fact you just added.
+- On first launch, `matrix.json` is bootstrapped from the bundled
+  `Resources/Knowledge/knowledge.json` (exact-text merge only — no paraphrasing or inference).
+- If the local `knowledge.json` is ever missing or invalid, the app falls back to the bundled
+  copy and logs why, rather than crashing.
 
 ## Configuration
 
@@ -167,7 +184,8 @@ Stealth/
     ├── Sources/Stealth/
     │   ├── StealthApp.swift        ← @main, MenuBarExtra + AppDelegate
     │   ├── Audio/                  ← ScreenCaptureKit + mic capture
-    │   ├── Knowledge/              ← KnowledgeItem, KnowledgeStore, KnowledgeRetriever
+    │   ├── Knowledge/              ← KnowledgeItem, KnowledgeStore, KnowledgeRetriever, EditableMatrixDocument, MatrixCompiler, MatrixPersistence, MatrixStore
+    │   ├── KnowledgeManager/       ← in-app Knowledge Manager UI (menu: Knowledge Manager…)
     │   ├── Interview/              ← QuestionAssembler, QuestionRouter, PromptBuilder
     │   ├── Realtime/               ← OpenAI Realtime WebSocket client
     │   ├── Stores/                 ← AppCoordinator + transcript/suggestion/session state

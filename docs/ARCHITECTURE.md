@@ -53,8 +53,13 @@ Two audio sources each run their own Realtime WebSocket session and feed a singl
                               ▼
                      ┌────────────────────┐     in-memory     ┌────────────────────────┐
                      │ KnowledgeRetriever │ ◀──────────────── │ KnowledgeStore (RAM)   │
-                     └────────┬───────────┘    deterministic  │ (from knowledge.json)  │
-                              ▼                               └────────────────────────┘
+                     └────────┬───────────┘    deterministic  │ (local, else bundled)  │
+                              ▼                               └────────────▲───────────┘
+                                                                            │ reload(from:)
+                                                              ┌─────────────┴───────────┐
+                     Knowledge Manager… (menu) ─────────────▶ │ MatrixStore → Compiler  │
+                                                               │ → matrix/knowledge.json │
+                                                               └──────────────────────────┘
                      ┌────────────────────┐
                      │   PromptBuilder    │ (grounded compact prompt + boundaries)
                      └────────┬───────────┘
@@ -79,9 +84,14 @@ All source lives under `StealthApp/Sources/Stealth/`.
 | `StealthApp.swift` | `@main`. `MenuBarExtra` + `AppDelegate` (owns the overlay panel, global hotkeys, settings window). |
 | **Knowledge/** | |
 | `KnowledgeItem.swift` | Core models: `QuestionType`, `KnowledgeItem`, `KnowledgeDocument`, `RetrievedKnowledge`. |
-| `KnowledgeStore.swift` | Loads bundled `knowledge.json` once into RAM at startup; builds in-memory indexes and manages safe mode. |
+| `KnowledgeStore.swift` | Loads knowledge into RAM at startup — local Application Support copy first, falling back to the bundled copy — and builds in-memory indexes. Exposes `reload(from:)` for hot reload after Generate JSON. |
 | `KnowledgeRetriever.swift` | Deterministic in-memory evidence scoring, boundary force-inclusion, diversity selection. |
 | `TextNormalizer.swift` | Pure shared normalization and tokenization helper. |
+| `EditableMatrixDocument.swift` | Editable Matrix model (`MatrixRuntimeItem`, `MatrixFact`, `KnowledgePayloadKind`) plus `bootstrap(from:)` — one-time exact-text-merge migration from a bundled `KnowledgeDocument`. |
+| `MatrixCompiler.swift` | Deterministic, native Swift compile of `EditableMatrixDocument` → `KnowledgeDocument`. No LLM, no network call, no rewriting. |
+| `MatrixPersistence.swift` | Reads/writes `matrix.json` and `knowledge.json` under `~/Library/Application Support/InterviewAssist/Knowledge/`, atomically. Never touches the signed app bundle. |
+| `MatrixStore.swift` | `@MainActor` `ObservableObject` backing the Knowledge Manager UI: fact-editor draft state, add/edit/delete, and the Generate JSON flow (compile → persist → hot reload). |
+| **KnowledgeManager/** | SwiftUI Knowledge Manager window (`Knowledge Manager…` in the menu bar) — `KnowledgeManagerView`, `FactEditorView`, `RuntimeItemSelectorView`. |
 | **Interview/** | |
 | `QuestionAssembler.swift` | Reconstructs conversational turns and multi-line scenarios across VAD transcript chunks. |
 | `QuestionRouter.swift` | Rule-based classifier mapping question intent to `QuestionRoute` with strict precedence. |

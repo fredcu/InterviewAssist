@@ -34,18 +34,46 @@ public final class KnowledgeStore: @unchecked Sendable {
     public private(set) var items: [KnowledgeItem]
     public private(set) var index: KnowledgeIndex
 
-    public init(bundle: Bundle = .main) {
+    public enum ReloadError: Error, LocalizedError {
+        case invalid(String)
+
+        public var errorDescription: String? {
+            if case .invalid(let reason) = self { return reason }
+            return nil
+        }
+    }
+
+    private struct LoadedResult {
+        let items: [KnowledgeItem]
+        let index: KnowledgeIndex
+        let durationMs: Double
+        let categoriesCount: Int
+    }
+
+    private struct ValidationFailure: Error {
+        let reason: String
+    }
+
+    /// Local precedence: Application Support (user-generated) then bundle, then safe failure.
+    public init(bundle: Bundle = .main, localKnowledgeURL: URL? = KnowledgeStore.defaultLocalKnowledgeURL()) {
         self.items = []
         self.index = KnowledgeIndex()
         self.state = .failed("Uninitialized")
-        loadFromBundle(bundle: bundle)
+        loadWithLocalPrecedence(bundle: bundle, localKnowledgeURL: localKnowledgeURL)
+    }
+
+    public static func defaultLocalKnowledgeURL() -> URL? {
+        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        return appSupport.appendingPathComponent("InterviewAssist/Knowledge/knowledge.json")
     }
 
     public init(jsonData: Data) {
         self.items = []
         self.index = KnowledgeIndex()
         self.state = .failed("Uninitialized")
-        load(from: jsonData)
+        load(from: jsonData, source: "data")
     }
 
     public init(fileURL: URL) {
@@ -54,12 +82,31 @@ public final class KnowledgeStore: @unchecked Sendable {
         self.state = .failed("Uninitialized")
         do {
             let data = try Data(contentsOf: fileURL)
-            load(from: data)
+            load(from: data, source: "file")
         } catch {
             let reason = "Cannot read knowledge file: \(error.localizedDescription)"
             self.state = .failed(reason)
             InterviewDiagnostics.logKnowledgeFailed(reason: reason)
         }
+    }
+
+    /// Tries local (Application Support) knowledge first, falling back to the bundle on
+    /// missing/invalid local data. Never crashes — worst case is `.failed`.
+    private func loadWithLocalPrecedence(bundle: Bundle, localKnowledgeURL: URL?) {
+        if let localURL = localKnowledgeURL, FileManager.default.fileExists(atPath: localURL.path) {
+            if let data = try? Data(contentsOf: localURL) {
+                switch validate(data: data) {
+                case .success(let result):
+                    apply(result, source: "local")
+                    return
+                case .failure(let failure):
+                    InterviewDiagnostics.logKnowledgeLocalInvalidFallback(reason: failure.reason)
+                }
+            } else {
+                InterviewDiagnostics.logKnowledgeLocalInvalidFallback(reason: "Cannot read local knowledge.json")
+            }
+        }
+        loadFromBundle(bundle: bundle)
     }
 
     private func loadFromBundle(bundle: Bundle) {
@@ -76,7 +123,7 @@ public final class KnowledgeStore: @unchecked Sendable {
 
         do {
             let data = try Data(contentsOf: fileURL)
-            load(from: data)
+            load(from: data, source: "bundle")
         } catch {
             let reason = "Failed to load knowledge.json: \(error.localizedDescription)"
             self.state = .failed(reason)
@@ -84,25 +131,44 @@ public final class KnowledgeStore: @unchecked Sendable {
         }
     }
 
-    private func load(from data: Data) {
-        let startTime = DispatchTime.now()
+    private func load(from data: Data, source: String) {
+        switch validate(data: data) {
+        case .success(let result):
+            apply(result, source: source)
+        case .failure(let failure):
+            self.state = .failed(failure.reason)
+            InterviewDiagnostics.logKnowledgeFailed(reason: failure.reason)
+        }
+    }
 
+    /// Rebuilds and validates all indexes from a freshly generated `KnowledgeDocument`,
+    /// then swaps in the new state only if validation succeeds — the currently active
+    /// knowledge is never cleared on failure. Used after Knowledge Manager "Generate JSON".
+    public func reload(from document: KnowledgeDocument) throws {
+        switch validate(document: document) {
+        case .success(let result):
+            apply(result, source: "generated")
+        case .failure(let failure):
+            throw ReloadError.invalid(failure.reason)
+        }
+    }
+
+    private func validate(data: Data) -> Result<LoadedResult, ValidationFailure> {
         let decoder = JSONDecoder()
         let doc: KnowledgeDocument
         do {
             doc = try decoder.decode(KnowledgeDocument.self, from: data)
         } catch {
-            let reason = "JSON decode error: \(error.localizedDescription)"
-            self.state = .failed(reason)
-            InterviewDiagnostics.logKnowledgeFailed(reason: reason)
-            return
+            return .failure(ValidationFailure(reason: "JSON decode error: \(error.localizedDescription)"))
         }
+        return validate(document: doc)
+    }
+
+    private func validate(document doc: KnowledgeDocument) -> Result<LoadedResult, ValidationFailure> {
+        let startTime = DispatchTime.now()
 
         guard doc.schemaVersion == Self.currentSchemaVersion else {
-            let reason = "Unsupported schemaVersion \(doc.schemaVersion) (expected \(Self.currentSchemaVersion))"
-            self.state = .failed(reason)
-            InterviewDiagnostics.logKnowledgeFailed(reason: reason)
-            return
+            return .failure(ValidationFailure(reason: "Unsupported schemaVersion \(doc.schemaVersion) (expected \(Self.currentSchemaVersion))"))
         }
 
         // Validate unique IDs
@@ -114,10 +180,7 @@ public final class KnowledgeStore: @unchecked Sendable {
 
         for item in doc.items {
             if seenIDs.contains(item.id) {
-                let reason = "Duplicate item ID: \(item.id)"
-                self.state = .failed(reason)
-                InterviewDiagnostics.logKnowledgeFailed(reason: reason)
-                return
+                return .failure(ValidationFailure(reason: "Duplicate item ID: \(item.id)"))
             }
             seenIDs.insert(item.id)
             byID[item.id] = item
@@ -143,19 +206,28 @@ public final class KnowledgeStore: @unchecked Sendable {
             }
         }
 
-        self.items = doc.items
-        self.index = KnowledgeIndex(
+        let endTime = DispatchTime.now()
+        let durationMs = Double(endTime.uptimeNanoseconds - startTime.uptimeNanoseconds) / 1_000_000.0
+        let categoriesCount = Set(doc.items.map { $0.category }).count
+
+        let index = KnowledgeIndex(
             byID: byID,
             topicToIDs: topicToIDs,
             categoryToIDs: categoryToIDs,
             tokenToIDs: tokenToIDs
         )
-        self.state = .ready(itemCount: doc.items.count)
+        return .success(LoadedResult(items: doc.items, index: index, durationMs: durationMs, categoriesCount: categoriesCount))
+    }
 
-        let endTime = DispatchTime.now()
-        let durationMs = Double(endTime.uptimeNanoseconds - startTime.uptimeNanoseconds) / 1_000_000.0
-
-        let categoriesCount = Set(doc.items.map { $0.category }).count
-        InterviewDiagnostics.logKnowledgeLoaded(itemCount: doc.items.count, categoryCount: categoriesCount, durationMs: durationMs)
+    private func apply(_ result: LoadedResult, source: String) {
+        self.items = result.items
+        self.index = result.index
+        self.state = .ready(itemCount: result.items.count)
+        InterviewDiagnostics.logKnowledgeLoaded(
+            source: source,
+            itemCount: result.items.count,
+            categoryCount: result.categoriesCount,
+            durationMs: result.durationMs
+        )
     }
 }

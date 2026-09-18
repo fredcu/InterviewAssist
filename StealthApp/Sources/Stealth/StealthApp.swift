@@ -11,6 +11,7 @@ struct StealthApp: App {
             MenuContent(coordinator: appDelegate.coordinator,
                         openSettings: appDelegate.openSettings,
                         openHistory: appDelegate.openHistory,
+                        openKnowledgeManager: appDelegate.openKnowledgeManager,
                         toggleOverlay: appDelegate.toggleOverlay)
         }
     }
@@ -21,6 +22,7 @@ private struct MenuContent: View {
     @ObservedObject var coordinator: AppCoordinator
     let openSettings: () -> Void
     let openHistory: () -> Void
+    let openKnowledgeManager: () -> Void
     let toggleOverlay: () -> Void
 
     var body: some View {
@@ -46,6 +48,7 @@ private struct MenuContent: View {
         Divider()
 
         Button("History…") { openHistory() }
+        Button("Knowledge Manager…") { openKnowledgeManager() }
         Button("Settings…") { openSettings() }
         Button("Quit InterviewAssist") { NSApp.terminate(nil) }
 
@@ -64,6 +67,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var overlay: OverlayWindow?
     private var settingsWindow: NSWindow?
     private var historyWindow: NSWindow?
+    private var knowledgeManagerWindow: NSWindow?
+    private var matrixStore: MatrixStore?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory) // belt-and-braces: no dock icon
@@ -126,5 +131,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         self.historyWindow = window
+    }
+
+    func openKnowledgeManager() {
+        if let knowledgeManagerWindow {
+            knowledgeManagerWindow.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        let store = matrixStore ?? MatrixStore(persistence: MatrixPersistence(), knowledgeStore: coordinator.knowledgeStore)
+        self.matrixStore = store
+
+        let hosting = NSHostingController(rootView: KnowledgeManagerView(store: store))
+        let window = NSWindow(contentViewController: hosting)
+        window.title = "InterviewAssist — Knowledge Manager"
+        window.styleMask = [.titled, .closable, .resizable]
+        window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: 860, height: 600))
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        self.knowledgeManagerWindow = window
     }
 }
