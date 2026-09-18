@@ -82,6 +82,56 @@ final class KnowledgeRetrieverTests: XCTestCase {
         XCTAssertTrue(joinedBoundaries.contains("MAPE") || joinedBoundaries.contains("WAPE") || joinedBoundaries.contains("Bias"), "Expected MAPE/WAPE/Bias in boundaries")
     }
 
+    func testDemandPlanningSOPGapRetrieval() {
+        let text = "Tell me about your demand planning experience. Have you owned an S&OP or IBP process?"
+        let question = AssembledQuestion(
+            text: text,
+            lineCount: 2,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = router.classify(text)
+
+        // Assert: primary == gapBridge, secondary contains personalExperience
+        XCTAssertEqual(route.primary, .gapBridge, "Expected primary to be gapBridge, got \(route.primary)")
+        XCTAssertTrue(route.secondary.contains(.personalExperience), "Expected secondary to contain personalExperience, got \(route.secondary)")
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        // Assert: planning.forecast-core retrieved
+        XCTAssertTrue(retrieved.itemIDs.contains("planning.forecast-core"), "Expected planning.forecast-core in \(retrieved.itemIDs)")
+
+        // Assert: planning.forecast-boundaries or boundaries.planning retrieved
+        let hasPlanningBoundaries = retrieved.itemIDs.contains("planning.forecast-boundaries") || retrieved.itemIDs.contains("boundaries.planning")
+        XCTAssertTrue(hasPlanningBoundaries, "Expected planning.forecast-boundaries or boundaries.planning in \(retrieved.itemIDs)")
+
+        // Assert: evidence contains 12-month forecast / 60+ SKUs
+        let joinedEvidence = retrieved.evidence.joined(separator: " ")
+        XCTAssertTrue(joinedEvidence.contains("12-month"), "Expected 12-month forecast in evidence")
+        XCTAssertTrue(joinedEvidence.contains("60+"), "Expected 60+ SKUs in evidence")
+
+        // Assert: boundaries contain no formal S&OP or IBP ownership
+        let joinedBoundaries = retrieved.boundaries.joined(separator: " ")
+        let containsSOPBoundary = joinedBoundaries.contains("No formal S&OP or IBP") || joinedBoundaries.contains("No formal S&OP")
+        XCTAssertTrue(containsSOPBoundary, "Expected no formal S&OP or IBP boundary, got: \(joinedBoundaries)")
+
+        // Assert: retrieved evidence/bridges do NOT contain:
+        // "running monthly", "coordinated monthly demand review", "led the forecast review"
+        let joinedEvidenceAndBridges = (retrieved.evidence + retrieved.bridges).joined(separator: " ")
+        XCTAssertFalse(joinedEvidenceAndBridges.contains("running monthly"), "Must not contain 'running monthly'")
+        XCTAssertFalse(joinedEvidenceAndBridges.contains("coordinated monthly demand review"), "Must not contain 'coordinated monthly demand review'")
+        XCTAssertFalse(joinedEvidenceAndBridges.contains("led the forecast review"), "Must not contain 'led the forecast review'")
+
+        // Assert: retrieved content DOES contain participation/contribution language
+        let containsParticipationOrContribution = joinedEvidenceAndBridges.contains("participated") ||
+            joinedEvidenceAndBridges.contains("Participated") ||
+            joinedEvidenceAndBridges.contains("contributing") ||
+            joinedEvidenceAndBridges.contains("Contributing") ||
+            joinedEvidenceAndBridges.contains("participate")
+        XCTAssertTrue(containsParticipationOrContribution, "Expected participation/contribution language in evidence/bridges, got: \(joinedEvidenceAndBridges)")
+    }
+
     func testBehaviouralSystemIssueRetrieval() {
         let text = "Tell me about a system issue you identified and resolved."
         let question = AssembledQuestion(
