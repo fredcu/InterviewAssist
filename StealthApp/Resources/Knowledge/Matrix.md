@@ -27,9 +27,8 @@ Never invent experience, systems, employers, metrics, or authority.
 
 ### Core Evidence
 - Maintained a rolling 12-month finished-goods planning and forecasting model covering 60+ finished-goods SKUs.
-- Maintained a 12-week weekly finished-goods projection for short-term supply visibility.
+- Maintained the 12-week Weekly FG Projection and participated in the monthly cross-functional planning/forecast review with the Head of Sales and National Service Manager.
 - Forecasting model included recurring monthly Forecast Accuracy percentage tracking, comparing actual demand against forecast.
-- Held monthly forecast review meetings with the Head of Sales and National Service Manager, reviewing demand variations, market conditions, and required forecast adjustments.
 - Translated agreed forecast position into supply and purchasing actions (PO creation, container scheduling, supplier expediting).
 - Managed trade-offs between demand requirements, stock on hand, inbound purchase orders, supplier lead times, MOQ, factory cut-off dates, ordering windows, and container-loading constraints.
 - Typical overseas sea-freight lead times: 9–13 weeks.
@@ -39,8 +38,9 @@ Never invent experience, systems, employers, metrics, or authority.
 - Supported refurbishment requirement planning when finished-goods shortages occurred.
 
 ### Boundaries & Constraints
-- **Head of Sales** owns and confirms all demand forecast changes. Fred owns the supply-planning model, data validation, translation into supply requirements, and purchasing recommendations.
+- **Head of Sales confirmed revised demand and forecast quantities.** Fred owned model design and maintenance, data validation, supply analysis, purchasing recommendations, and translation into supply actions.
 - **No formal S&OP or IBP ownership.** Do not claim S&OP/IBP process ownership or design.
+- **Do not claim leading the forecast review meeting.**
 - **No factory or production scheduling ownership.** Fred planned finished-goods replenishment and refurbishment requirements, but did not run factory production lines.
 - **Forecast metric formula constraint:** Do not label the forecast accuracy metric as MAPE, WAPE, or Bias unless the specific mathematical formula is confirmed.
 
@@ -114,7 +114,7 @@ Never invent experience, systems, employers, metrics, or authority.
 ### Deep-Dive Incident / Defect Examples
 1. **Serial-number truncation defect:** Salesforce target field length truncated serial numbers passed from Pronto, causing field-swap and warranty registration failures. Fred traced the mismatch using JSON transaction payload logs, diagnosed the field-length limit, prepared a repair list of affected records, and validated the fix after developers expanded the field.
 2. **Negative-stock defect:** A repeatable sequence where a field technician installed different product models on the same day caused negative inventory in the system. Fred reproduced the defect, documented the inventory impact, and validated the development fix.
-3. **Stocktake P0 incident:** Before an annual stocktake, an ERP transaction lock prevented users from issuing and closing inventory transactions. Fred recommended P0 escalation, supported postponing the count by one week, instituted paper tracking for urgent dispatches, and led post-fix reconciliation and electronic batch import.
+3. **Stocktake P0 incident:** Before an annual stocktake, an ERP transaction lock prevented users from issuing and closing inventory transactions. Fred recommended P0 escalation, supported postponing the stocktake, instituted paper tracking for urgent dispatches, and reconciled transactions after the fix.
 
 ### Boundaries & Constraints
 - **No hands-on SAP experience.** (State gap clearly: "I haven't used SAP directly", bridge to Pronto/IFS/UAT).
@@ -132,13 +132,15 @@ Never invent experience, systems, employers, metrics, or authority.
 - Owned item-master creation and maintenance within Supply Chain scope.
 - Maintained ~150 active manufactured item BOMs and ~2,000 kit configurations with Salesforce synchronization.
 - **Controlled kit change project:** Handled 147 item-code changes and 294 BOM updates. Developed a Python automation script: built and validated in ~1 day, executed in ~30 minutes vs ~1 week manual estimate, followed by data extraction and reconciliation.
-- **Replenishment decision-support application:** Built a custom operational app using React, FastAPI (Python), SQLite, and Pronto ODBC. Provided overnight data refresh and automated exception alerts, saving up to half a day of manual data gathering each week.
-- Built multi-table SQL queries over Pronto ODBC and reusable Excel/Power Query workflows for daily operational analytics.
-- Used Power BI for reporting dashboards.
+- **Replenishment decision-support application:** Built an operational decision-support tool using React, FastAPI (Python), SQLite, and Pronto ODBC. Provided overnight database refresh, daily state-level inventory exception alerts, and calculated net supply exposure and projected shortages, saving up to half a day of manual preparation weekly.
+- **Analytics:** Constructed multi-table SQL queries connecting directly to Pronto ERP via ODBC for raw-data extraction; downstream analysis was mainly performed in Excel and Power Query.
+- **Power BI:** Built Power BI data models and relationships using ODBC and Excel/CSV and created supporting visuals and report pages; Power BI was used mainly for one-off and ad-hoc analysis, and selected models were retained/refreshed where useful for downstream analysis.
 
 ### Boundaries & Constraints
-- Do not overstate Power BI as enterprise data warehouse architecture.
-- Do not claim enterprise software engineering or DBA roles.
+- **Replenishment application boundaries:** Did NOT forecast the exact date stock would fall below safety stock; did NOT automatically recommend transfer quantities or order quantities. Final replenishment decisions remained planner judgement.
+- **Power BI & SQL boundaries:** No DAX expertise claim. No enterprise dashboard ownership. No scheduled Power BI refresh administration. No advanced BI-development ownership. SQL was primarily multi-table raw-data extraction via ODBC; downstream analysis was mainly Excel/Power Query. Do not claim advanced SQL or database engineering.
+- **No database administration (DBA) or enterprise data warehouse architecture ownership.**
+- **No commercial enterprise software development ownership.**
 
 ---
 

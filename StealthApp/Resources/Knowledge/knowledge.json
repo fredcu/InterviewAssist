@@ -80,9 +80,7 @@
         "Operational experience with legacy TSM system.",
         "Validated Pronto integration with Smarter Freight for carrier dispatch, consignment data, and shipping labels."
       ],
-      "outcomes": [
-        "Successfully navigated multiple enterprise ERP environments and upgrades without operational disruption."
-      ],
+      "outcomes": [],
       "boundaries": [
         "No hands-on SAP experience.",
         "No Oracle ERP experience.",
@@ -246,9 +244,9 @@
       ],
       "evidence": [
         "Encountered a critical ERP system lock immediately prior to an annual stocktake where users could not issue or close inventory transactions.",
-        "Recommended immediate P0 incident escalation and supported management decision to postpone the physical count by one week.",
+        "Recommended immediate P0 incident escalation and supported management decision to postpone the stocktake.",
         "Established a temporary manual paper tracking process for critical urgent customer dispatches during the system lock.",
-        "Post-fix, led reconciliation of all manual movements and supervised batch electronic transaction imports to restore accurate opening balances."
+        "Reconciled transactions after the fix to restore accurate opening balances."
       ],
       "outcomes": [
         "Avoided inventory count distortion while maintaining critical customer deliveries during a major system outage."
@@ -287,17 +285,17 @@
       ],
       "evidence": [
         "Maintained a rolling 12-month finished-goods planning and forecasting model covering 60+ finished-goods SKUs.",
-        "Maintained a 12-week weekly finished-goods projection for short-term operational supply visibility.",
+        "Maintained the 12-week Weekly FG Projection and participated in the monthly cross-functional planning/forecast review with the Head of Sales and National Service Manager.",
         "Workbook included recurring monthly Forecast Accuracy percentage tracking comparing actual sales against forecast.",
-        "Led a recurring monthly forecast review meeting with the Head of Sales and National Service Manager, reviewing variances, market trends, and pipeline changes.",
         "Translated agreed forecast adjustments into concrete supply requirements and purchasing recommendations."
       ],
       "outcomes": [
         "Maintained continuous finished-goods supply alignment across 60+ key SKUs while keeping stakeholders informed of demand shifts."
       ],
       "boundaries": [
-        "Head of Sales owned and confirmed demand forecast changes; Fred owned model maintenance, validation, and supply translation.",
+        "Head of Sales confirmed revised demand and forecast quantities. Fred owned model design and maintenance, data validation, supply analysis, purchasing recommendations, and translation into supply actions.",
         "No formal S&OP or IBP ownership.",
+        "Do not claim leading the forecast review meeting.",
         "Do not label forecast accuracy metric as MAPE, WAPE, or Bias without confirmed formula."
       ],
       "bridges": [
@@ -336,11 +334,11 @@
         "Managed 9 to 13 weeks sea-freight lead times from overseas manufacturers.",
         "Commonly tracked 20 to 30 active open POs across supplier acknowledgement, production readiness, vessel booking, and ETA tracking.",
         "Coordinated interstate replenishment and stock balancing across NSW, QLD, VIC, WA, and SA branches.",
-        "Reduced emergency air freight from more than 10 occurrences per year to approximately 2 to 3 per year through proactive exception management.",
+        "Reduced emergency air freight shipments from 10+ per year to approximately 2 to 3 per year through proactive exception management and earlier PO placement.",
         "Supported refurbishment requirement planning when finished-goods shortages existed."
       ],
       "outcomes": [
-        "Reduced emergency air freight occurrences by more than 70% while maintaining national stock availability."
+        "Reduced emergency air freight from more than 10 occurrences per year to approximately 2 to 3 per year through proactive exception management."
       ],
       "boundaries": [
         "No factory or production scheduling ownership.",
@@ -385,7 +383,9 @@
         "Clear operational alignment between commercial sales forecasts and supply purchasing."
       ],
       "boundaries": [
+        "Head of Sales confirmed revised demand and forecast quantities.",
         "No formal S&OP or IBP process ownership.",
+        "Do not claim leading the forecast review meeting.",
         "No factory or manufacturing production scheduling ownership.",
         "Do not claim MAPE, WAPE, or Bias forecasting methodology unless separately confirmed."
       ],
@@ -425,7 +425,7 @@
         "Coordinated supplier quality issues with Warehouse, Operations, and Engineering for credits, replacements, and returns."
       ],
       "outcomes": [
-        "Smooth execution of AUD 8M annual spend with minimal supply disruptions and tight lead-time management."
+        "Managed operational PO execution across AUD 8M annual spend with tight lead-time tracking and supplier coordination."
       ],
       "boundaries": [
         "No strategic category ownership.",
@@ -669,7 +669,7 @@
         "Extracted post-update data to perform reconciliation and verification against source master data."
       ],
       "outcomes": [
-        "Saved approximately one week of manual data entry while eliminating human transcription errors across 294 BOMs."
+        "Saved approximately one week of manual data entry and reduced manual-entry effort and transcription risk across 294 BOMs."
       ],
       "boundaries": [
         "Developed operational automation scripts for Supply Chain data maintenance; not commercial software engineering."
@@ -703,14 +703,15 @@
         "stock tool"
       ],
       "evidence": [
-        "Designed and developed a custom operational replenishment decision-support tool using React, FastAPI (Python), SQLite, and Pronto ODBC.",
-        "Tool pulled live operational data overnight, automated replenishment rule calculations, and highlighted daily exception alerts.",
+        "Built an operational decision-support tool using React, FastAPI (Python), SQLite, and Pronto ODBC.",
+        "Provided overnight database refresh, daily state-level inventory exception alerts, and calculated net supply exposure and projected shortages.",
         "Eliminated up to half a day of manual data gathering, spreadsheet copying, and formula verification each week."
       ],
       "outcomes": [
         "Saved approximately half a day of manual preparation weekly and improved replenishment response speed."
       ],
       "boundaries": [
+        "Did NOT forecast the exact date stock would fall below safety stock; did NOT automatically recommend transfer quantities or order quantities. Final replenishment decisions remained planner judgement.",
         "Built as an operational internal utility to support supply chain decisions, not an enterprise IT application."
       ],
       "bridges": [
@@ -741,16 +742,18 @@
         "pronto odbc"
       ],
       "evidence": [
-        "Constructed multi-table SQL queries connecting directly to Pronto ERP via ODBC.",
+        "Constructed multi-table SQL queries connecting directly to Pronto ERP via ODBC for raw-data extraction; downstream analysis was mainly performed in Excel and Power Query.",
+        "Built Power BI data models and relationships using ODBC and Excel/CSV and created supporting visuals and report pages; Power BI was used mainly for one-off and ad-hoc analysis, and selected models were retained/refreshed where useful for downstream analysis.",
         "Built automated Excel and Power Query models for recurring operational reporting, freight spend tracking, and inventory health analysis.",
-        "Developed Power BI reporting dashboards for operational visibility.",
         "Used SQL/ODBC models to analyze stock with 15+ months of zero movement for obsolescence provisioning."
       ],
       "outcomes": [
-        "Transformed manual reporting into automated, repeatable data pipelines for operational decision-making."
+        "Transformed manual reporting into refreshable, repeatable analytical workflows."
       ],
       "boundaries": [
-        "Do not claim database administration (DBA) or enterprise data warehouse architecture ownership."
+        "No DAX expertise claim. No enterprise dashboard ownership. No scheduled Power BI refresh administration. No advanced BI-development ownership.",
+        "SQL was primarily multi-table raw-data extraction via ODBC; downstream analysis was mainly Excel/Power Query. Do not claim advanced SQL or database engineering.",
+        "No database administration (DBA) or enterprise data warehouse architecture ownership."
       ],
       "bridges": [
         "Self-sufficient data extraction and analytical modeling directly supporting supply chain operations."
@@ -903,7 +906,9 @@
       ],
       "outcomes": [],
       "boundaries": [
+        "Head of Sales confirmed revised demand and forecast quantities.",
         "No formal S&OP or IBP process ownership.",
+        "Do not claim leading the forecast review meeting.",
         "No factory or manufacturing production scheduling ownership.",
         "Do not label forecast accuracy metric as MAPE, WAPE, or Bias without confirmed formula."
       ],
