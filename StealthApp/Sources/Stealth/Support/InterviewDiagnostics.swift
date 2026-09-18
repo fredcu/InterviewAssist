@@ -26,6 +26,10 @@ public enum InterviewDiagnostics {
         DebugLog.log("QUESTION routed primary=\(route.primary.rawValue) secondary=[\(secondaries)]")
     }
 
+    public static func logQuestionSkipped(reason: String) {
+        DebugLog.log("QUESTION skipped reason=\(reason)")
+    }
+
     public static func logRetrieval(
         itemIDs: [String],
         evidenceCount: Int,

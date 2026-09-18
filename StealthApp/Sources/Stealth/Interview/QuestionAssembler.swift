@@ -61,8 +61,38 @@ public final class QuestionAssembler: Sendable {
 
     public init() {}
 
-    /// Assembles the current interviewer question from transcript lines.
-    func assemble(from lines: [TranscriptLine]) -> AssembledQuestion {
+    /// Determines the transcript slice strictly after the last consumed Them line.
+    /// If `lastConsumedID` is found in `lines`, lines after that index are returned.
+    /// If `lastConsumedID` is not found, but `lastConsumedAt` is provided, lines with
+    /// timestamp strictly greater than `lastConsumedAt` are returned.
+    /// If neither marker is present, all lines are returned.
+    static func unconsumedLines(
+        from lines: [TranscriptLine],
+        lastConsumedID: UUID? = nil,
+        lastConsumedAt: Date? = nil
+    ) -> [TranscriptLine] {
+        if let lastConsumedID,
+           let index = lines.firstIndex(where: { $0.id == lastConsumedID }) {
+            return Array(lines[(index + 1)...])
+        } else if let lastConsumedAt {
+            return lines.filter { $0.at > lastConsumedAt }
+        } else {
+            return lines
+        }
+    }
+
+    /// Assembles the current interviewer question from transcript lines, optionally
+    /// constraining to lines strictly after a consumed marker.
+    func assemble(
+        from lines: [TranscriptLine],
+        afterConsumedID: UUID? = nil,
+        afterConsumedAt: Date? = nil
+    ) -> AssembledQuestion {
+        let lines = Self.unconsumedLines(
+            from: lines,
+            lastConsumedID: afterConsumedID,
+            lastConsumedAt: afterConsumedAt
+        )
         guard !lines.isEmpty else { return .empty }
 
         // Find the index of the latest "Them" line

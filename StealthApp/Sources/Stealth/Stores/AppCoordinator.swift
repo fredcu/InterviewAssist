@@ -40,6 +40,28 @@ final class AppCoordinator: ObservableObject {
     /// When the current listening session began (for the saved history record).
     private var sessionStartedAt: Date?
 
+    /// Consumed interviewer turn marker (ID is primary, timestamp is rollover fallback).
+    private var lastConsumedThemLineID: UUID?
+    private var lastConsumedThemAt: Date?
+
+    func resetConsumedMarker() {
+        lastConsumedThemLineID = nil
+        lastConsumedThemAt = nil
+    }
+
+    #if DEBUG
+    var debugLastConsumedThemLineID: UUID? {
+        lastConsumedThemLineID
+    }
+    var debugLastConsumedThemAt: Date? {
+        lastConsumedThemAt
+    }
+    func debugSetConsumedMarker(id: UUID?, at: Date?) {
+        lastConsumedThemLineID = id
+        lastConsumedThemAt = at
+    }
+    #endif
+
     /// Set by the AppDelegate so Settings can rebind global hotkeys live.
     var onHotkeysChanged: (() -> Void)?
 
@@ -113,6 +135,7 @@ final class AppCoordinator: ObservableObject {
             statusMessage = "No API key — open Settings."
             return
         }
+        resetConsumedMarker()
         statusMessage = "Connecting…"
         sessionStartedAt = Date()
         systemRealtime.setTone(tone)
@@ -165,6 +188,7 @@ final class AppCoordinator: ObservableObject {
         sessionStartedAt = nil
         transcript.clear()
         suggestion.reset()
+        resetConsumedMarker()
     }
 
     func toggle() async {
@@ -190,9 +214,22 @@ final class AppCoordinator: ObservableObject {
             return
         }
 
-        let assembled = questionAssembler.assemble(from: transcript.lines)
+        let candidateLines = QuestionAssembler.unconsumedLines(
+            from: transcript.lines,
+            lastConsumedID: lastConsumedThemLineID,
+            lastConsumedAt: lastConsumedThemAt
+        )
+
+        guard let latestThemLine = candidateLines.last(where: { $0.speaker == .them }) else {
+            InterviewDiagnostics.logQuestionSkipped(reason: "no_new_them_line")
+            statusMessage = "No new interviewer question detected yet."
+            return
+        }
+
+        let assembled = questionAssembler.assemble(from: candidateLines)
         guard !assembled.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            statusMessage = "No interviewer question detected yet."
+            InterviewDiagnostics.logQuestionSkipped(reason: "no_new_them_line")
+            statusMessage = "No new interviewer question detected yet."
             return
         }
 
@@ -220,6 +257,9 @@ final class AppCoordinator: ObservableObject {
             itemCount: retrieved.itemIDs.count,
             promptChars: request.inputText.count
         )
+
+        lastConsumedThemLineID = latestThemLine.id
+        lastConsumedThemAt = latestThemLine.at
 
         suggestion.begin(mode: .reply)
         systemRealtime.requestSuggestion(
