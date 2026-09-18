@@ -15,7 +15,7 @@ struct SettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Stealth Settings")
+                Text("InterviewAssist Settings")
                     .font(.title3.bold())
                 Spacer()
                 Text(AppInfo.display)
@@ -97,7 +97,7 @@ struct SettingsView: View {
                     .font(.caption2).foregroundStyle(.tertiary)
             }
 
-            Text("Stealth captures system audio via Screen Recording. Grant the permission when prompted, then start listening from the menu bar.")
+            Text("InterviewAssist captures system audio via Screen Recording. Grant the permission when prompted, then start listening from the menu bar.")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
