@@ -1,0 +1,274 @@
+import Foundation
+
+/// Deterministic, in-memory retriever for personal Matrix evidence and boundaries.
+public final class KnowledgeRetriever: Sendable {
+    public let store: KnowledgeStore
+    public let maxCoreItems: Int
+    public let maxSupportingItems: Int
+    public let minPrePriorityScore: Int
+
+    /// Explicit trigger keyword mapping to force-included item IDs.
+    public static let boundaryTriggers: [(trigger: String, itemIDs: [String])] = [
+        ("sap", ["boundaries.systems", "erp.systems.core"]),
+        ("oracle", ["boundaries.systems"]),
+        ("dynamics", ["boundaries.systems"]),
+        ("ibp", ["boundaries.planning"]),
+        ("s&op", ["boundaries.planning"]),
+        ("sop", ["boundaries.planning"]),
+        ("production scheduling", ["boundaries.planning"]),
+        ("factory scheduling", ["boundaries.planning"]),
+        ("tender", ["boundaries.procurement"]),
+        ("tenders", ["boundaries.procurement"]),
+        ("rfp", ["boundaries.procurement"]),
+        ("rfps", ["boundaries.procurement"]),
+        ("rft", ["boundaries.procurement"]),
+        ("contract award", ["boundaries.procurement"]),
+        ("wms implementation", ["boundaries.warehouse", "warehouse.wms"]),
+        ("wms admin", ["boundaries.warehouse", "warehouse.wms"]),
+        ("warehouse system", ["boundaries.warehouse", "warehouse.wms"]),
+        ("wms", ["boundaries.warehouse", "warehouse.wms"]),
+        ("database admin", ["boundaries.technical-ownership"]),
+        ("database administrator", ["boundaries.technical-ownership"]),
+        ("code the fix", ["boundaries.technical-ownership"])
+    ]
+
+    public init(
+        store: KnowledgeStore,
+        maxCoreItems: Int = 4,
+        maxSupportingItems: Int = 2,
+        minPrePriorityScore: Int = 8
+    ) {
+        self.store = store
+        self.maxCoreItems = maxCoreItems
+        self.maxSupportingItems = maxSupportingItems
+        self.minPrePriorityScore = minPrePriorityScore
+    }
+
+    public func retrieve(
+        question: AssembledQuestion,
+        route: QuestionRoute
+    ) -> RetrievedKnowledge {
+        let startTime = DispatchTime.now()
+
+        let normQuestion = TextNormalizer.normalize(question.text)
+        let questionTokens = Set(TextNormalizer.tokenize(question.text))
+
+        // Step 1: Detect explicit boundary triggers
+        var forceIncludedIDs = Set<String>()
+        for entry in Self.boundaryTriggers {
+            if TextNormalizer.phraseMatches(phrase: entry.trigger, in: normQuestion) {
+                for id in entry.itemIDs {
+                    forceIncludedIDs.insert(id)
+                }
+            }
+        }
+
+        // Step 2: Score all items deterministically
+        struct ScoredItem {
+            let item: KnowledgeItem
+            let prePriorityScore: Int
+            let totalScore: Double
+        }
+
+        var scoredItems = [ScoredItem]()
+
+        for item in store.items {
+            var preScore = 0
+
+            // Exact topic phrase match: +12 each
+            for topic in item.topics {
+                if TextNormalizer.phraseMatches(phrase: topic, in: normQuestion) {
+                    preScore += 12
+                }
+            }
+
+            // Exact alias phrase match: +10 each
+            for alias in item.aliases {
+                if TextNormalizer.phraseMatches(phrase: alias, in: normQuestion) {
+                    preScore += 10
+                }
+            }
+
+            // Title token overlap: +6 per distinct token
+            let titleTokens = Set(TextNormalizer.tokenize(item.title))
+            let titleOverlap = titleTokens.intersection(questionTokens).count
+            preScore += titleOverlap * 6
+
+            // Category token match: +5
+            let catNorm = TextNormalizer.normalize(item.category)
+            if TextNormalizer.phraseMatches(phrase: catNorm, in: normQuestion) || questionTokens.contains(catNorm) {
+                preScore += 5
+            }
+
+            // Question route match: +8 per matching type
+            if item.questionTypes.contains(route.primary) {
+                preScore += 8
+            }
+            for sec in route.secondary {
+                if item.questionTypes.contains(sec) {
+                    preScore += 8
+                }
+            }
+
+            // Evidence token overlap: +2 per distinct token, cap +12
+            var itemEvidenceTokens = Set<String>()
+            for ev in item.evidence {
+                for tok in TextNormalizer.tokenize(ev) {
+                    itemEvidenceTokens.insert(tok)
+                }
+            }
+            let evOverlap = itemEvidenceTokens.intersection(questionTokens).count
+            preScore += min(evOverlap * 2, 12)
+
+            // Explicit boundary trigger match: +15
+            if forceIncludedIDs.contains(item.id) {
+                preScore += 15
+            }
+
+            let priorityBoost = Double(item.priority) / 20.0
+            let total = Double(preScore) + priorityBoost
+
+            scoredItems.append(ScoredItem(item: item, prePriorityScore: preScore, totalScore: total))
+        }
+
+        // Step 3: Filter and separate boundary vs regular content items
+        let isBoundary = { (item: KnowledgeItem) -> Bool in
+            item.category == "boundaries" || item.id.hasPrefix("boundaries.")
+        }
+
+        // Force-included items
+        var selectedIDs = [String]()
+        var selectedItemMap = [String: KnowledgeItem]()
+
+        // Add force-included boundary items first
+        for id in forceIncludedIDs {
+            if let item = store.index.byID[id], isBoundary(item) {
+                if !selectedItemMap.keys.contains(id) {
+                    selectedIDs.append(id)
+                    selectedItemMap[id] = item
+                }
+            }
+        }
+
+        // Regular candidate items clearing threshold or force-included
+        let candidates = scoredItems.filter { scored in
+            !isBoundary(scored.item) && (scored.prePriorityScore >= minPrePriorityScore || forceIncludedIDs.contains(scored.item.id))
+        }.sorted { (a, b) -> Bool in
+            if a.totalScore != b.totalScore {
+                return a.totalScore > b.totalScore
+            }
+            if a.item.priority != b.item.priority {
+                return a.item.priority > b.item.priority
+            }
+            return a.item.id < b.item.id
+        }
+
+        // If no regular candidates cleared threshold, check if boundary items exist
+        if candidates.isEmpty && selectedIDs.isEmpty {
+            return .empty
+        }
+
+        // Select up to maxCoreItems core items
+        var regularSelected = [KnowledgeItem]()
+        var coveredCategories = Set<String>()
+
+        for candidate in candidates {
+            if regularSelected.count < maxCoreItems {
+                regularSelected.append(candidate.item)
+                coveredCategories.insert(candidate.item.category)
+            } else {
+                break
+            }
+        }
+
+        // Select up to maxSupportingItems if they add a different category or outcome
+        let remainingCandidates = candidates.dropFirst(regularSelected.count)
+        var supportingSelected = [KnowledgeItem]()
+
+        for candidate in remainingCandidates {
+            guard supportingSelected.count < maxSupportingItems else { break }
+            if !coveredCategories.contains(candidate.item.category) || !candidate.item.outcomes.isEmpty {
+                supportingSelected.append(candidate.item)
+                coveredCategories.insert(candidate.item.category)
+            }
+        }
+
+        // Combine regular items (core + supporting)
+        var finalItems = [KnowledgeItem]()
+        for item in (regularSelected + supportingSelected) {
+            if !selectedItemMap.keys.contains(item.id) {
+                finalItems.append(item)
+                selectedItemMap[item.id] = item
+            }
+        }
+
+        // Append boundary items (both force-included and any high-scoring boundary items)
+        for id in selectedIDs {
+            if let bItem = selectedItemMap[id] {
+                finalItems.append(bItem)
+            }
+        }
+
+        // Deduplicate strings while preserving deterministic order
+        var itemIDs = [String]()
+        var evidenceList = [String]()
+        var outcomesList = [String]()
+        var boundariesList = [String]()
+        var bridgesList = [String]()
+
+        var seenEvidence = Set<String>()
+        var seenOutcomes = Set<String>()
+        var seenBoundaries = Set<String>()
+        var seenBridges = Set<String>()
+
+        for item in finalItems {
+            itemIDs.append(item.id)
+
+            for ev in item.evidence {
+                if !seenEvidence.contains(ev) {
+                    seenEvidence.insert(ev)
+                    evidenceList.append(ev)
+                }
+            }
+
+            for outcome in item.outcomes {
+                if !seenOutcomes.contains(outcome) {
+                    seenOutcomes.insert(outcome)
+                    outcomesList.append(outcome)
+                }
+            }
+
+            for boundary in item.boundaries {
+                if !seenBoundaries.contains(boundary) {
+                    seenBoundaries.insert(boundary)
+                    boundariesList.append(boundary)
+                }
+            }
+
+            for bridge in item.bridges {
+                if !seenBridges.contains(bridge) {
+                    seenBridges.insert(bridge)
+                    bridgesList.append(bridge)
+                }
+            }
+        }
+
+        let endTime = DispatchTime.now()
+        let durationMs = Double(endTime.uptimeNanoseconds - startTime.uptimeNanoseconds) / 1_000_000.0
+
+        InterviewDiagnostics.logRetrieval(
+            itemIDs: itemIDs,
+            evidenceCount: evidenceList.count,
+            boundariesCount: boundariesList.count,
+            durationMs: durationMs
+        )
+
+        return RetrievedKnowledge(
+            itemIDs: itemIDs,
+            evidence: evidenceList,
+            outcomes: outcomesList,
+            boundaries: boundariesList,
+            bridges: bridgesList
+        )
+    }
+}

@@ -1,0 +1,160 @@
+import XCTest
+@testable import Stealth
+
+final class KnowledgeRetrieverTests: XCTestCase {
+    private var store: KnowledgeStore!
+    private var retriever: KnowledgeRetriever!
+    private var router: QuestionRouter!
+
+    override func setUpWithError() throws {
+        let thisFile = URL(fileURLWithPath: #filePath)
+        let stealthAppDir = thisFile.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let knowledgeURL = stealthAppDir.appendingPathComponent("Resources/Knowledge/knowledge.json")
+        let data = try Data(contentsOf: knowledgeURL)
+        store = KnowledgeStore(jsonData: data)
+        retriever = KnowledgeRetriever(store: store)
+        router = QuestionRouter()
+    }
+
+    func testERPSAPRetrieval() {
+        let text = "What ERP systems have you used? What about SAP?"
+        let question = AssembledQuestion(
+            text: text,
+            lineCount: 2,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = router.classify(text)
+
+        XCTAssertEqual(route.primary, .gapBridge)
+        XCTAssertTrue(route.secondary.contains(.personalExperience))
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        // Must include erp.systems.core and boundaries.systems
+        XCTAssertTrue(retrieved.itemIDs.contains("erp.systems.core"), "Expected erp.systems.core in \(retrieved.itemIDs)")
+        XCTAssertTrue(retrieved.itemIDs.contains("boundaries.systems"), "Expected boundaries.systems in \(retrieved.itemIDs)")
+
+        // Retrieved evidence must contain verified systems
+        let joinedEvidence = retrieved.evidence.joined(separator: " ")
+        XCTAssertTrue(joinedEvidence.contains("Pronto"), "Expected Pronto in evidence")
+        XCTAssertTrue(joinedEvidence.contains("IFS"), "Expected IFS in evidence")
+        XCTAssertTrue(joinedEvidence.contains("Salesforce"), "Expected Salesforce in evidence")
+        XCTAssertTrue(joinedEvidence.contains("UFIDA") || joinedEvidence.contains("Yonyou"), "Expected UFIDA/Yonyou in evidence")
+
+        // Retrieved boundaries must contain explicit negative constraints
+        let joinedBoundaries = retrieved.boundaries.joined(separator: " ")
+        XCTAssertTrue(joinedBoundaries.contains("No hands-on SAP"), "Expected 'No hands-on SAP' in boundaries")
+        XCTAssertTrue(joinedBoundaries.contains("No Oracle ERP"), "Expected 'No Oracle ERP' in boundaries")
+        XCTAssertTrue(joinedBoundaries.contains("No Microsoft Dynamics"), "Expected 'No Microsoft Dynamics' in boundaries")
+
+        // Must NOT claim Oracle, Dynamics, or hands-on SAP in evidence
+        XCTAssertFalse(joinedEvidence.contains("hands-on SAP"), "Evidence must not claim hands-on SAP")
+        XCTAssertFalse(joinedEvidence.contains("Oracle ERP experience"), "Evidence must not claim Oracle")
+        XCTAssertFalse(joinedEvidence.contains("Microsoft Dynamics experience"), "Evidence must not claim Dynamics")
+    }
+
+    func testDemandPlanningRetrieval() {
+        let text = "Tell me about your demand planning experience."
+        let question = AssembledQuestion(
+            text: text,
+            lineCount: 1,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = router.classify(text)
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        XCTAssertTrue(retrieved.itemIDs.contains("planning.forecast-core"), "Expected planning.forecast-core in \(retrieved.itemIDs)")
+        XCTAssertTrue(retrieved.itemIDs.contains("planning.forecast-boundaries") || retrieved.itemIDs.contains("boundaries.planning"), "Expected planning boundaries in \(retrieved.itemIDs)")
+
+        let joinedEvidence = retrieved.evidence.joined(separator: " ")
+        XCTAssertTrue(joinedEvidence.contains("12-month"), "Expected 12-month in evidence")
+        XCTAssertTrue(joinedEvidence.contains("60+"), "Expected 60+ SKUs in evidence")
+        XCTAssertTrue(joinedEvidence.contains("Head of Sales"), "Expected Head of Sales in evidence")
+        XCTAssertTrue(joinedEvidence.contains("Forecast Accuracy"), "Expected Forecast Accuracy in evidence")
+
+        let joinedBoundaries = retrieved.boundaries.joined(separator: " ")
+        XCTAssertTrue(joinedBoundaries.contains("S&OP") || joinedBoundaries.contains("IBP"), "Expected S&OP/IBP in boundaries")
+        XCTAssertTrue(joinedBoundaries.contains("MAPE") || joinedBoundaries.contains("WAPE") || joinedBoundaries.contains("Bias"), "Expected MAPE/WAPE/Bias in boundaries")
+    }
+
+    func testBehaviouralSystemIssueRetrieval() {
+        let text = "Tell me about a system issue you identified and resolved."
+        let question = AssembledQuestion(
+            text: text,
+            lineCount: 1,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = router.classify(text)
+        XCTAssertEqual(route.primary, .behavioural)
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        let hasDefectRecord = retrieved.itemIDs.contains("erp.serial-truncation") || retrieved.itemIDs.contains("erp.negative-stock")
+        XCTAssertTrue(hasDefectRecord, "Expected serial-truncation or negative-stock in \(retrieved.itemIDs)")
+    }
+
+    func testWMSRetrieval() {
+        let text = "What WMS have you used?"
+        let question = AssembledQuestion(
+            text: text,
+            lineCount: 1,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = router.classify(text)
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        XCTAssertTrue(retrieved.itemIDs.contains("warehouse.wms"), "Expected warehouse.wms in \(retrieved.itemIDs)")
+        XCTAssertTrue(retrieved.itemIDs.contains("boundaries.warehouse"), "Expected boundaries.warehouse in \(retrieved.itemIDs)")
+
+        let joinedBoundaries = retrieved.boundaries.joined(separator: " ")
+        XCTAssertTrue(joinedBoundaries.contains("Do not name a specific WMS product brand") || joinedBoundaries.contains("Do not name a WMS"), "Expected WMS brand boundary")
+    }
+
+    func testProductionSchedulingGapRetrieval() {
+        let text = "Do you have production scheduling experience?"
+        let question = AssembledQuestion(
+            text: text,
+            lineCount: 1,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = router.classify(text)
+        XCTAssertTrue(route.primary == .gapBridge || route.secondary.contains(.gapBridge))
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        XCTAssertTrue(retrieved.itemIDs.contains("boundaries.planning") || retrieved.itemIDs.contains("planning.forecast-boundaries"), "Expected planning boundary in \(retrieved.itemIDs)")
+        let joinedBoundaries = retrieved.boundaries.joined(separator: " ")
+        XCTAssertTrue(joinedBoundaries.contains("production scheduling") || joinedBoundaries.contains("factory"), "Expected production scheduling boundary")
+    }
+
+    func testProcurementTenderGapRetrieval() {
+        let text = "Have you led formal tenders or RFPs?"
+        let question = AssembledQuestion(
+            text: text,
+            lineCount: 1,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = router.classify(text)
+        XCTAssertTrue(route.primary == .gapBridge || route.secondary.contains(.gapBridge))
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        XCTAssertTrue(retrieved.itemIDs.contains("boundaries.procurement") || retrieved.itemIDs.contains("procurement.boundaries"), "Expected procurement boundaries in \(retrieved.itemIDs)")
+        let joinedBoundaries = retrieved.boundaries.joined(separator: " ")
+        XCTAssertTrue(joinedBoundaries.contains("tender") || joinedBoundaries.contains("RFP") || joinedBoundaries.contains("RFT"), "Expected tender boundary in boundaries")
+    }
+}
