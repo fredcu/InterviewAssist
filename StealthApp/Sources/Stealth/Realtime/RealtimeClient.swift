@@ -33,6 +33,12 @@ final class RealtimeClient: NSObject, ObservableObject {
         self.speaker = speaker
         self.handlesSuggestions = handlesSuggestions
         super.init()
+
+        // Warm the bundled interview background at app startup for the client that
+        // generates suggestions, so the hotkey path does no file I/O.
+        if handlesSuggestions {
+            _ = Self.candidateBackground
+        }
     }
 
     // Callbacks wired up by the coordinator.
@@ -46,6 +52,17 @@ final class RealtimeClient: NSObject, ObservableObject {
     private var task: URLSessionWebSocketTask?
     private var session: URLSession?
     private var tone: ReplyTone = .professional
+
+    /// Curated Matrix evidence bundled with the app. Loaded once and reused for every
+    /// interview-reply request so personal claims stay grounded without network RAG.
+    private static let candidateBackground: String = {
+        guard let url = Bundle.main.url(forResource: "Background", withExtension: "md"),
+              let text = try? String(contentsOf: url, encoding: .utf8)
+        else {
+            return ""
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }()
 
     // Tracks which response is a user-requested suggestion vs. background activity.
     private var pendingSuggestionResponseID: String?
@@ -179,8 +196,23 @@ final class RealtimeClient: NSObject, ObservableObject {
         case .recap: task = "Recap the conversation so far."
         case .followUp: task = "Suggest one follow-up question I could ask."
         }
+        let backgroundBlock: String
+        if mode == .reply {
+            backgroundBlock = """
+            Candidate background — authoritative source for personal-experience claims:
+            ---
+            \(Self.candidateBackground.isEmpty
+                ? "(Background.md is unavailable. Do not invent personal experience; state gaps and use only general/transferable reasoning.)"
+                : Self.candidateBackground)
+            ---
+
+            """
+        } else {
+            backgroundBlock = ""
+        }
+
         let prompt = """
-        Recent transcript of the call (most recent line last):
+        \(backgroundBlock)Recent transcript of the call (most recent line last):
         ---
         \(context.isEmpty ? "(no speech captured yet)" : context)
         ---
