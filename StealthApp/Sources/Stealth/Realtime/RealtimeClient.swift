@@ -38,6 +38,7 @@ final class RealtimeClient: NSObject, ObservableObject {
         // generates suggestions, so the hotkey path does no file I/O.
         if handlesSuggestions {
             _ = Self.candidateBackground
+            DebugLog.log("Candidate background loaded: \(Self.candidateBackground.count) chars")
         }
     }
 
@@ -53,16 +54,9 @@ final class RealtimeClient: NSObject, ObservableObject {
     private var session: URLSession?
     private var tone: ReplyTone = .professional
 
-    /// Curated Matrix evidence bundled with the app. Loaded once and reused for every
-    /// interview-reply request so personal claims stay grounded without network RAG.
-    private static let candidateBackground: String = {
-        guard let url = Bundle.main.url(forResource: "Background", withExtension: "md"),
-              let text = try? String(contentsOf: url, encoding: .utf8)
-        else {
-            return ""
-        }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
-    }()
+    /// Curated Matrix evidence compiled into the app so grounding cannot fail because
+    /// of a missing bundle resource.
+    private static let candidateBackground: String = CandidateBackground.text
 
     // Tracks which response is a user-requested suggestion vs. background activity.
     private var pendingSuggestionResponseID: String?
