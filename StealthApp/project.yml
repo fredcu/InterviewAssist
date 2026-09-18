@@ -25,8 +25,8 @@ targets:
         buildPhase: none
       - path: Resources/Stealth.entitlements
         buildPhase: none
-    resources:
-      - path: Resources/Knowledge
+      - path: Resources/Knowledge/knowledge.json
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.stealth.app
