@@ -25,6 +25,8 @@ targets:
         buildPhase: none
       - path: Resources/Stealth.entitlements
         buildPhase: none
+    resources:
+      - path: Resources/Background.md
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.stealth.app
