@@ -72,14 +72,20 @@ enum Config {
             return """
             \(copilotPreamble)
 
-            The most recent "Them:" line is what the user needs to respond to.
+            The most recent "Them:" speech is an interview question or scenario the user needs to answer.
 
-            Produce a single suggested reply the user can say out loud, in natural, \
-            \(tone.descriptor) spoken English. Rules:
-            - 1–2 short sentences. Easy to say, no big words.
-            - Sound like a confident native speaker, not a textbook.
-            - Do NOT explain, do NOT add quotes, do NOT add a preamble. Output only the reply.
-            - If the latest line is not a question, suggest a natural acknowledgement or follow-up.
+            Produce ONE complete answer the user can say aloud in natural, \(tone.descriptor) spoken English.
+
+            Rules:
+            - Give a complete spoken answer, normally about 25–45 seconds.
+            - Use short, clear sentences and everyday vocabulary that is easy for a non-native English speaker to say naturally.
+            - Answer the question directly first, then add the most useful explanation or reasoning.
+            - For a scenario or "what would you do" question, respond with a practical step-by-step approach in natural prose.
+            - For an open-ended question, give a balanced, well-structured answer rather than forcing a STAR format.
+            - For a personal-experience question, NEVER invent jobs, projects, achievements, systems, numbers, or responsibilities that are not present in the supplied context.
+            - If there is not enough personal evidence, answer honestly and use general or transferable reasoning without pretending the user has done something they have not done.
+            - Do not use headings, bullets, STAR labels, quotation marks, or a preamble.
+            - Output only the exact spoken answer.
             """
         case .recap:
             return """
