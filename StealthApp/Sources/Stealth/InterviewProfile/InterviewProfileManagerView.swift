@@ -96,8 +96,10 @@ struct InterviewProfileManagerView: View {
             presenting: pendingDelete
         ) { profile in
             Button("Delete", role: .destructive) {
-                profileStore.delete(profile.id)
-                if draft.id == profile.id { selectNew() }
+                let wasEditingDeletedProfile = draft.id == profile.id
+                if profileStore.delete(profile.id), wasEditingDeletedProfile {
+                    selectNew()
+                }
                 pendingDelete = nil
             }
             Button("Cancel", role: .cancel) { pendingDelete = nil }
@@ -144,17 +146,18 @@ struct InterviewProfileManagerView: View {
     }
 
     private func save() {
-        profileStore.save(draft, boundaryItemIDs: boundaryItemIDs)
-        if let saved = profileStore.profiles.first(where: { $0.id == draft.id }) {
+        // Only refresh the draft from stored state on success — on failure the user's
+        // edits (the thing they need to fix) must stay exactly as they left them.
+        if profileStore.save(draft, boundaryItemIDs: boundaryItemIDs),
+           let saved = profileStore.profiles.first(where: { $0.id == draft.id }) {
             draft = saved
         }
         validateStaleItems()
     }
 
     private func saveAndActivate() {
-        profileStore.save(draft, boundaryItemIDs: boundaryItemIDs)
-        profileStore.activate(draft.id)
-        if let saved = profileStore.profiles.first(where: { $0.id == draft.id }) {
+        if profileStore.saveAndActivate(draft, boundaryItemIDs: boundaryItemIDs),
+           let saved = profileStore.profiles.first(where: { $0.id == draft.id }) {
             draft = saved
         }
         validateStaleItems()

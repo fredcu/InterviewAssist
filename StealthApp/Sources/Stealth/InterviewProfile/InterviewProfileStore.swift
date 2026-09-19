@@ -41,55 +41,47 @@ public final class InterviewProfileStore: ObservableObject {
     ///
     /// Validates and persists the candidate document *before* publishing it: if either
     /// step fails, `profiles`/`activeProfileID` are untouched and the caller's draft is
-    /// left as the caller passed it — only `lastError` changes.
-    public func save(_ profile: InterviewProfile, boundaryItemIDs: Set<String> = []) {
-        let validated: InterviewProfile
-        do {
-            validated = try profile.validated()
-        } catch {
-            lastError = (error as? InterviewProfileValidationError)?.message ?? error.localizedDescription
-            return
-        }
-
-        var updated = validated.normalized(boundaryItemIDs: boundaryItemIDs)
-        updated.updatedAt = Date()
-
-        var candidateProfiles = profiles
-        if let idx = candidateProfiles.firstIndex(where: { $0.id == updated.id }) {
-            candidateProfiles[idx] = updated
-        } else {
-            candidateProfiles.append(updated)
-        }
+    /// left as the caller passed it — only `lastError` changes. Returns whether the save
+    /// took effect, so the UI can decide whether it's safe to refresh its draft.
+    @discardableResult
+    public func save(_ profile: InterviewProfile, boundaryItemIDs: Set<String> = []) -> Bool {
+        guard let updated = validatedCandidate(for: profile, boundaryItemIDs: boundaryItemIDs) else { return false }
+        let candidateProfiles = mergedProfiles(replacing: updated)
 
         guard persistOrRecordFailure(
             InterviewProfileDocument(activeProfileID: activeProfileID, profiles: candidateProfiles),
             failureContext: "save interview profile"
-        ) else { return }
+        ) else { return false }
 
         profiles = candidateProfiles
         lastError = nil
+        return true
     }
 
     /// `nil` clears the active profile. An ID that doesn't resolve to a stored profile is
-    /// ignored (no-op) rather than allowed to corrupt state. Persists the candidate active
-    /// ID before publishing it — on failure the previous active profile stays active.
-    public func activate(_ id: UUID?) {
-        if let id, !profiles.contains(where: { $0.id == id }) { return }
+    /// ignored (no-op, returns `false`) rather than allowed to corrupt state. Persists the
+    /// candidate active ID before publishing it — on failure the previous active profile
+    /// stays active.
+    @discardableResult
+    public func activate(_ id: UUID?) -> Bool {
+        if let id, !profiles.contains(where: { $0.id == id }) { return false }
 
         guard persistOrRecordFailure(
             InterviewProfileDocument(activeProfileID: id, profiles: profiles),
             failureContext: "activate interview profile"
-        ) else { return }
+        ) else { return false }
 
         activeProfileID = id
         lastError = nil
         InterviewDiagnostics.logProfileActivated(id: id?.uuidString ?? "none")
+        return true
     }
 
     /// Persists the candidate document (profile removed, active ID cleared only if it was
     /// the deleted profile) before publishing it — on failure both the profile and the
     /// active ID stay exactly as they were.
-    public func delete(_ id: UUID) {
+    @discardableResult
+    public func delete(_ id: UUID) -> Bool {
         var candidateProfiles = profiles
         candidateProfiles.removeAll { $0.id == id }
         let candidateActiveID = activeProfileID == id ? nil : activeProfileID
@@ -97,11 +89,57 @@ public final class InterviewProfileStore: ObservableObject {
         guard persistOrRecordFailure(
             InterviewProfileDocument(activeProfileID: candidateActiveID, profiles: candidateProfiles),
             failureContext: "delete interview profile"
-        ) else { return }
+        ) else { return false }
 
         profiles = candidateProfiles
         activeProfileID = candidateActiveID
         lastError = nil
+        return true
+    }
+
+    /// Validates, normalizes, and persists `profile` as the active profile in a single
+    /// document-level write — profile content and active selection either both take effect
+    /// or neither does. A failed save is therefore never followed by an activation: on any
+    /// failure `profiles`/`activeProfileID` are untouched and no second write is attempted.
+    @discardableResult
+    public func saveAndActivate(_ profile: InterviewProfile, boundaryItemIDs: Set<String> = []) -> Bool {
+        guard let updated = validatedCandidate(for: profile, boundaryItemIDs: boundaryItemIDs) else { return false }
+        let candidateProfiles = mergedProfiles(replacing: updated)
+
+        guard persistOrRecordFailure(
+            InterviewProfileDocument(activeProfileID: updated.id, profiles: candidateProfiles),
+            failureContext: "save and activate interview profile"
+        ) else { return false }
+
+        profiles = candidateProfiles
+        activeProfileID = updated.id
+        lastError = nil
+        return true
+    }
+
+    /// Validates and normalizes `profile`, recording a nonfatal `lastError` and returning
+    /// `nil` on a validation failure.
+    private func validatedCandidate(for profile: InterviewProfile, boundaryItemIDs: Set<String>) -> InterviewProfile? {
+        do {
+            var updated = try profile.validated().normalized(boundaryItemIDs: boundaryItemIDs)
+            updated.updatedAt = Date()
+            return updated
+        } catch {
+            lastError = (error as? InterviewProfileValidationError)?.message ?? error.localizedDescription
+            return nil
+        }
+    }
+
+    /// `profiles` with `updated` replacing the existing entry with the same ID, or appended
+    /// if it's new.
+    private func mergedProfiles(replacing updated: InterviewProfile) -> [InterviewProfile] {
+        var candidateProfiles = profiles
+        if let idx = candidateProfiles.firstIndex(where: { $0.id == updated.id }) {
+            candidateProfiles[idx] = updated
+        } else {
+            candidateProfiles.append(updated)
+        }
+        return candidateProfiles
     }
 
     /// Persists `doc`, recording a nonfatal `lastError` and returning `false` on failure so

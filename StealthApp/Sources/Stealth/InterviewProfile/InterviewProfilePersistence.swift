@@ -63,7 +63,12 @@ public final class InterviewProfilePersistence: InterviewProfilePersisting {
             return InterviewProfileLoadResult(document: InterviewProfileDocument(), warning: "Interview profiles could not be loaded: \(reason)")
         }
 
+        // A hand-edited or older file can be structurally valid JSON yet still carry
+        // over-limit fields (e.g. a JD past maxJobDescriptionLength) — enforce the same
+        // limits here that InterviewProfileStore.save() enforces on the write path, so a
+        // corrupt-by-content file can never smuggle an oversized prompt-time payload in.
         var seenIDs = Set<UUID>()
+        var normalizedProfiles = [InterviewProfile]()
         for profile in doc.profiles {
             if seenIDs.contains(profile.id) {
                 let reason = "Duplicate profile ID"
@@ -71,16 +76,27 @@ public final class InterviewProfilePersistence: InterviewProfilePersisting {
                 return InterviewProfileLoadResult(document: InterviewProfileDocument(), warning: "Interview profiles could not be loaded: \(reason)")
             }
             seenIDs.insert(profile.id)
+
+            guard let validated = try? profile.validated() else {
+                let reason = "Persisted profile exceeds a declared storage limit"
+                InterviewDiagnostics.logProfileLoadFailed(reason: reason)
+                return InterviewProfileLoadResult(document: InterviewProfileDocument(), warning: "Interview profiles could not be loaded: a saved profile has invalid data.")
+            }
+            // No live KnowledgeItem/boundary metadata is available here, so this only
+            // resolves the Focus-wins-over-Support conflict — boundary-ID filtering and
+            // stale-item detection stay with the store/UI, which have that metadata.
+            normalizedProfiles.append(validated.normalized(boundaryItemIDs: []))
         }
 
-        var normalizedDoc = doc
+        var activeProfileID = doc.activeProfileID
         var warning: String?
-        if let activeID = doc.activeProfileID, !seenIDs.contains(activeID) {
+        if let activeID = activeProfileID, !seenIDs.contains(activeID) {
             let reason = "activeProfileID does not resolve to a stored profile; clearing"
             InterviewDiagnostics.logProfileLoadFailed(reason: reason)
-            normalizedDoc.activeProfileID = nil
+            activeProfileID = nil
             warning = "Active interview profile could not be found and was cleared."
         }
+        let normalizedDoc = InterviewProfileDocument(activeProfileID: activeProfileID, profiles: normalizedProfiles)
         return InterviewProfileLoadResult(document: normalizedDoc, warning: warning)
     }
 

@@ -88,4 +88,80 @@ final class InterviewProfilePersistenceTests: XCTestCase {
         let loaded = persistence.load()
         XCTAssertTrue(loaded.profiles.isEmpty)
     }
+
+    // MARK: - Persisted profiles are still validated on load (hand-edited/older files)
+
+    func testOverlongNamePersistedProfileFailsSafelyToEmptyDocument() throws {
+        let dir = try makeTempDirectory()
+        let persistence = InterviewProfilePersistence(baseDirectory: dir)
+        var profile = InterviewProfile(name: "Ok")
+        profile.name = String(repeating: "a", count: InterviewProfile.maxNameLength + 1)
+        try persistence.save(InterviewProfileDocument(profiles: [profile]))
+
+        let result = persistence.loadWithWarning()
+        XCTAssertTrue(result.document.profiles.isEmpty)
+        XCTAssertNotNil(result.warning)
+    }
+
+    func testOverlongJobDescriptionPersistedProfileFailsSafelyToEmptyDocument() throws {
+        let dir = try makeTempDirectory()
+        let persistence = InterviewProfilePersistence(baseDirectory: dir)
+        var profile = InterviewProfile(name: "Ok")
+        profile.fullJobDescription = String(repeating: "a", count: InterviewProfile.maxJobDescriptionLength + 1)
+        try persistence.save(InterviewProfileDocument(profiles: [profile]))
+
+        let result = persistence.loadWithWarning()
+        XCTAssertTrue(result.document.profiles.isEmpty)
+        XCTAssertNotNil(result.warning)
+    }
+
+    func testOverlongInterviewNotesPersistedProfileFailsSafelyToEmptyDocument() throws {
+        let dir = try makeTempDirectory()
+        let persistence = InterviewProfilePersistence(baseDirectory: dir)
+        var profile = InterviewProfile(name: "Ok")
+        profile.interviewNotes = String(repeating: "a", count: InterviewProfile.maxInterviewNotesLength + 1)
+        try persistence.save(InterviewProfileDocument(profiles: [profile]))
+
+        let result = persistence.loadWithWarning()
+        XCTAssertTrue(result.document.profiles.isEmpty)
+        XCTAssertNotNil(result.warning)
+    }
+
+    func testTooManyRoleContextLinesPersistedProfileFailsSafelyToEmptyDocument() throws {
+        let dir = try makeTempDirectory()
+        let persistence = InterviewProfilePersistence(baseDirectory: dir)
+        var profile = InterviewProfile(name: "Ok")
+        profile.roleContextLines = (0...InterviewProfile.maxRoleContextLines).map { "Line \($0)" }
+        try persistence.save(InterviewProfileDocument(profiles: [profile]))
+
+        let result = persistence.loadWithWarning()
+        XCTAssertTrue(result.document.profiles.isEmpty)
+        XCTAssertNotNil(result.warning)
+    }
+
+    func testOverlongRoleContextLinePersistedProfileFailsSafelyToEmptyDocument() throws {
+        let dir = try makeTempDirectory()
+        let persistence = InterviewProfilePersistence(baseDirectory: dir)
+        var profile = InterviewProfile(name: "Ok")
+        profile.roleContextLines = [String(repeating: "a", count: InterviewProfile.maxRoleContextLineLength + 1)]
+        try persistence.save(InterviewProfileDocument(profiles: [profile]))
+
+        let result = persistence.loadWithWarning()
+        XCTAssertTrue(result.document.profiles.isEmpty)
+        XCTAssertNotNil(result.warning)
+    }
+
+    func testValidPersistedProfileIsWhitespaceNormalizedOnLoad() throws {
+        let dir = try makeTempDirectory()
+        let persistence = InterviewProfilePersistence(baseDirectory: dir)
+        var profile = InterviewProfile(name: "  Role  ", company: " Acme ", roleTitle: " Manager ")
+        profile.interviewNotes = "  Notes.  "
+        try persistence.save(InterviewProfileDocument(profiles: [profile]))
+
+        let loaded = persistence.load()
+        XCTAssertEqual(loaded.profiles.first?.name, "Role")
+        XCTAssertEqual(loaded.profiles.first?.company, "Acme")
+        XCTAssertEqual(loaded.profiles.first?.roleTitle, "Manager")
+        XCTAssertEqual(loaded.profiles.first?.interviewNotes, "Notes.")
+    }
 }

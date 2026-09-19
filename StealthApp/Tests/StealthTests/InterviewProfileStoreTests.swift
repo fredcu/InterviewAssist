@@ -180,4 +180,89 @@ final class InterviewProfileStoreTests: XCTestCase {
         XCTAssertEqual(store.activeProfileID, profile.id, "A failed delete of the active profile must not clear activeProfileID")
         XCTAssertNotNil(store.lastError)
     }
+
+    // MARK: - Mutation API return semantics
+
+    func testSaveReturnsTrueOnSuccessAndFalseOnValidationFailure() throws {
+        let store = try makeStore()
+        XCTAssertTrue(store.save(InterviewProfile(name: "Good")))
+
+        let tooLong = InterviewProfile(name: String(repeating: "a", count: InterviewProfile.maxNameLength + 1))
+        XCTAssertFalse(store.save(tooLong))
+    }
+
+    func testSaveReturnsFalseOnPersistenceFailure() throws {
+        let (store, persistence) = try makeFailableStore()
+        persistence.shouldFailSave = true
+        XCTAssertFalse(store.save(InterviewProfile(name: "A")))
+    }
+
+    func testActivateReturnsTrueOnSuccessAndFalseForUnknownID() throws {
+        let store = try makeStore()
+        let profile = InterviewProfile(name: "A")
+        store.save(profile)
+        XCTAssertTrue(store.activate(profile.id))
+        XCTAssertFalse(store.activate(UUID()))
+    }
+
+    func testActivateReturnsFalseOnPersistenceFailure() throws {
+        let (store, persistence) = try makeFailableStore()
+        let profile = InterviewProfile(name: "A")
+        store.save(profile)
+        persistence.shouldFailSave = true
+        XCTAssertFalse(store.activate(profile.id))
+    }
+
+    func testDeleteReturnsTrueOnSuccessAndFalseOnPersistenceFailure() throws {
+        let (store, persistence) = try makeFailableStore()
+        let profile = InterviewProfile(name: "A")
+        store.save(profile)
+        XCTAssertTrue(store.delete(profile.id))
+
+        let profile2 = InterviewProfile(name: "B")
+        store.save(profile2)
+        persistence.shouldFailSave = true
+        XCTAssertFalse(store.delete(profile2.id))
+    }
+
+    // MARK: - saveAndActivate: one document-level write
+
+    func testSaveAndActivateSucceedsAndPublishesBothInOneCall() throws {
+        let store = try makeStore()
+        let profile = InterviewProfile(name: "A")
+        XCTAssertTrue(store.saveAndActivate(profile))
+        XCTAssertEqual(store.activeProfileID, profile.id)
+        XCTAssertEqual(store.profiles.first?.id, profile.id)
+    }
+
+    func testSaveAndActivateValidationFailureLeavesStateUnchanged() throws {
+        let store = try makeStore()
+        let existing = InterviewProfile(name: "Existing")
+        store.save(existing)
+        store.activate(existing.id)
+
+        var invalidEdit = existing
+        invalidEdit.name = String(repeating: "a", count: InterviewProfile.maxNameLength + 1)
+        XCTAssertFalse(store.saveAndActivate(invalidEdit))
+
+        XCTAssertEqual(store.profiles.first?.name, "Existing", "Invalid edit must not overwrite the stored profile")
+        XCTAssertEqual(store.activeProfileID, existing.id)
+        XCTAssertNotNil(store.lastError)
+    }
+
+    func testSaveAndActivatePersistenceFailureRollsBackToPreviousActiveProfile() throws {
+        let (store, persistence) = try makeFailableStore()
+        let profileA = InterviewProfile(name: "A")
+        let profileB = InterviewProfile(name: "B")
+        store.save(profileA)
+        store.save(profileB)
+        store.activate(profileA.id)
+
+        persistence.shouldFailSave = true
+        XCTAssertFalse(store.saveAndActivate(profileB))
+
+        XCTAssertEqual(store.activeProfileID, profileA.id, "A failed save & activate must not change the active profile")
+        XCTAssertEqual(store.profiles.first(where: { $0.id == profileB.id })?.name, "B", "Unrelated stored content must be untouched")
+        XCTAssertNotNil(store.lastError)
+    }
 }
