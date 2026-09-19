@@ -365,11 +365,6 @@ private struct QuestionIntentSignals {
             return true
         }
 
-        // Domain-word fallback to ensure backward compatibility
-        if hasActionOrDecisionInquiry && (norm.contains("supplier") || norm.contains("customer order") || norm.contains("inventory") || norm.contains("shortage") || norm.contains("delay") || norm.contains("due next week")) {
-            return true
-        }
-
         return false
     }
 

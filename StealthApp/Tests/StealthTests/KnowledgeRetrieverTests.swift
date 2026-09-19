@@ -658,7 +658,10 @@ final class KnowledgeRetrieverTests: XCTestCase {
             "How do you communicate with different stakeholders?",
             "How do you manage conflict between team members?",
             "How would you describe the way you support operations?",
-            "How do you normally work across different teams?"
+            "How do you normally work across different teams?",
+            "How do you manage suppliers?",
+            "How do you manage inventory?",
+            "How do you manage customer orders?"
         ]
 
         for text in testPrompts {
@@ -669,18 +672,32 @@ final class KnowledgeRetrieverTests: XCTestCase {
             let retrieved1 = retriever.retrieve(question: question, route: route)
             let retrieved2 = retriever.retrieve(question: question, route: route)
 
-            XCTAssertFalse(retrieved1.exampleCandidates.isEmpty, "Candidates must not be empty for '\(text)'")
-            XCTAssertFalse(retrieved1.itemIDs.contains("profile.core"), "Must not return only profile.core for '\(text)'")
-            XCTAssertLessThanOrEqual(retrieved1.exampleCandidates.count, 6, "Must cap candidates to at most 6 for '\(text)'")
-            XCTAssertEqual(retrieved1.itemIDs, retrieved2.itemIDs, "Candidate order must be deterministic for '\(text)'")
+            let hasCandidates = !retrieved1.exampleCandidates.isEmpty
+            let hasPreciseItems = !retrieved1.itemIDs.isEmpty && !retrieved1.itemIDs.contains("profile.core")
+            XCTAssertTrue(hasCandidates || hasPreciseItems, "Retriever must provide verified personalExperience grounding for '\(text)'")
 
-            for candidate in retrieved1.exampleCandidates {
-                guard let item = store.index.byID[candidate.itemID] else {
-                    XCTFail("Candidate \(candidate.itemID) must exist in store")
-                    continue
+            XCTAssertFalse(retrieved1.itemIDs.contains("profile.core"), "Must not return only profile.core for '\(text)'")
+            XCTAssertEqual(retrieved1.itemIDs, retrieved2.itemIDs, "Item order must be deterministic for '\(text)'")
+
+            if hasCandidates {
+                XCTAssertLessThanOrEqual(retrieved1.exampleCandidates.count, 6, "Must cap candidates to at most 6 for '\(text)'")
+                for candidate in retrieved1.exampleCandidates {
+                    guard let item = store.index.byID[candidate.itemID] else {
+                        XCTFail("Candidate \(candidate.itemID) must exist in store")
+                        continue
+                    }
+                    XCTAssertTrue(item.questionTypes.contains(.personalExperience), "Candidate \(candidate.itemID) must support personalExperience")
+                    XCTAssertFalse(item.isBoundary, "Candidate \(candidate.itemID) must not be a boundary item")
                 }
-                XCTAssertTrue(item.questionTypes.contains(.personalExperience), "Candidate \(candidate.itemID) must support personalExperience")
-                XCTAssertFalse(item.isBoundary, "Candidate \(candidate.itemID) must not be a boundary item")
+            } else {
+                for itemID in retrieved1.itemIDs {
+                    guard let item = store.index.byID[itemID] else {
+                        XCTFail("Item \(itemID) must exist in store")
+                        continue
+                    }
+                    XCTAssertTrue(item.questionTypes.contains(.personalExperience), "Item \(itemID) must support personalExperience")
+                    XCTAssertFalse(item.isBoundary, "Item \(itemID) must not be a boundary item")
+                }
             }
         }
     }

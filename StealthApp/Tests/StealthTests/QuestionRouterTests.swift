@@ -875,6 +875,16 @@ final class QuestionRouterTests: XCTestCase {
             "How do you manage stakeholders in a matrix environment?",
             "How do you coordinate teams in different regions?",
 
+            // Domain noun working-style cases (must not be treated as scenarios)
+            "How do you manage suppliers?",
+            "How would you manage suppliers?",
+            "How do you manage inventory?",
+            "How would you manage inventory?",
+            "How do you manage customer orders?",
+            "How would you manage customer orders?",
+            "How do you coordinate suppliers?",
+            "How do you manage supplier relationships?",
+
             // Conflict-management working-style cases
             "How do you manage conflict between team members?",
             "What is your approach to resolving conflict between stakeholders?"
@@ -887,12 +897,20 @@ final class QuestionRouterTests: XCTestCase {
                 .personalExperience,
                 "Working-style prompt '\(prompt)' must classify as personalExperience, got \(route.primary)"
             )
+            XCTAssertNotEqual(
+                route.primary,
+                .scenario,
+                "Working-style prompt '\(prompt)' must not route to scenario"
+            )
         }
     }
 
     func testPrecedenceMaintainsPrimaryOverWorkingStyle() {
         // Scenario outranks personalExperience
         let scenarioPrompts = [
+            "Suppose a supplier misses a critical delivery. What would you do?",
+            "How would you handle an inventory shortage?",
+            "Imagine customer orders are due next week and stock is delayed. What would you do?",
             "Two managers give you conflicting priorities. How would you handle that?",
             "How would you handle a conflict between two urgent stakeholder requests?",
             "How would you manage a supplier delay affecting a critical customer order?",
