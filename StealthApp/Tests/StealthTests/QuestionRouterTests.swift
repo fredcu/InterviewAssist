@@ -866,6 +866,15 @@ final class QuestionRouterTests: XCTestCase {
             "How would you prioritise competing tasks?",
             "How would you prioritize competing tasks?",
 
+            // Multi-party working-style cases
+            "How do you manage different stakeholders?",
+            "How do you communicate with different stakeholders?",
+            "How do you work with two managers?",
+            "How would you coordinate with two stakeholders?",
+            "How do you manage two stakeholders with different expectations?",
+            "How do you manage stakeholders in a matrix environment?",
+            "How do you coordinate teams in different regions?",
+
             // Conflict-management working-style cases
             "How do you manage conflict between team members?",
             "What is your approach to resolving conflict between stakeholders?"
@@ -884,9 +893,11 @@ final class QuestionRouterTests: XCTestCase {
     func testPrecedenceMaintainsPrimaryOverWorkingStyle() {
         // Scenario outranks personalExperience
         let scenarioPrompts = [
+            "Two managers give you conflicting priorities. How would you handle that?",
             "How would you handle a conflict between two urgent stakeholder requests?",
             "How would you manage a supplier delay affecting a critical customer order?",
-            "How would you coordinate the response if a carrier strike delayed urgent shipments?"
+            "How would you coordinate the response if a carrier strike delayed urgent shipments?",
+            "Different stakeholders give you competing requests just before a deadline. What do you do?"
         ]
         for prompt in scenarioPrompts {
             let route = router.classify(prompt)
@@ -895,8 +906,12 @@ final class QuestionRouterTests: XCTestCase {
 
         // Hypothetical outranks personalExperience
         let hypotheticalPrompts = [
+            "How would you handle conflicting priorities?",
             "How would you approach your first 90 days in this role?",
-            "How would you organise your priorities in your first three months?"
+            "How would you organise your priorities in your first three months?",
+            "How would you manage fatigue risk in a rail environment?",
+            "How would you coordinate teams in a distributed environment?",
+            "How would you organise priorities in a new operational setting?"
         ]
         for prompt in hypotheticalPrompts {
             let route = router.classify(prompt)
@@ -907,6 +922,7 @@ final class QuestionRouterTests: XCTestCase {
         let behaviouralPrompts = [
             "Tell me about a time you had to manage competing priorities.",
             "Tell me about a time you had to manage conflict between stakeholders.",
+            "Tell me about a time you handled conflicting priorities.",
             "Tell me about a time you had to prioritise competing requests."
         ]
         for prompt in behaviouralPrompts {
@@ -951,6 +967,46 @@ final class QuestionRouterTests: XCTestCase {
                 "Factual/calculation question '\(query)' must not be routed to personalExperience, got \(route.primary)"
             )
         }
+
+        let apiRoute = router.classify("How would you resolve an API authentication error?")
+        XCTAssertNotEqual(
+            apiRoute.primary,
+            .personalExperience,
+            "API resolution must not route to personalExperience, got \(apiRoute.primary)"
+        )
+        XCTAssertEqual(
+            apiRoute.primary,
+            .hypothetical,
+            "API resolution with 'how would you resolve' must route to hypothetical, got \(apiRoute.primary)"
+        )
+    }
+
+    func testRouterStructuralContrastCorpus() {
+        // 1. How do you manage different stakeholders? -> personalExperience
+        XCTAssertEqual(router.classify("How do you manage different stakeholders?").primary, .personalExperience)
+
+        // 2. How do you communicate with different stakeholders? -> personalExperience
+        XCTAssertEqual(router.classify("How do you communicate with different stakeholders?").primary, .personalExperience)
+
+        // 3. Two managers give you conflicting priorities. How would you handle that? -> scenario
+        XCTAssertEqual(router.classify("Two managers give you conflicting priorities. How would you handle that?").primary, .scenario)
+
+        // 4. How would you handle conflicting priorities? -> hypothetical
+        XCTAssertEqual(router.classify("How would you handle conflicting priorities?").primary, .hypothetical)
+
+        // 5. How would you manage fatigue risk in a rail environment? -> hypothetical
+        XCTAssertEqual(router.classify("How would you manage fatigue risk in a rail environment?").primary, .hypothetical)
+
+        // 6. How do you manage stakeholders in a matrix environment? -> personalExperience
+        XCTAssertEqual(router.classify("How do you manage stakeholders in a matrix environment?").primary, .personalExperience)
+
+        // 7. What is your approach to resolving conflict between stakeholders? -> personalExperience
+        XCTAssertEqual(router.classify("What is your approach to resolving conflict between stakeholders?").primary, .personalExperience)
+
+        // 8. How would you resolve an API authentication error? -> must not be personalExperience
+        let apiRoute = router.classify("How would you resolve an API authentication error?")
+        XCTAssertNotEqual(apiRoute.primary, .personalExperience)
+        XCTAssertEqual(apiRoute.primary, .hypothetical)
     }
 }
 

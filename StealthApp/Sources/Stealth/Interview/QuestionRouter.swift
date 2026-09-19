@@ -49,6 +49,13 @@ public final class QuestionRouter: Sendable {
         )
     }()
 
+    private static let contextualSettingRegex: NSRegularExpression = {
+        try! NSRegularExpression(
+            pattern: #"\bin\s+(?:a|an|the)\s+(?:[a-z0-9]+\s+){1,4}(?:environment|setting|context)\b"#,
+            options: [.caseInsensitive]
+        )
+    }()
+
     // Precompiled contraction rules for canonical routing normalization
     private static let contractionRules: [(NSRegularExpression, String)] = [
         (try! NSRegularExpression(pattern: #"\b(?:let's|lets)\b"#, options: .caseInsensitive), "let us"),
@@ -103,7 +110,8 @@ public final class QuestionRouter: Sendable {
             canonicalText: canonical,
             timeHorizonRegex: Self.timeHorizonRegex,
             politePrefixRegex: Self.politeRequestPrefixRegex,
-            shortWhyRegex: Self.shortWhyCompanyRegex
+            shortWhyRegex: Self.shortWhyCompanyRegex,
+            contextualSettingRegex: Self.contextualSettingRegex
         )
 
         var matchedTypes = Set<QuestionType>()
@@ -151,17 +159,20 @@ private struct QuestionIntentSignals {
 
     private let timeHorizonRegex: NSRegularExpression
     private let shortWhyRegex: NSRegularExpression
+    private let contextualSettingRegex: NSRegularExpression
 
     init(
         canonicalText: String,
         timeHorizonRegex: NSRegularExpression,
         politePrefixRegex: NSRegularExpression,
-        shortWhyRegex: NSRegularExpression
+        shortWhyRegex: NSRegularExpression,
+        contextualSettingRegex: NSRegularExpression
     ) {
         self.norm = canonicalText
         self.padded = " \(canonicalText) "
         self.timeHorizonRegex = timeHorizonRegex
         self.shortWhyRegex = shortWhyRegex
+        self.contextualSettingRegex = contextualSettingRegex
 
         let nsString = canonicalText as NSString
         let match = politePrefixRegex.firstMatch(
@@ -225,19 +236,48 @@ private struct QuestionIntentSignals {
         ) != nil
     }
 
+    /// Neutral multi-party actor cues (alone do NOT indicate disruption or scenario)
+    var hasMultiPartyActorCue: Bool {
+        containsAnyPhrase([
+            "two managers", "two stakeholders",
+            "different managers", "different stakeholders"
+        ])
+    }
+
+    /// Multi-party conflict: multi-party actors combined with conflicting or competing priorities
+    var hasMultiPartyConflict: Bool {
+        hasMultiPartyActorCue && containsAnyPhrase([
+            "conflicting priorities", "competing priorities"
+        ])
+    }
+
     /// Concrete operational disruption / incident indicators
     var hasOperationalDisruption: Bool {
-        containsAnyPhrase([
+        hasMultiPartyConflict || containsAnyPhrase([
             "urgent request", "urgent requests", "urgent stakeholder request", "urgent stakeholder requests",
             "conflicting request", "conflicting requests",
-            "competing request", "competing requests", "two managers", "two stakeholders",
-            "different managers", "different stakeholders",
+            "competing request", "competing requests",
             "supplier misses", "delayed", "delay", "stock issue", "carrier strike", "carrier goes on strike",
             "missing stock", "discrepancy", "incomplete", "halted", "shortage", "raw material shortage",
             "last minute", "unexpected issue", "unexpected problem", "unexpected operational change", "unexpected change",
             "changes your priorities", "priorities change", "changes unexpectedly", "change unexpectedly",
             "customer demands", "before a deadline", "just before"
         ])
+    }
+
+    /// Contextual setting indicator: "in a/an/the ... environment/setting/context"
+    var hasContextualSetting: Bool {
+        contextualSettingRegex.firstMatch(
+            in: norm,
+            range: NSRange(location: 0, length: (norm as NSString).length)
+        ) != nil
+    }
+
+    /// Structural modal contextual setting: "how would you ... in a/an/the ... environment/setting/context"
+    var hasHowWouldContextualSetting: Bool {
+        let hasHowWould = containsPhrase("how would you") ||
+            (hasPolitePrefix && containsPhrase("how you would"))
+        return hasHowWould && hasContextualSetting
     }
 
     // MARK: - Scenario Signals
@@ -532,6 +572,10 @@ private struct QuestionIntentSignals {
             return true
         }
 
+        if hasHowWouldContextualSetting {
+            return true
+        }
+
         if hasFutureActionCue && hasBodyModal && !isWorkingStylePersonalExperience {
             return true
         }
@@ -553,8 +597,8 @@ private struct QuestionIntentSignals {
     /// operating method (e.g. "How do you manage stakeholders?", "How would you describe the way you support operations?").
     var isWorkingStylePersonalExperience: Bool {
         // High-precedence exclusions: concrete operational disruptions, role-entry onboarding,
-        // future role tenure, explicit forward time horizons, or risk scenarios are not normal working-style questions.
-        if hasOperationalDisruption || isRoleEntryPremise || isFutureRoleTenureProjection || hasTimeHorizon || containsWord("risk") {
+        // future role tenure, explicit forward time horizons, or modal contextual settings are not normal working-style questions.
+        if hasOperationalDisruption || isRoleEntryPremise || isFutureRoleTenureProjection || hasTimeHorizon || hasHowWouldContextualSetting {
             return false
         }
 
@@ -574,8 +618,7 @@ private struct QuestionIntentSignals {
             "collaborate", "collaborates", "collaborating", "collaboration",
             "engage", "engages", "engaging", "engagement",
             "balance", "balances", "balancing",
-            "plan", "planning",
-            "resolve", "resolves", "resolving", "resolution"
+            "plan", "planning"
         ]
         let hasWorkMethodAction = containsAnyWord(workMethodWords)
 

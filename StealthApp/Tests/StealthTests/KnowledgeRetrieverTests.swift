@@ -447,10 +447,11 @@ final class KnowledgeRetrieverTests: XCTestCase {
         XCTAssertFalse(retrieved.itemIDs.contains("profile.core"), "An explicit boundary trigger must not also fall back to the generic profile anchor")
     }
 
-    func testUnknownRailDomainScenarioGetsProfileFallbackNotEmpty() {
+    func testUnknownRailDomainHypotheticalGetsProfileFallbackNotEmpty() {
         let text = "How would you manage fatigue risk in a rail environment?"
         let question = AssembledQuestion(text: text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
         let route = router.classify(text)
+        XCTAssertEqual(route.primary, .hypothetical, "Contextual-setting rail question must classify as hypothetical")
 
         let retrieved = retriever.retrieve(question: question, route: route)
 
@@ -653,6 +654,8 @@ final class KnowledgeRetrieverTests: XCTestCase {
         let testPrompts = [
             "How do you manage stakeholders?",
             "How would you manage stakeholders?",
+            "How do you manage different stakeholders?",
+            "How do you communicate with different stakeholders?",
             "How do you manage conflict between team members?",
             "How would you describe the way you support operations?",
             "How do you normally work across different teams?"
