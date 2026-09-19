@@ -770,4 +770,74 @@ final class QuestionRouterTests: XCTestCase {
 
         assertParaphraseCases(extensionCorpus)
     }
+
+    // MARK: - Phrase-Boundary & Company Motivation Regression Tests
+
+    func testMatcherPhraseBoundaryAndCompanyMotivation() {
+        // 1. Substring boundary regressions: tokens containing 'if' must not satisfy conditional 'if'
+        let route1 = router.classify("How would you manage different urgent priorities in this role?")
+        XCTAssertEqual(route1.primary, .hypothetical)
+        XCTAssertFalse(route1.secondary.contains(.scenario))
+
+        let route2 = router.classify("How would you prioritize different urgent tasks in this position?")
+        XCTAssertEqual(route2.primary, .hypothetical)
+        XCTAssertFalse(route2.secondary.contains(.scenario))
+
+        // Direct demonstration that word 'different' (containing 'if') does not satisfy 'if'
+        let routeDiff = router.classify("What are the different urgent escalations you would expect in this job?")
+        XCTAssertNotEqual(routeDiff.primary, .scenario)
+        XCTAssertFalse(routeDiff.secondary.contains(.scenario))
+
+        let testCases: [ParaphraseCase] = [
+            // Substring boundary: 'different' contains 'if'
+            ParaphraseCase(
+                "How would you manage different urgent priorities in this role?",
+                primary: .hypothetical,
+                forbidden: [.scenario],
+                category: "substring-boundary-different"
+            ),
+            ParaphraseCase(
+                "How would you prioritize different urgent tasks in this position?",
+                primary: .hypothetical,
+                forbidden: [.scenario],
+                category: "substring-boundary-different"
+            ),
+            // Generic company motivation: company-agnostic without hardcoded literals
+            ParaphraseCase(
+                "Why Komatsu?",
+                primary: .openEnded,
+                category: "generic-company-motivation"
+            ),
+            ParaphraseCase(
+                "Why Amazon?",
+                primary: .openEnded,
+                category: "generic-company-motivation"
+            ),
+            ParaphraseCase(
+                "Why Acme Corp?",
+                primary: .openEnded,
+                category: "generic-company-motivation"
+            ),
+            ParaphraseCase(
+                "Why Stryker?",
+                primary: .openEnded,
+                category: "generic-company-motivation"
+            ),
+            // Preserve intended conditional scenario
+            ParaphraseCase(
+                "If the supplier misses the shipment, how would you respond?",
+                primary: .scenario,
+                category: "intended-conditional-scenario"
+            ),
+            // Role-entry conditional remains hypothetical
+            ParaphraseCase(
+                "If you joined us tomorrow, what would you focus on first?",
+                primary: .hypothetical,
+                forbidden: [.scenario],
+                category: "role-entry-conditional-hypothetical"
+            )
+        ]
+
+        assertParaphraseCases(testCases)
+    }
 }

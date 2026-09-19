@@ -189,7 +189,8 @@ private struct QuestionIntentSignals {
 
     func containsPhrase(_ phrase: String) -> Bool {
         let canonicalPhrase = QuestionRouter.canonicalize(phrase)
-        return padded.contains(" \(canonicalPhrase) ") || norm.contains(canonicalPhrase)
+        guard !canonicalPhrase.isEmpty else { return false }
+        return padded.contains(" \(canonicalPhrase) ")
     }
 
     func containsAnyPhrase(_ phrases: [String]) -> Bool {
@@ -306,7 +307,7 @@ private struct QuestionIntentSignals {
         ])
 
         // Conditional premise: "if [disruption]" combined with an action request
-        let hasConditionalDisruption = (containsPhrase("if ") || containsPhrase("what if ")) &&
+        let hasConditionalDisruption = (containsPhrase("if") || containsPhrase("what if")) &&
             (containsAnyPhrase(["delay", "delayed", "missing", "incomplete", "discrepancy", "strike", "urgent", "supplier", "halted", "shortage", "disagree", "customer demands", "exceeds", "error", "fails", "failed", "last minute", "changes your", "unexpected", "issue"]) || hasObservationPremise)
 
         if hasExplicitStarter || (hasObservationPremise && hasActionOrDecisionInquiry) || (hasConditionalDisruption && hasActionOrDecisionInquiry) {
@@ -609,7 +610,6 @@ private struct QuestionIntentSignals {
             "why do you want to work here",
             "why do you want this role",
             "why do you want this position",
-            "why komatsu",
             "what attracted you",
             "what appealed to you",
             "what makes this opportunity interesting",
