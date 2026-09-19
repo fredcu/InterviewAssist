@@ -93,11 +93,14 @@ final class RealtimeClient: NSObject, ObservableObject {
         state = .disconnected
     }
 
-    /// Configure the session (GA schema): a realtime session with input-audio
-    /// transcription enabled, but NO automatic responses — we drive the reply
-    /// suggestion manually when the user presses the hotkey.
-    private func configureSession() {
-        let event: [String: Any] = [
+    /// Builds the `session.update` payload (GA schema): a realtime session with
+    /// input-audio transcription enabled, but NO automatic responses — we drive the
+    /// reply suggestion manually when the user presses the hotkey.
+    ///
+    /// Pulled out as its own (internal, `@testable`-visible) function so the payload
+    /// shape can be asserted in unit tests without a live WebSocket.
+    nonisolated static func sessionUpdatePayload(for speaker: Speaker) -> [String: Any] {
+        [
             "type": "session.update",
             "session": [
                 "type": "realtime",
@@ -113,7 +116,11 @@ final class RealtimeClient: NSObject, ObservableObject {
                         ],
                         "transcription": [
                             "model": Config.transcriptionModel,
-                            "language": "en",
+                            // `gpt-transcribe` / `gpt-live-transcribe` use the plural
+                            // `languages` array, not the legacy singular `language`
+                            // string — the singular is silently accepted client-side
+                            // (untyped dictionary) but rejected by the current schema.
+                            "languages": ["en"],
                             "keywords": Config.transcriptionDomainHints,
                         ],
                         // Server VAD detects speech boundaries and auto-commits the
@@ -142,7 +149,10 @@ final class RealtimeClient: NSObject, ObservableObject {
                 ],
             ],
         ]
-        send(event)
+    }
+
+    private func configureSession() {
+        send(Self.sessionUpdatePayload(for: speaker))
     }
 
     // MARK: - Audio in
