@@ -845,6 +845,7 @@ final class QuestionRouterTests: XCTestCase {
 
     func testWorkingStyleQuestionsRouteToPersonalExperience() {
         let positiveWorkingStylePrompts = [
+            // Prior working-style cases
             "How do you normally work across different teams?",
             "How do you manage stakeholders?",
             "How do you organise your work when several areas need attention?",
@@ -854,7 +855,20 @@ final class QuestionRouterTests: XCTestCase {
             "How do you prioritize competing tasks?",
             "How do you prioritise competing tasks?",
             "What's your approach to working with different teams?",
-            "How would you describe your working style?"
+            "How would you describe your working style?",
+
+            // "How would you <work method>" cases
+            "How would you manage stakeholders?",
+            "How would you coordinate with different teams?",
+            "How would you organise your workload?",
+            "How would you organize your workload?",
+            "How would you communicate with different functions?",
+            "How would you prioritise competing tasks?",
+            "How would you prioritize competing tasks?",
+
+            // Conflict-management working-style cases
+            "How do you manage conflict between team members?",
+            "What is your approach to resolving conflict between stakeholders?"
         ]
 
         for prompt in positiveWorkingStylePrompts {
@@ -869,24 +883,46 @@ final class QuestionRouterTests: XCTestCase {
 
     func testPrecedenceMaintainsPrimaryOverWorkingStyle() {
         // Scenario outranks personalExperience
-        let scenarioPrompt = "How would you handle a supplier delay affecting a critical customer order?"
-        let scenarioRoute = router.classify(scenarioPrompt)
-        XCTAssertEqual(scenarioRoute.primary, .scenario, "Scenario must outrank personalExperience")
+        let scenarioPrompts = [
+            "How would you handle a conflict between two urgent stakeholder requests?",
+            "How would you manage a supplier delay affecting a critical customer order?",
+            "How would you coordinate the response if a carrier strike delayed urgent shipments?"
+        ]
+        for prompt in scenarioPrompts {
+            let route = router.classify(prompt)
+            XCTAssertEqual(route.primary, .scenario, "Scenario '\(prompt)' must outrank personalExperience, got \(route.primary)")
+        }
 
         // Hypothetical outranks personalExperience
-        let hypotheticalPrompt = "How would you approach your first 90 days in this role?"
-        let hypotheticalRoute = router.classify(hypotheticalPrompt)
-        XCTAssertEqual(hypotheticalRoute.primary, .hypothetical, "Hypothetical future-role must outrank personalExperience")
+        let hypotheticalPrompts = [
+            "How would you approach your first 90 days in this role?",
+            "How would you organise your priorities in your first three months?"
+        ]
+        for prompt in hypotheticalPrompts {
+            let route = router.classify(prompt)
+            XCTAssertEqual(route.primary, .hypothetical, "Hypothetical '\(prompt)' must outrank personalExperience, got \(route.primary)")
+        }
 
         // Behavioural outranks personalExperience
-        let behaviouralPrompt = "Tell me about a time you had to manage competing priorities."
-        let behaviouralRoute = router.classify(behaviouralPrompt)
-        XCTAssertEqual(behaviouralRoute.primary, .behavioural, "Behavioural past example must outrank personalExperience")
+        let behaviouralPrompts = [
+            "Tell me about a time you had to manage competing priorities.",
+            "Tell me about a time you had to manage conflict between stakeholders.",
+            "Tell me about a time you had to prioritise competing requests."
+        ]
+        for prompt in behaviouralPrompts {
+            let route = router.classify(prompt)
+            XCTAssertEqual(route.primary, .behavioural, "Behavioural '\(prompt)' must outrank personalExperience, got \(route.primary)")
+        }
 
         // GapBridge outranks personalExperience
-        let gapPrompt = "Have you used SAP?"
-        let gapRoute = router.classify(gapPrompt)
-        XCTAssertEqual(gapRoute.primary, .gapBridge, "GapBridge boundary must outrank personalExperience")
+        let gapPrompts = [
+            "Have you used SAP?",
+            "How would you manage SAP if you have not used it directly?"
+        ]
+        for prompt in gapPrompts {
+            let route = router.classify(prompt)
+            XCTAssertEqual(route.primary, .gapBridge, "GapBridge '\(prompt)' must outrank personalExperience, got \(route.primary)")
+        }
 
         // Direct verified personal experience remains personalExperience
         let directExpPrompt = "What ERP systems have you used?"
@@ -900,7 +936,11 @@ final class QuestionRouterTests: XCTestCase {
             "What is forecast accuracy?",
             "What does ERP stand for?",
             "How many warehouses did you support?",
-            "Why do companies use WMS?"
+            "Why do companies use WMS?",
+            "How would inventory turnover be calculated?",
+            "How would forecast accuracy be measured?",
+            "How would an ERP system normally process a purchase order?",
+            "What does WMS stand for?"
         ]
 
         for query in factualQuestions {
@@ -911,15 +951,6 @@ final class QuestionRouterTests: XCTestCase {
                 "Factual/calculation question '\(query)' must not be routed to personalExperience, got \(route.primary)"
             )
         }
-
-        // Scenario with urgent stakeholder requests must route to scenario, not personalExperience
-        let conflictPrompt = "How would you handle a conflict between two urgent stakeholder requests?"
-        let conflictRoute = router.classify(conflictPrompt)
-        XCTAssertEqual(
-            conflictRoute.primary,
-            .scenario,
-            "Urgent disruption scenario '\(conflictPrompt)' must classify as scenario, got \(conflictRoute.primary)"
-        )
     }
 }
 

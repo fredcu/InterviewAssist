@@ -652,6 +652,8 @@ final class KnowledgeRetrieverTests: XCTestCase {
     func testProductionPathRouterToRetrieverWorkingStyleIntegration() {
         let testPrompts = [
             "How do you manage stakeholders?",
+            "How would you manage stakeholders?",
+            "How do you manage conflict between team members?",
             "How would you describe the way you support operations?",
             "How do you normally work across different teams?"
         ]

@@ -229,7 +229,7 @@ private struct QuestionIntentSignals {
     var hasOperationalDisruption: Bool {
         containsAnyPhrase([
             "urgent request", "urgent requests", "urgent stakeholder request", "urgent stakeholder requests",
-            "conflicting request", "conflicting requests", "conflict between",
+            "conflicting request", "conflicting requests",
             "competing request", "competing requests", "two managers", "two stakeholders",
             "different managers", "different stakeholders",
             "supplier misses", "delayed", "delay", "stock issue", "carrier strike", "carrier goes on strike",
@@ -288,6 +288,8 @@ private struct QuestionIntentSignals {
             "how do you approach",
             "how would you manage",
             "how do you manage",
+            "how would you coordinate",
+            "how do you coordinate",
             "how would you deal with",
             "how do you deal with",
             "what steps would you take",
@@ -530,11 +532,11 @@ private struct QuestionIntentSignals {
             return true
         }
 
-        if hasFutureActionCue && hasBodyModal {
+        if hasFutureActionCue && hasBodyModal && !isWorkingStylePersonalExperience {
             return true
         }
 
-        if hasProspectiveActionInquiry && !isScenario {
+        if hasProspectiveActionInquiry && !isScenario && !isWorkingStylePersonalExperience {
             return true
         }
 
@@ -551,8 +553,8 @@ private struct QuestionIntentSignals {
     /// operating method (e.g. "How do you manage stakeholders?", "How would you describe the way you support operations?").
     var isWorkingStylePersonalExperience: Bool {
         // High-precedence exclusions: concrete operational disruptions, role-entry onboarding,
-        // future role tenure, or explicit forward time horizons are not normal working-style questions.
-        if hasOperationalDisruption || isRoleEntryPremise || isFutureRoleTenureProjection || hasTimeHorizon {
+        // future role tenure, explicit forward time horizons, or risk scenarios are not normal working-style questions.
+        if hasOperationalDisruption || isRoleEntryPremise || isFutureRoleTenureProjection || hasTimeHorizon || containsWord("risk") {
             return false
         }
 
@@ -572,19 +574,21 @@ private struct QuestionIntentSignals {
             "collaborate", "collaborates", "collaborating", "collaboration",
             "engage", "engages", "engaging", "engagement",
             "balance", "balances", "balancing",
-            "plan", "planning"
+            "plan", "planning",
+            "resolve", "resolves", "resolving", "resolution"
         ]
         let hasWorkMethodAction = containsAnyWord(workMethodWords)
 
-        // 1. Habitual self-directed framing: "how do you [normally/usually/typically/generally] <action>"
-        let hasHabitualFraming = containsPhrase("how do you") ||
+        // 1. Habitual or method self-directed framing: "how do you [normally] <action>" or "how would you <action>"
+        let hasHabitualOrMethodFraming = containsPhrase("how do you") ||
+            containsPhrase("how would you") ||
             containsPhrase("how you normally") ||
             containsPhrase("how you usually") ||
             containsPhrase("how you typically") ||
             containsPhrase("how you generally") ||
-            (hasPolitePrefix && containsPhrase("how you"))
+            (hasPolitePrefix && (containsPhrase("how you") || containsPhrase("how you would")))
 
-        if hasHabitualFraming && hasWorkMethodAction {
+        if hasHabitualOrMethodFraming && hasWorkMethodAction {
             return true
         }
 
