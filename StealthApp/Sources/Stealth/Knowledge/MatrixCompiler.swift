@@ -4,6 +4,7 @@ import Foundation
 /// No heuristic rewriting, no LLM, no network call.
 public struct MatrixCompiler {
     public enum CompilerError: Error, Equatable, LocalizedError {
+        case unsupportedSchemaVersion(Int)
         case duplicateRuntimeItemID(String)
         case invalidPriority(itemID: String, priority: Int)
         case emptyFactText(factID: UUID)
@@ -13,6 +14,8 @@ public struct MatrixCompiler {
 
         public var errorDescription: String? {
             switch self {
+            case .unsupportedSchemaVersion(let version):
+                return "Unsupported Matrix schemaVersion \(version) (expected \(EditableMatrixDocument.currentSchemaVersion))"
             case .duplicateRuntimeItemID(let id):
                 return "Duplicate runtime item ID: \(id)"
             case .invalidPriority(let id, let priority):
@@ -42,6 +45,10 @@ public struct MatrixCompiler {
     }
 
     public func compile(_ matrix: EditableMatrixDocument) throws -> KnowledgeDocument {
+        guard matrix.schemaVersion == EditableMatrixDocument.currentSchemaVersion else {
+            throw CompilerError.unsupportedSchemaVersion(matrix.schemaVersion)
+        }
+
         var seenItemIDs = Set<String>()
         for item in matrix.runtimeItems {
             guard !seenItemIDs.contains(item.id) else {

@@ -80,6 +80,40 @@ final class MatrixStoreTests: XCTestCase {
         XCTAssertTrue(store.matrix.facts.isEmpty)
     }
 
+    /// Regression for the delete-persistence bug: deleting a fact must be persistable
+    /// directly via Generate JSON, without requiring the user to add or edit another
+    /// fact first — select fact -> Delete -> confirm -> Generate JSON -> persisted.
+    func testDeleteCanBePersistedDirectlyWithoutEditingAnotherFact() throws {
+        let (store, persistence, knowledgeStore) = try makeSeededStore()
+        let fact = store.facts[0]
+
+        // Delete clears selection/draft (as confirmed by the alert flow), so Generate
+        // JSON would normally be disabled — this is exactly the bug being fixed.
+        store.deleteFact(fact.id)
+        XCTAssertEqual(store.draftText, "")
+        XCTAssertTrue(store.draftItemIDs.isEmpty)
+        XCTAssertTrue(store.canGenerate, "Generate JSON must be enabled for a pending deletion with no draft")
+
+        store.generate()
+
+        XCTAssertNil(store.lastError)
+        XCTAssertTrue(store.matrix.facts.isEmpty)
+
+        // Persisted matrix.json no longer contains the deleted fact.
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let onDiskMatrix = try decoder.decode(EditableMatrixDocument.self, from: Data(contentsOf: persistence.matrixURL))
+        XCTAssertTrue(onDiskMatrix.facts.isEmpty)
+
+        // Generated runtime knowledge.json no longer carries the deleted fact's text.
+        let onDiskKnowledge = try JSONDecoder().decode(KnowledgeDocument.self, from: Data(contentsOf: persistence.knowledgeURL))
+        let forecastItem = try XCTUnwrap(onDiskKnowledge.items.first { $0.id == "planning.forecast-core" })
+        XCTAssertFalse(forecastItem.evidence.contains(fact.text))
+
+        // KnowledgeStore hot reload: the deleted fact is no longer retrievable.
+        XCTAssertFalse(knowledgeStore.items.contains { $0.evidence.contains(fact.text) })
+    }
+
     // MARK: - Generate contract
 
     func testCanGenerateRequiresTextAndItemSelection() throws {

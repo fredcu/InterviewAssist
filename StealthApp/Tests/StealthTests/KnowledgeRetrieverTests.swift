@@ -366,7 +366,7 @@ final class KnowledgeRetrieverTests: XCTestCase {
         XCTAssertTrue(joinedBoundaries.contains("tender") || joinedBoundaries.contains("RFP") || joinedBoundaries.contains("RFT"), "Expected tender boundary in boundaries")
     }
 
-    func testRouteMatchAloneDoesNotQualifyItemIntoCandidates() {
+    func testRouteMatchAloneDoesNotQualifyItemIntoCandidatesButGetsProfileFallback() {
         // Query has zero lexical overlap with any knowledge items or triggers
         let text = "xyzzy qux zebra alpha beta"
         let question = AssembledQuestion(
@@ -381,8 +381,11 @@ final class KnowledgeRetrieverTests: XCTestCase {
 
         let retrieved = retriever.retrieve(question: question, route: route)
 
-        // Route score (+8) alone must NOT qualify items into the candidate pool
-        XCTAssertTrue(retrieved.itemIDs.isEmpty, "Expected no items to be retrieved on zero lexical match, got: \(retrieved.itemIDs)")
+        // Route score (+8) alone must NOT qualify items into the candidate pool...
+        XCTAssertEqual(retrieved.itemIDs, ["profile.core"], "Expected only the profile fallback on zero lexical match, got: \(retrieved.itemIDs)")
+        // ...but absence of evidence must not leave the answer model with zero personal
+        // context: a small verified profile fallback is injected instead of nothing.
+        XCTAssertFalse(retrieved.evidence.isEmpty, "Expected non-empty profile fallback evidence")
     }
 
     func testLexicalSeparationExcludesUnrelatedRouteMatchingItems() {
@@ -404,6 +407,33 @@ final class KnowledgeRetrieverTests: XCTestCase {
         // Unrelated items sharing the personalExperience questionType must not be admitted
         XCTAssertFalse(retrieved.itemIDs.contains("procurement.paper-cups"), "Unrelated item procurement.paper-cups must not be retrieved")
         XCTAssertFalse(retrieved.itemIDs.contains("procurement.supplier-exit"), "Unrelated item procurement.supplier-exit must not be retrieved")
+    }
+
+    // MARK: - No-retrieval profile fallback (Answer Policy upgrade)
+
+    func testExplicitBoundaryTriggerStillWinsOverProfileFallback() {
+        let text = "What about SAP?"
+        let question = AssembledQuestion(text: text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route = router.classify(text)
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        XCTAssertTrue(retrieved.itemIDs.contains("boundaries.systems"), "Expected explicit boundary trigger to win, got \(retrieved.itemIDs)")
+        XCTAssertFalse(retrieved.itemIDs.contains("profile.core"), "An explicit boundary trigger must not also fall back to the generic profile anchor")
+    }
+
+    func testUnknownRailDomainScenarioGetsProfileFallbackNotEmpty() {
+        let text = "How would you manage fatigue risk in a rail environment?"
+        let question = AssembledQuestion(text: text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route = router.classify(text)
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        // No knowledge item matches "fatigue" / "rail" — retrieval must not come back
+        // completely empty (that would leave the answer model with zero personal
+        // context) and must not fabricate a rail-specific item either.
+        XCTAssertEqual(retrieved.itemIDs, ["profile.core"], "Expected the compact profile fallback, got \(retrieved.itemIDs)")
+        XCTAssertFalse(retrieved.evidence.isEmpty)
     }
 
     func testSupplierDelayScenarioRetrieval() {

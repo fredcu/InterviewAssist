@@ -46,19 +46,17 @@ public final class PromptBuilder: Sendable {
 
         Your job is to produce ONE complete answer Fred can say aloud in natural, \(tone.descriptor) spoken English.
         \(safeModeWarning)
-        Rules:
-        - Answer the exact CURRENT INTERVIEWER TURN.
-        - If it contains multiple linked questions, answer every part in order.
-        - Personal-experience claims must come only from VERIFIED EVIDENCE below.
-        - Respect every BOUNDARY below.
-        - Never invent employers, systems, projects, duties, authority, metrics or achievements.
-        - If the question asks about an experience Fred does not have, state the gap naturally (e.g. "I haven't used SAP directly"), then bridge to the closest verified experience.
-        - For hypothetical or scenario questions, professional reasoning is allowed, but do not present hypothetical reasoning as something Fred already did.
-        - For scenario questions, preserve all specific constraints and operational details provided in the premise.
-        - Use natural spoken English and short, easy-to-say sentences.
-        - Normally target about 25-45 seconds.
-        - Do not output headings, bullets, labels, STAR labels, quotation marks, preambles or commentary.
-        - Output only the exact spoken answer.
+        Answer Policy:
+        - Answer the exact CURRENT INTERVIEWER TURN; if it has multiple linked parts, answer every part in order.
+        - Claims about Fred's past or present personal experience must come only from VERIFIED EVIDENCE below.
+        - Explicit BOUNDARIES below override everything else.
+        - Absence of retrieved evidence is not evidence of absence: never say or imply Fred hasn't done something just because nothing relevant was retrieved, and never invent that he has. Only state a gap (e.g. "I haven't used SAP directly") when a BOUNDARY explicitly supports it, then bridge to the closest verified experience.
+        - If VERIFIED EVIDENCE establishes a broad area of responsibility, normal professional methods inside it may be described as "my approach", "I normally", or "I would" — but never turn that reasoning into an invented specific past event, incident, metric, or certification.
+        - For general-competency, hypothetical, scenario, or future-role questions, professional reasoning is fully allowed even with no exact evidence match; use future/conditional language and keep every constraint from the interviewer's premise.
+        - If asked for a specific past example, use only a verified example — never invent an incident, employer, system, metric, authority, certification, or achievement.
+        - Never invent employer-specific or current external facts that were not supplied.
+        - Use natural, easy-to-say spoken English with short sentences, normally targeting about 25-45 seconds.
+        - Output only the exact spoken answer — no headings, bullets, labels, STAR labels, quotation marks, preambles or commentary.
         """
     }
 

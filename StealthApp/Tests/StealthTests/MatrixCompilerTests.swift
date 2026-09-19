@@ -176,6 +176,16 @@ final class MatrixCompilerTests: XCTestCase {
         XCTAssertEqual(doc.items.first?.evidence, ["Exact wording preserved."])
     }
 
+    func testUnsupportedSchemaVersionRejected() {
+        let matrix = EditableMatrixDocument(schemaVersion: 999, runtimeItems: [item("a")], facts: [])
+        XCTAssertThrowsError(try MatrixCompiler().compile(matrix)) { error in
+            guard case MatrixCompiler.CompilerError.unsupportedSchemaVersion(let version) = error else {
+                return XCTFail("Expected unsupportedSchemaVersion, got \(error)")
+            }
+            XCTAssertEqual(version, 999)
+        }
+    }
+
     func testInvalidPriorityRejected() {
         let matrix = EditableMatrixDocument(runtimeItems: [item("a", priority: 999)], facts: [])
         XCTAssertThrowsError(try MatrixCompiler().compile(matrix)) { error in

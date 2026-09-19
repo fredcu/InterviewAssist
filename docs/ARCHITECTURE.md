@@ -134,7 +134,7 @@ The OpenAI Realtime API is **GA** — this trips people up. The session config i
     "audio": {
       "input": {
         "format": { "type": "audio/pcm", "rate": 24000 },
-        "transcription": { "model": "gpt-4o-transcribe" },
+        "transcription": { "model": "gpt-transcribe", "keywords": [...] },
         "turn_detection": {
           "type": "server_vad",
           "silence_duration_ms": 700,
@@ -144,12 +144,13 @@ The OpenAI Realtime API is **GA** — this trips people up. The session config i
         }
       }
     },
-    "output_modalities": ["text"]      // GA name — NOT "modalities"
+    "output_modalities": ["text"],     // GA name — NOT "modalities"
+    "reasoning": { "effort": "low" }   // Config.realtimeReasoningEffort
   }
 }
 ```
 
-- Model in the URL: `wss://api.openai.com/v1/realtime?model=gpt-realtime` — **not** `gpt-4o-realtime-preview`.
+- Model in the URL: `wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1` — **not** `gpt-4o-realtime-preview`.
 - **No** `OpenAI-Beta: realtime=v1` header (that was the beta).
 - Text deltas arrive as `response.output_text.delta`.
 - Transcription completions arrive as input-audio transcription events; on completion the coordinator `clearPartial(speaker)` then `commit(line, speaker)`.
@@ -184,9 +185,9 @@ The Xcode project (`Stealth.xcodeproj`) is **generated** from `project.yml` and 
 
 These were all hit during the first live bring-up. **Don't regress them.**
 
-1. **Realtime API is GA, not beta.** Model `gpt-realtime`; no `OpenAI-Beta` header; nested `session.audio.input.*` schema; `output_modalities` (not `modalities`); text deltas as `response.output_text.delta`.
+1. **Realtime API is GA, not beta.** Model `gpt-realtime-2.1`; no `OpenAI-Beta` header; nested `session.audio.input.*` schema; `output_modalities` (not `modalities`); text deltas as `response.output_text.delta`.
 2. **"Socket is not connected" had two causes:** (a) calling `receive()` before the WS opened — start the receive loop only from `didOpenWithProtocol`; (b) with VAD disabled the audio buffer was never committed, so the server closed the idle socket (~30 s). Fix: `server_vad` with `create_response: false` — auto-commits (→ transcription fires) but never auto-replies. On intentional `disconnect()`, an `isClosing` flag suppresses the expected receive failure.
-3. **VAD silence = 700 ms** (`Config.vadSilenceMs`). At 200 ms ("snappy") natural sub-second pauses between words triggered mid-sentence commits and **clipped/dropped boundary words**. 700 ms waits for a real sentence pause; `prefix_padding_ms = 500` keeps the lead-in so the first word isn't clipped. Transcription is **sentence-chunked, not word-by-word** — that's `gpt-4o-transcribe` behavior. True live word streaming needs a different model.
+3. **VAD silence = 700 ms** (`Config.vadSilenceMs`). At 200 ms ("snappy") natural sub-second pauses between words triggered mid-sentence commits and **clipped/dropped boundary words**. 700 ms waits for a real sentence pause; `prefix_padding_ms = 500` keeps the lead-in so the first word isn't clipped. Transcription is **sentence-chunked, not word-by-word** — that's `gpt-transcribe` behavior. True live word streaming needs a different model.
 4. **VAD threshold floats must be exactly representable.** `JSONSerialization` prints `0.3` as `0.29999999999999999` (17 dp) and the Realtime API rejects >16 dp. Use multiples of `0.25`/`0.5` only. Mic side runs at `0.25` (AEC lowers your post-processed voice level, so a higher threshold never fires `speech_stopped` → "You side doesn't appear"); system side at `0.5` to avoid latching onto background noise.
 5. **Echo:** speaker output bleeds into the mic and gets labeled "You". Mitigated by mic AEC (`micEchoCancellation`), but AEC can over-suppress a quiet voice → "You" captures silence and VAD never fires. Trade-off tuned via `micEchoCancellation` + `vadThreshold(.you)`; a mic-disable toggle also exists.
 6. **Don't double-commit transcript lines.** On `transcription.completed`: `clearPartial(speaker)` **then** `commit(line)`. Committing the partial too duplicates the line.
@@ -195,7 +196,7 @@ These were all hit during the first live bring-up. **Don't regress them.**
 
 - **Native Swift/SwiftUI, not Electron** — ScreenCaptureKit + a screen-share-invisible overlay are hard in web stacks.
 - **No backend for the MVP** — the app calls OpenAI directly. A Laravel backend (ephemeral tokens to hide the key) is Phase 2 and is the prerequisite for distribution.
-- **OpenAI Realtime API (GA)** over WebSocket. Model `gpt-realtime`; transcription `gpt-4o-transcribe`.
+- **OpenAI Realtime API (GA)** over WebSocket. Model `gpt-realtime-2.1`; transcription `gpt-transcribe`.
 - **API key in the Keychain**, direct connection. **Personal build — never distribute** (the key would leak).
 - **Manual suggestion hotkey** (`⌥Space`), not auto question-detection. `⌥H` toggles the overlay.
 - **Two-sided transcript**: mic (You, blue) + system (Them, green), each timestamped `HH:mm`.

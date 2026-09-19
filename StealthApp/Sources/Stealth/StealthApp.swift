@@ -106,7 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let hosting = NSHostingController(rootView: SettingsView(coordinator: coordinator))
         let window = NSWindow(contentViewController: hosting)
-        window.title = "InterviewAssist"
+        window.title = "InterviewAssist Settings"
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
         window.center()

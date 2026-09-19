@@ -11,6 +11,11 @@ public final class MatrixStore: ObservableObject {
     @Published public var statusMessage: String = "Ready"
     @Published public var lastError: String?
 
+    /// True when the in-memory Matrix has pending changes (e.g. a deletion) not yet
+    /// reflected in the persisted `matrix.json`/`knowledge.json`. Lets Generate JSON
+    /// persist a deletion directly, without requiring the user to add or edit a fact.
+    @Published public private(set) var isDirty: Bool = false
+
     /// Fact-editor draft, bound directly by the UI. Untouched on a failed Generate so the
     /// user's in-progress text is never lost.
     @Published public var draftText: String = ""
@@ -39,7 +44,7 @@ public final class MatrixStore: ObservableObject {
     public var runtimeItems: [MatrixRuntimeItem] { matrix.runtimeItems }
 
     public var canGenerate: Bool {
-        !MatrixCompiler.normalizeFactText(draftText).isEmpty && !draftItemIDs.isEmpty
+        (!MatrixCompiler.normalizeFactText(draftText).isEmpty && !draftItemIDs.isEmpty) || isDirty
     }
 
     public func addFact() {
@@ -63,6 +68,7 @@ public final class MatrixStore: ObservableObject {
     /// the persisted runtime knowledge once the user clicks Generate JSON.
     public func deleteFact(_ id: UUID) {
         matrix.facts.removeAll { $0.id == id }
+        isDirty = true
         if selectedFactID == id {
             addFact()
         }
@@ -77,38 +83,50 @@ public final class MatrixStore: ObservableObject {
         let startTime = DispatchTime.now()
 
         let trimmedText = MatrixCompiler.normalizeFactText(draftText)
-        guard !trimmedText.isEmpty else {
-            lastError = "Fact text is required."
-            return
-        }
-        guard !draftItemIDs.isEmpty else {
-            lastError = "Select at least one runtime item."
-            return
-        }
-
-        // Ordered by runtime-item order, never Set iteration order.
-        let orderedItemIDs = matrix.runtimeItems.map(\.id).filter { draftItemIDs.contains($0) }
+        let hasDraftEdit = !trimmedText.isEmpty || !draftItemIDs.isEmpty
 
         var candidate = matrix
-        let now = Date()
-        if let selectedFactID, let idx = candidate.facts.firstIndex(where: { $0.id == selectedFactID }) {
-            candidate.facts[idx].text = trimmedText
-            candidate.facts[idx].kind = draftKind
-            candidate.facts[idx].itemIDs = orderedItemIDs
-            candidate.facts[idx].updatedAt = now
+
+        if hasDraftEdit {
+            guard !trimmedText.isEmpty else {
+                lastError = "Fact text is required."
+                return
+            }
+            guard !draftItemIDs.isEmpty else {
+                lastError = "Select at least one runtime item."
+                return
+            }
+
+            // Ordered by runtime-item order, never Set iteration order.
+            let orderedItemIDs = matrix.runtimeItems.map(\.id).filter { draftItemIDs.contains($0) }
+
+            let now = Date()
+            if let selectedFactID, let idx = candidate.facts.firstIndex(where: { $0.id == selectedFactID }) {
+                candidate.facts[idx].text = trimmedText
+                candidate.facts[idx].kind = draftKind
+                candidate.facts[idx].itemIDs = orderedItemIDs
+                candidate.facts[idx].updatedAt = now
+            } else {
+                let fact = MatrixFact(text: trimmedText, kind: draftKind, itemIDs: orderedItemIDs, createdAt: now, updatedAt: now)
+                candidate.facts.append(fact)
+                selectedFactID = fact.id
+            }
         } else {
-            let fact = MatrixFact(text: trimmedText, kind: draftKind, itemIDs: orderedItemIDs, createdAt: now, updatedAt: now)
-            candidate.facts.append(fact)
-            selectedFactID = fact.id
+            // No draft to fold in — only a pending Matrix-level change (e.g. a deletion)
+            // is being persisted. Nothing to compile in unless something is actually dirty.
+            guard isDirty else {
+                lastError = "Fact text is required."
+                return
+            }
         }
 
         do {
             let document = try compiler.compile(candidate)
-            try persistence.saveMatrix(candidate)
-            try persistence.writeRuntimeKnowledge(document)
+            try persistence.persistGeneration(matrix: candidate, document: document)
             try knowledgeStore.reload(from: document)
 
             matrix = candidate
+            isDirty = false
             let factCount = candidate.facts.filter(\.isEnabled).count
             statusMessage = "Generated successfully · \(document.items.count) runtime items · \(factCount) facts · knowledge reloaded"
 

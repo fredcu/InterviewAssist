@@ -102,6 +102,9 @@ final class RealtimeClient: NSObject, ObservableObject {
             "session": [
                 "type": "realtime",
                 "output_modalities": ["text"],
+                "reasoning": [
+                    "effort": Config.realtimeReasoningEffort,
+                ],
                 "audio": [
                     "input": [
                         "format": [
@@ -109,8 +112,9 @@ final class RealtimeClient: NSObject, ObservableObject {
                             "rate": Int(Config.realtimeSampleRate),
                         ],
                         "transcription": [
-                            "model": "gpt-4o-transcribe",
+                            "model": Config.transcriptionModel,
                             "language": "en",
+                            "keywords": Config.transcriptionDomainHints,
                         ],
                         // Server VAD detects speech boundaries and auto-commits the
                         // audio buffer, which is what triggers transcription. We keep

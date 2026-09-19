@@ -7,6 +7,13 @@ public final class KnowledgeRetriever: Sendable {
     public let maxSupportingItems: Int
     public let minPrePriorityScore: Int
 
+    /// Deterministic fallback item used when normal retrieval finds no useful match, so
+    /// the answer model still gets a small verified personal-background anchor instead of
+    /// zero context. Absence of a lexical match must never be treated as evidence Fred has
+    /// never done something — this fallback keeps answers grounded without injecting the
+    /// entire knowledge base or adding another model call.
+    public let profileFallbackItemID: String
+
     /// Explicit trigger keyword mapping to force-included item IDs.
     public static let boundaryTriggers: [(trigger: String, itemIDs: [String])] = [
         ("sap", ["boundaries.systems", "erp.systems.core"]),
@@ -46,12 +53,27 @@ public final class KnowledgeRetriever: Sendable {
         store: KnowledgeStore,
         maxCoreItems: Int = 4,
         maxSupportingItems: Int = 2,
-        minPrePriorityScore: Int = 8
+        minPrePriorityScore: Int = 8,
+        profileFallbackItemID: String = "profile.core"
     ) {
         self.store = store
         self.maxCoreItems = maxCoreItems
         self.maxSupportingItems = maxSupportingItems
         self.minPrePriorityScore = minPrePriorityScore
+        self.profileFallbackItemID = profileFallbackItemID
+    }
+
+    /// Small, deterministic, non-empty fallback used when no useful match is found.
+    /// Returns `.empty` only if the fallback item itself isn't present in the store.
+    private func profileFallback() -> RetrievedKnowledge {
+        guard let item = store.index.byID[profileFallbackItemID] else { return .empty }
+        return RetrievedKnowledge(
+            itemIDs: [item.id],
+            evidence: item.evidence,
+            outcomes: item.outcomes,
+            boundaries: item.boundaries,
+            bridges: item.bridges
+        )
     }
 
     public func retrieve(
@@ -216,17 +238,20 @@ public final class KnowledgeRetriever: Sendable {
             return a.item.id < b.item.id
         }
 
-        // If no regular candidates cleared threshold, check if boundary items exist
+        // No useful match: fall back to a small verified profile anchor rather than
+        // leaving the answer model with zero personal context. Absence of a match is
+        // not evidence Fred has never done the activity — see profileFallback().
         if candidates.isEmpty && selectedIDs.isEmpty {
             let endTime = DispatchTime.now()
             let durationMs = Double(endTime.uptimeNanoseconds - startTime.uptimeNanoseconds) / 1_000_000.0
+            let fallback = profileFallback()
             InterviewDiagnostics.logRetrieval(
-                itemIDs: [],
-                evidenceCount: 0,
-                boundariesCount: 0,
+                itemIDs: fallback.itemIDs,
+                evidenceCount: fallback.evidence.count,
+                boundariesCount: fallback.boundaries.count,
                 durationMs: durationMs
             )
-            return .empty
+            return fallback
         }
 
         // Select up to maxCoreItems core items

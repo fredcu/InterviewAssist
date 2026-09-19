@@ -72,4 +72,46 @@ final class PromptBuilderTests: XCTestCase {
         XCTAssertTrue(instructions.contains("The personal knowledge base is unavailable. Do not invent personal experience."))
         XCTAssertTrue(instructions.contains("If the answer requires personal evidence, give a brief honest gap-safe response rather than guessing."))
     }
+
+    // MARK: - Generic Answer Policy (compact, no per-topic rule growth)
+
+    func testAnswerPolicyDoesNotInferNegativeClaimFromEmptyRetrieval() {
+        let instructions = builder.buildInstructions(tone: .professional)
+
+        XCTAssertTrue(
+            instructions.contains("Absence of retrieved evidence is not evidence of absence"),
+            "Expected the absence-of-evidence principle to be present"
+        )
+        XCTAssertTrue(
+            instructions.contains("never say or imply Fred hasn't done something"),
+            "Expected an explicit rule against inferring a negative claim from empty retrieval"
+        )
+    }
+
+    func testAnswerPolicyAllowsProfessionalReasoningWithoutExactMatch() {
+        let instructions = builder.buildInstructions(tone: .professional)
+
+        XCTAssertTrue(
+            instructions.contains("professional reasoning is fully allowed even with no exact evidence match"),
+            "Expected hypothetical/scenario/general-competency questions to allow reasoning without an exact Matrix hit"
+        )
+    }
+
+    func testAnswerPolicyRequiresVerifiedEvidenceForSpecificPastExamples() {
+        let instructions = builder.buildInstructions(tone: .professional)
+
+        XCTAssertTrue(instructions.contains("use only a verified example"))
+        XCTAssertTrue(instructions.contains("never invent an incident, employer, system, metric, authority, certification, or achievement"))
+    }
+
+    func testAnswerPolicyStaysCompactWithNoTopicSpecificRuleBlocks() {
+        let instructions = builder.buildInstructions(tone: .professional)
+
+        // The policy must not grow a dedicated rule per interview topic.
+        let topicWords = ["WHS", "stakeholder", "90 day", "90-day", "leadership rule", "conflict rule", "rail-specific"]
+        for word in topicWords {
+            XCTAssertFalse(instructions.contains(word), "Answer Policy must stay generic; found topic-specific text: \(word)")
+        }
+        XCTAssertLessThan(instructions.count, 2200, "Answer Policy should stay compact, got \(instructions.count) characters")
+    }
 }

@@ -5,9 +5,46 @@ import Foundation
 enum Config {
     /// OpenAI Realtime API websocket endpoint (GA).
     /// Uses the GA realtime model; transcription + text responses share this socket.
-    /// GA dropped the `OpenAI-Beta: realtime=v1` header and renamed the model to `gpt-realtime`.
-    static let realtimeModel = "gpt-realtime"
+    /// GA dropped the `OpenAI-Beta: realtime=v1` header. The model is selected via this
+    /// URL query param — the session.update payload does not repeat it.
+    static let realtimeModel = "gpt-realtime-2.1"
     static let realtimeURL = URL(string: "wss://api.openai.com/v1/realtime?model=\(realtimeModel)")!
+
+    /// Reasoning effort for the answer model (`session.reasoning.effort`). Reliability
+    /// over first-token latency for this private-use app, but starting at "low" (not
+    /// high/xhigh) to avoid delaying the first visible token unnecessarily. Benchmark
+    /// low vs. medium before moving up.
+    static let realtimeReasoningEffort = "low"
+
+    /// Input-audio transcription model (`session.audio.input.transcription.model`).
+    /// `gpt-transcribe` is the accuracy-first choice for committed interviewer turns
+    /// (vs. the lower-latency `gpt-live-transcribe`, kept as an A/B candidate only).
+    static let transcriptionModel = "gpt-transcribe"
+
+    /// Compact domain-term hints passed as `transcription.keywords` to improve accuracy
+    /// on interview-relevant jargon and acronyms. Intentionally short — this is a hint
+    /// list, not a dictionary.
+    static let transcriptionDomainHints: [String] = [
+        "Sydney Trains",
+        "Transport for NSW",
+        "TfNSW",
+        "WHS",
+        "hazard",
+        "Pronto",
+        "IFS",
+        "Salesforce",
+        "WMS",
+        "SKU",
+        "UAT",
+        "S&OP",
+        "IBP",
+        "SAP",
+        "RFP",
+        "RFT",
+        "BOM",
+        "Power BI",
+        "Power Query",
+    ]
 
     /// Sample rate the Realtime API expects for input audio (PCM16, mono, little-endian).
     static let realtimeSampleRate: Double = 24_000

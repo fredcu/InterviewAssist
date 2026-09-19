@@ -24,7 +24,7 @@ It was built for a **non-native English speaker** taking calls with native Austr
 <!--
 Keywords: macOS meeting copilot, Cluely clone, Cluely alternative, open source meeting assistant,
 real-time meeting transcription, AI reply suggestions, live transcription macOS, ScreenCaptureKit,
-OpenAI Realtime API, gpt-realtime, screen-share invisible overlay, undetectable overlay,
+OpenAI Realtime API, gpt-realtime-2.1, screen-share invisible overlay, undetectable overlay,
 Swift SwiftUI menu bar app, Zoom Google Meet Teams transcription, interview copilot, sales call assistant.
 -->
 
@@ -73,7 +73,7 @@ Microphone   (AVAudioEngine+AEC)  → RealtimeClient(speaker: .you)  ─┤
                                                                           → SuggestionStore → OverlayView card
 ```
 
-- Both audio sources are downsampled to **24 kHz mono PCM16** and streamed over WebSocket to the **OpenAI Realtime API** (model `gpt-realtime`, transcription `gpt-4o-transcribe`).
+- Both audio sources are downsampled to **24 kHz mono PCM16** and streamed over WebSocket to the **OpenAI Realtime API** (model `gpt-realtime-2.1`, transcription `gpt-transcribe`).
 - On `⌥Space`, the app reconstructs the current interviewer turn (`QuestionAssembler`), classifies intent (`QuestionRouter`), retrieves verified evidence and explicit boundaries from in-memory `KnowledgeStore` (`KnowledgeRetriever`), builds a grounded compact prompt (`PromptBuilder`), and streams the answer back.
 - The overlay renders the live transcript plus the latest suggestion card.
 
@@ -86,7 +86,7 @@ See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for the full technical refe
 | **macOS** | 14.0 (Sonoma) or newer |
 | **Xcode** | 15+ (Swift 5, command-line tools installed) |
 | **xcodegen** | `brew install xcodegen` — generates the Xcode project from `project.yml` |
-| **OpenAI API key** | With access to the **Realtime API** (`gpt-realtime`) — [platform.openai.com](https://platform.openai.com/api-keys) |
+| **OpenAI API key** | With access to the **Realtime API** (`gpt-realtime-2.1`) — [platform.openai.com](https://platform.openai.com/api-keys) |
 | **Permissions** | Screen & System Audio Recording + Microphone (granted once, on first launch) |
 
 ## Quick start
@@ -129,7 +129,7 @@ Then:
 | **Review past sessions** | Settings → **History** |
 | **Add/edit interview facts** | Menu bar → **Knowledge Manager…** → Add Fact → choose Evidence/Boundary/Outcome/Bridge → select one or more runtime items → **Generate JSON** |
 
-The transcript shows **You** (blue) and **Them** (green), each line timestamped `HH:mm`. Transcription is **sentence-chunked**, not word-by-word (that's `gpt-4o-transcribe` behavior).
+The transcript shows **You** (blue) and **Them** (green), each line timestamped `HH:mm`. Transcription is **sentence-chunked**, not word-by-word (that's `gpt-transcribe` behavior).
 
 ### Knowledge Manager
 
@@ -152,7 +152,7 @@ All tuning knobs live in **[`StealthApp/Sources/Stealth/Support/Config.swift`](S
 
 | Setting | Default | What it does |
 |---|---|---|
-| `realtimeModel` | `gpt-realtime` | OpenAI Realtime model (GA — **not** `gpt-4o-realtime-preview`). |
+| `realtimeModel` | `gpt-realtime-2.1` | OpenAI Realtime model (GA — **not** `gpt-4o-realtime-preview`). |
 | `realtimeSampleRate` | `24000` | Input audio sample rate (PCM16 mono). |
 | `suggestionContextWindow` | `60` s | Rolling transcript window sent as context for a suggestion. |
 | `transcriptLineLimit` | `200` | Max transcript lines kept in memory / shown. |
