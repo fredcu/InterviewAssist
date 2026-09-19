@@ -208,4 +208,66 @@ final class PromptBuilderTests: XCTestCase {
         // Answer policy prohibits combining candidates
         XCTAssertTrue(request.instructions.contains("never combine facts across candidates into one event"))
     }
+
+    func testGroupedCandidatesFollowUpIncludesPreviousSpokenAnswerAndPolicy() {
+        let question = AssembledQuestion(
+            text: "What was the outcome?",
+            lineCount: 1,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = QuestionRoute(primary: .behavioural)
+
+        let candidate1 = RetrievedExampleCandidate(
+            itemID: "erp.stocktake-p0",
+            title: "ERP Stocktake P0 Discrepancy",
+            category: "erp",
+            evidence: ["Investigated $1.2M stock variance before scheduled stocktake."],
+            outcomes: ["Reconciled inventory variance within 48 hours."],
+            boundaries: [],
+            bridges: []
+        )
+        let candidate2 = RetrievedExampleCandidate(
+            itemID: "automation.bom-kit",
+            title: "BOM Kit Python Automation",
+            category: "automation",
+            evidence: ["Automated nightly discrepancy report."],
+            outcomes: ["Eliminated kit shortages by 40%."],
+            boundaries: [],
+            bridges: []
+        )
+
+        let previousAnswer = "During the ERP stocktake, we encountered a $1.2M variance that threatened to delay the audit."
+
+        let retrieved = RetrievedKnowledge(
+            itemIDs: [candidate1.itemID, candidate2.itemID],
+            evidence: [],
+            outcomes: [],
+            boundaries: [],
+            bridges: [],
+            exampleCandidates: [candidate1, candidate2],
+            previousSpokenAnswer: previousAnswer
+        )
+
+        let request = builder.buildRequest(
+            question: question,
+            route: route,
+            retrieved: retrieved
+        )
+
+        // Previous Spoken Answer section is included
+        XCTAssertTrue(request.inputText.contains("PREVIOUS SPOKEN ANSWER"))
+        XCTAssertTrue(request.inputText.contains(previousAnswer))
+
+        // Grouped candidates are still rendered
+        XCTAssertTrue(request.inputText.contains("VERIFIED EXAMPLE CANDIDATES"))
+        XCTAssertTrue(request.inputText.contains("[CANDIDATE 1]"))
+        XCTAssertTrue(request.inputText.contains("[CANDIDATE 2]"))
+
+        // Policy instructions contain same-story continuity and context-only rules
+        XCTAssertTrue(request.instructions.contains("PREVIOUS SPOKEN ANSWER is present, it is conversational context only (not evidence)"))
+        XCTAssertTrue(request.instructions.contains("continue that same verified candidate without switching candidates"))
+        XCTAssertTrue(request.instructions.contains("never combine facts across candidates into one event"))
+    }
 }

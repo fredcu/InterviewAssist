@@ -118,6 +118,7 @@ public struct RetrievedKnowledge: Equatable, Sendable {
     public let boundaries: [String]
     public let bridges: [String]
     public let exampleCandidates: [RetrievedExampleCandidate]
+    public let previousSpokenAnswer: String?
 
     public init(
         itemIDs: [String],
@@ -125,7 +126,8 @@ public struct RetrievedKnowledge: Equatable, Sendable {
         outcomes: [String],
         boundaries: [String],
         bridges: [String],
-        exampleCandidates: [RetrievedExampleCandidate] = []
+        exampleCandidates: [RetrievedExampleCandidate] = [],
+        previousSpokenAnswer: String? = nil
     ) {
         self.itemIDs = itemIDs
         self.evidence = evidence
@@ -133,6 +135,7 @@ public struct RetrievedKnowledge: Equatable, Sendable {
         self.boundaries = boundaries
         self.bridges = bridges
         self.exampleCandidates = exampleCandidates
+        self.previousSpokenAnswer = previousSpokenAnswer
     }
 
     public static let empty = RetrievedKnowledge(
@@ -141,7 +144,8 @@ public struct RetrievedKnowledge: Equatable, Sendable {
         outcomes: [],
         boundaries: [],
         bridges: [],
-        exampleCandidates: []
+        exampleCandidates: [],
+        previousSpokenAnswer: nil
     )
 }
 
@@ -150,11 +154,27 @@ public struct PreviousRetrievalContext: Equatable, Sendable {
     public let itemIDs: [String]
     public let route: QuestionRoute?
     public let questionText: String
+    public let exampleCandidateIDs: [String]
+    public let isGroupedCandidates: Bool
+    public let boundaryItemIDs: [String]
+    public var completedAnswerText: String?
 
-    public init(itemIDs: [String], route: QuestionRoute? = nil, questionText: String = "") {
+    public init(
+        itemIDs: [String],
+        route: QuestionRoute? = nil,
+        questionText: String = "",
+        exampleCandidateIDs: [String] = [],
+        isGroupedCandidates: Bool = false,
+        boundaryItemIDs: [String] = [],
+        completedAnswerText: String? = nil
+    ) {
         self.itemIDs = itemIDs
         self.route = route
         self.questionText = questionText
+        self.exampleCandidateIDs = exampleCandidateIDs
+        self.isGroupedCandidates = isGroupedCandidates
+        self.boundaryItemIDs = boundaryItemIDs
+        self.completedAnswerText = completedAnswerText
     }
 }
 

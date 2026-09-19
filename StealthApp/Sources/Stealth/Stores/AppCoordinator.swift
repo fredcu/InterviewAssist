@@ -45,12 +45,17 @@ final class AppCoordinator: ObservableObject {
     private var lastConsumedThemLineID: UUID?
     private var lastConsumedThemAt: Date?
 
+    /// Pending retrieval context for the currently streaming suggestion. Promoted to committed
+    /// `previousRetrievalContext` only upon successful suggestion completion (`response.done`).
+    private var pendingRetrievalContext: PreviousRetrievalContext?
+
     /// In-memory state retained from previous successful retrieval turn for follow-up continuity.
     private var previousRetrievalContext: PreviousRetrievalContext?
 
     func resetConsumedMarker() {
         lastConsumedThemLineID = nil
         lastConsumedThemAt = nil
+        pendingRetrievalContext = nil
         previousRetrievalContext = nil
     }
 
@@ -71,6 +76,30 @@ final class AppCoordinator: ObservableObject {
     func debugSetPreviousRetrievalContext(_ context: PreviousRetrievalContext?) {
         previousRetrievalContext = context
     }
+    var debugPendingRetrievalContext: PreviousRetrievalContext? {
+        pendingRetrievalContext
+    }
+    func debugSetPendingRetrievalContext(_ context: PreviousRetrievalContext?) {
+        pendingRetrievalContext = context
+    }
+    func debugSimulateSuggestionDelta(_ delta: String) {
+        suggestion.appendDelta(delta)
+    }
+    func debugSimulateSuggestionDone() {
+        suggestion.finish()
+        if var pending = pendingRetrievalContext {
+            let text = suggestion.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            pending.completedAnswerText = text.isEmpty ? nil : text
+            previousRetrievalContext = pending
+            pendingRetrievalContext = nil
+        }
+    }
+    func debugSimulateSuggestionError(_ message: String) {
+        statusMessage = "Error: \(message)"
+        suggestion.fail(message)
+        pendingRetrievalContext = nil
+    }
+    var debugDisableRealtimeSend: Bool = false
     #endif
 
     /// Set by the AppDelegate so Settings can rebind global hotkeys live.
@@ -129,11 +158,20 @@ final class AppCoordinator: ObservableObject {
             self?.suggestion.appendDelta(delta)
         }
         systemRealtime.onSuggestionDone = { [weak self] in
-            self?.suggestion.finish()
+            guard let self = self else { return }
+            self.suggestion.finish()
+            if var pending = self.pendingRetrievalContext {
+                let text = self.suggestion.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                pending.completedAnswerText = text.isEmpty ? nil : text
+                self.previousRetrievalContext = pending
+                self.pendingRetrievalContext = nil
+            }
         }
         systemRealtime.onError = { [weak self] message in
-            self?.statusMessage = "Error: \(message)"
-            self?.suggestion.fail(message)
+            guard let self = self else { return }
+            self.statusMessage = "Error: \(message)"
+            self.suggestion.fail(message)
+            self.pendingRetrievalContext = nil
         }
     }
 
@@ -220,6 +258,7 @@ final class AppCoordinator: ObservableObject {
         }
 
         if mode != .reply {
+            pendingRetrievalContext = nil
             suggestion.begin(mode: mode)
             systemRealtime.requestSuggestion(context: transcript.recentContext(), mode: mode)
             return
@@ -273,13 +312,22 @@ final class AppCoordinator: ObservableObject {
 
         let substantiveIDs = retrieved.itemIDs.filter { $0 != knowledgeRetriever.profileFallbackItemID }
         if !substantiveIDs.isEmpty {
-            previousRetrievalContext = PreviousRetrievalContext(
+            let exampleIDs = retrieved.exampleCandidates.map(\.itemID)
+            let isGrouped = !retrieved.exampleCandidates.isEmpty
+            let boundaryIDs = retrieved.itemIDs.filter { id in
+                knowledgeStore.index.byID[id]?.isBoundary ?? false
+            }
+            pendingRetrievalContext = PreviousRetrievalContext(
                 itemIDs: substantiveIDs,
                 route: route,
-                questionText: assembled.text
+                questionText: assembled.text,
+                exampleCandidateIDs: exampleIDs,
+                isGroupedCandidates: isGrouped,
+                boundaryItemIDs: boundaryIDs,
+                completedAnswerText: nil
             )
         } else {
-            previousRetrievalContext = nil
+            pendingRetrievalContext = nil
         }
 
         InterviewDiagnostics.logQuestionAssembled(question: assembled)
@@ -298,6 +346,11 @@ final class AppCoordinator: ObservableObject {
         lastConsumedThemAt = latestThemLine.at
 
         suggestion.begin(mode: .reply)
+        #if DEBUG
+        if debugDisableRealtimeSend {
+            return
+        }
+        #endif
         systemRealtime.requestSuggestion(
             instructions: request.instructions,
             inputText: request.inputText

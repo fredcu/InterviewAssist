@@ -529,7 +529,7 @@ final class KnowledgeRetrieverTests: XCTestCase {
 
     func testAbstractBehaviouralParaphrasesRetrieveBoundedCandidates() {
         let paraphrases = [
-            "Describe a situation where you had to make a difficult decision.",
+            "Tell me about a time you had to adapt to a sudden change.",
             "Give me an example of when you worked under pressure.",
             "Tell me about a time things did not go to plan.",
             "Recall an occasion when you had to balance different demands."
@@ -576,7 +576,7 @@ final class KnowledgeRetrieverTests: XCTestCase {
             "How do you normally work across different teams?",
             "How do you manage stakeholders?",
             "How do you organise your work when several areas need attention?",
-            "How would you describe the way you support operations?"
+            "How do you coordinate with different functions and teams?"
         ]
 
         for text in questions {
@@ -719,4 +719,151 @@ final class KnowledgeRetrieverTests: XCTestCase {
         let joinedBoundaries = retrieved.boundaries.joined(separator: " ")
         XCTAssertTrue(joinedBoundaries.contains("No hands-on SAP"), "Expected SAP boundary in boundaries: \(joinedBoundaries)")
     }
+
+    // MARK: - Follow-Up Hardening (Retriever v2 Hardening)
+
+    func testGroupedBehaviouralFollowUpPreservesCandidatesAndPreviousSpokenAnswer() {
+        let q1Text = "Tell me about a time you had to manage competing priorities."
+        let q1 = AssembledQuestion(text: q1Text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route1 = router.classify(q1Text)
+        let retrieved1 = retriever.retrieve(question: q1, route: route1)
+
+        XCTAssertFalse(retrieved1.exampleCandidates.isEmpty, "Turn 1 must retrieve grouped candidates")
+        XCTAssertLessThanOrEqual(retrieved1.exampleCandidates.count, 8)
+
+        let completedSpokenAnswer = "During a major ERP stocktake, I investigated a $1.2M inventory discrepancy while maintaining daily dispatch operations."
+
+        let q1Context = PreviousRetrievalContext(
+            itemIDs: retrieved1.itemIDs,
+            route: route1,
+            questionText: q1Text,
+            exampleCandidateIDs: retrieved1.exampleCandidates.map(\.itemID),
+            isGroupedCandidates: true,
+            boundaryItemIDs: [],
+            completedAnswerText: completedSpokenAnswer
+        )
+
+        let q2Text = "What was the outcome?"
+        let q2 = AssembledQuestion(text: q2Text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route2 = router.classify(q2Text)
+
+        let retrieved2 = retriever.retrieve(question: q2, route: route2, previousContext: q1Context)
+
+        // Grouped candidate structure must remain intact
+        XCTAssertFalse(retrieved2.exampleCandidates.isEmpty, "Follow-up must keep grouped candidates")
+        XCTAssertEqual(retrieved2.exampleCandidates.count, retrieved1.exampleCandidates.count, "Follow-up candidate count must match turn 1")
+        XCTAssertTrue(retrieved2.evidence.isEmpty, "Grouped candidates must not be flattened into shared evidence list")
+        XCTAssertTrue(retrieved2.outcomes.isEmpty, "Grouped candidates must not be flattened into shared outcomes list")
+        XCTAssertEqual(retrieved2.previousSpokenAnswer, completedSpokenAnswer, "Previous completed spoken answer must be passed through")
+
+        // Validate that PromptBuilder formats the follow-up with previous answer and policy
+        let builder = PromptBuilder()
+        let request = builder.buildRequest(question: q2, route: route2, retrieved: retrieved2)
+        XCTAssertTrue(request.inputText.contains("PREVIOUS SPOKEN ANSWER"))
+        XCTAssertTrue(request.inputText.contains(completedSpokenAnswer))
+        XCTAssertTrue(request.inputText.contains("VERIFIED EXAMPLE CANDIDATES"))
+        XCTAssertTrue(request.instructions.contains("PREVIOUS SPOKEN ANSWER is present, it is conversational context only (not evidence)"))
+        XCTAssertTrue(request.instructions.contains("continue that same verified candidate without switching candidates"))
+        XCTAssertTrue(request.instructions.contains("never combine facts across candidates into one event"))
+    }
+
+    func testBoundaryOnlyFollowUpPreservesProcurementBoundary() {
+        let q1Text = "Have you led formal tenders?"
+        let q1 = AssembledQuestion(text: q1Text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route1 = router.classify(q1Text)
+        let retrieved1 = retriever.retrieve(question: q1, route: route1)
+
+        XCTAssertTrue(retrieved1.itemIDs.contains("boundaries.procurement"), "Expected procurement boundary in turn 1: \(retrieved1.itemIDs)")
+        let hasTenderBoundary = retrieved1.boundaries.contains { $0.contains("No formal tender") || $0.contains("tender") }
+        XCTAssertTrue(hasTenderBoundary, "Expected tender boundary text in turn 1")
+
+        let completedAnswer = "I have not led formal tenders or RFPs; my procurement experience has focused on operational purchasing and supplier execution."
+        let q1Context = PreviousRetrievalContext(
+            itemIDs: retrieved1.itemIDs,
+            route: route1,
+            questionText: q1Text,
+            exampleCandidateIDs: [],
+            isGroupedCandidates: false,
+            boundaryItemIDs: ["boundaries.procurement"],
+            completedAnswerText: completedAnswer
+        )
+
+        let q2Text = "What exactly was your role in that?"
+        let q2 = AssembledQuestion(text: q2Text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route2 = router.classify(q2Text)
+
+        let retrieved2 = retriever.retrieve(question: q2, route: route2, previousContext: q1Context)
+
+        // Procurement boundary must survive into Q2
+        XCTAssertTrue(retrieved2.itemIDs.contains("boundaries.procurement"), "Procurement boundary must be preserved in follow-up, got: \(retrieved2.itemIDs)")
+        let q2HasTenderBoundary = retrieved2.boundaries.contains { $0.contains("No formal tender") || $0.contains("tender") }
+        XCTAssertTrue(q2HasTenderBoundary, "Boundary text must survive into follow-up")
+    }
+
+    func testFollowUpOverriddenByStocktakeVsBOMAutomation() {
+        let previousContext = PreviousRetrievalContext(
+            itemIDs: ["erp.stocktake-p0"],
+            route: QuestionRoute(primary: .behavioural),
+            questionText: "Tell me about a stocktake issue.",
+            exampleCandidateIDs: [],
+            isGroupedCandidates: false,
+            boundaryItemIDs: [],
+            completedAnswerText: "We reconciled the stock variance."
+        )
+
+        let q2Text = "Tell me about your BOM automation."
+        let q2 = AssembledQuestion(text: q2Text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route2 = router.classify(q2Text)
+
+        let retrieved2 = retriever.retrieve(question: q2, route: route2, previousContext: previousContext)
+
+        XCTAssertTrue(retrieved2.itemIDs.contains("automation.bom-kit"), "BOM automation must win as strong current lexical topic: \(retrieved2.itemIDs)")
+        XCTAssertFalse(retrieved2.itemIDs.contains("erp.stocktake-p0"), "Old stocktake context must not leak into BOM question")
+    }
+
+    func testNormalLexicalThresholdRestoredToEightAndSyntheticItemQualifies() {
+        let json = """
+        {
+          "schemaVersion": 1,
+          "generatedFrom": "test",
+          "items": [
+            {
+              "id": "synthetic.widget",
+              "title": "Custom Widget Implementation",
+              "category": "automation",
+              "questionTypes": ["behavioural"],
+              "topics": ["widget dev"],
+              "aliases": ["widget tool"],
+              "evidence": ["Built widget logic for manufacturing lines."],
+              "outcomes": ["Improved widget throughput."],
+              "boundaries": [],
+              "bridges": [],
+              "priority": 50
+            }
+          ]
+        }
+        """
+        let syntheticStore = KnowledgeStore(jsonData: Data(json.utf8))
+        XCTAssertEqual(syntheticStore.items.count, 1)
+
+        let retriever = KnowledgeRetriever(
+            store: syntheticStore,
+            minPrePriorityScore: 8.0,
+            strongCurrentLexicalThreshold: 10.0
+        )
+        XCTAssertEqual(retriever.minPrePriorityScore, 8.0)
+        XCTAssertEqual(retriever.strongCurrentLexicalThreshold, 10.0)
+
+        // Query: "Tell me about widget" -> tokens: ["widget"]
+        // Title overlap: 1 token ("widget") -> 6 points.
+        // Evidence overlap: 1 token ("widget") -> 2 points.
+        // Total lexical score = 8 points.
+        let question = AssembledQuestion(text: "Tell me about widget", lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route = QuestionRoute(primary: .behavioural)
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+        XCTAssertTrue(retrieved.itemIDs.contains("synthetic.widget"), "Item with lexical score 8 must qualify under minPrePriorityScore 8.0")
+        XCTAssertFalse(retrieved.evidence.isEmpty, "Item must have verified evidence retrieved")
+    }
 }
+

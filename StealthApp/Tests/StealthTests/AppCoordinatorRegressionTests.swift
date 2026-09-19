@@ -5,10 +5,16 @@ import XCTest
 final class AppCoordinatorRegressionTests: XCTestCase {
     private var coordinator: AppCoordinator!
 
-    override func setUp() {
+    override func setUpWithError() throws {
         super.setUp()
-        coordinator = AppCoordinator()
+        let thisFile = URL(fileURLWithPath: #filePath)
+        let stealthAppDir = thisFile.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let knowledgeURL = stealthAppDir.appendingPathComponent("Resources/Knowledge/knowledge.json")
+        let data = try Data(contentsOf: knowledgeURL)
+        let store = KnowledgeStore(jsonData: data)
+        coordinator = AppCoordinator(knowledgeStore: store)
         coordinator.isRunning = true
+        coordinator.debugDisableRealtimeSend = true
     }
 
     func testDuplicateHotkeyDoesNotReuseInterviewerQuestion() {
@@ -20,6 +26,7 @@ final class AppCoordinatorRegressionTests: XCTestCase {
 
         // First trigger: attempts reply for ERP question and consumes it
         coordinator.requestSuggestion(mode: .reply)
+        coordinator.debugSimulateSuggestionDone()
         XCTAssertEqual(coordinator.debugLastConsumedThemLineID, firstLineID)
         XCTAssertEqual(coordinator.debugLastConsumedThemAt, now)
 
@@ -37,6 +44,7 @@ final class AppCoordinatorRegressionTests: XCTestCase {
 
         // First question consumed
         coordinator.requestSuggestion(mode: .reply)
+        coordinator.debugSimulateSuggestionDone()
         let q1ID = coordinator.debugLastConsumedThemLineID
         XCTAssertNotNil(q1ID)
 
@@ -48,6 +56,7 @@ final class AppCoordinatorRegressionTests: XCTestCase {
 
         // Second trigger
         coordinator.requestSuggestion(mode: .reply)
+        coordinator.debugSimulateSuggestionDone()
 
         let q2ID = coordinator.debugLastConsumedThemLineID
         XCTAssertEqual(q2ID, q2Line?.id)
@@ -61,6 +70,7 @@ final class AppCoordinatorRegressionTests: XCTestCase {
 
         // Consume initial question
         coordinator.requestSuggestion(mode: .reply)
+        coordinator.debugSimulateSuggestionDone()
 
         // VAD-split chunks
         let t1 = t0.addingTimeInterval(15)
@@ -104,6 +114,7 @@ final class AppCoordinatorRegressionTests: XCTestCase {
         coordinator.transcript.commit("What ERP systems have you used?", speaker: .them, now: t0)
 
         coordinator.requestSuggestion(mode: .reply)
+        coordinator.debugSimulateSuggestionDone()
         XCTAssertNotNil(coordinator.debugLastConsumedThemLineID)
         XCTAssertNotNil(coordinator.debugLastConsumedThemAt)
 
@@ -111,6 +122,7 @@ final class AppCoordinatorRegressionTests: XCTestCase {
 
         XCTAssertNil(coordinator.debugLastConsumedThemLineID)
         XCTAssertNil(coordinator.debugLastConsumedThemAt)
+        XCTAssertNil(coordinator.debugPendingRetrievalContext)
         XCTAssertNil(coordinator.debugPreviousRetrievalContext)
     }
 
@@ -119,20 +131,27 @@ final class AppCoordinatorRegressionTests: XCTestCase {
         coordinator.transcript.commit("Tell me about a system issue you identified and resolved.", speaker: .them, now: t0)
 
         coordinator.requestSuggestion(mode: .reply)
+        XCTAssertNotNil(coordinator.debugPendingRetrievalContext)
 
-        // Previous retrieval context should be set after turn 1
+        // Turn 1 completes successfully
+        coordinator.debugSimulateSuggestionDelta("In IFS ERP, I found a serial truncation defect.")
+        coordinator.debugSimulateSuggestionDone()
+
         let prevContext = coordinator.debugPreviousRetrievalContext
         XCTAssertNotNil(prevContext)
         XCTAssertTrue(
             prevContext?.itemIDs.contains("erp.serial-truncation") == true ||
             prevContext?.itemIDs.contains("erp.negative-stock") == true
         )
+        XCTAssertEqual(prevContext?.completedAnswerText, "In IFS ERP, I found a serial truncation defect.")
 
         // Turn 2: Follow-up question arrives
         let t1 = t0.addingTimeInterval(5)
         coordinator.transcript.commit("What was the outcome?", speaker: .them, now: t1)
 
         coordinator.requestSuggestion(mode: .reply)
+        XCTAssertNotNil(coordinator.debugPendingRetrievalContext)
+        coordinator.debugSimulateSuggestionDone()
 
         // Context should still be maintained
         XCTAssertNotNil(coordinator.debugPreviousRetrievalContext)
@@ -142,12 +161,14 @@ final class AppCoordinatorRegressionTests: XCTestCase {
         let t0 = Date()
         coordinator.transcript.commit("Tell me about a system issue you identified and resolved.", speaker: .them, now: t0)
         coordinator.requestSuggestion(mode: .reply)
+        coordinator.debugSimulateSuggestionDone()
         XCTAssertNotNil(coordinator.debugPreviousRetrievalContext)
 
         // Turn 2: Explicit SAP boundary question arrives
         let t1 = t0.addingTimeInterval(5)
         coordinator.transcript.commit("What experience do you have with SAP?", speaker: .them, now: t1)
         coordinator.requestSuggestion(mode: .reply)
+        coordinator.debugSimulateSuggestionDone()
 
         // Previous retrieval context should be updated to SAP / ERP core, not the old issue
         let updatedContext = coordinator.debugPreviousRetrievalContext
@@ -158,4 +179,95 @@ final class AppCoordinatorRegressionTests: XCTestCase {
         )
         XCTAssertFalse(updatedContext?.itemIDs.contains("erp.serial-truncation") == true)
     }
+
+    func testFailedRequestDoesNotCommitPendingContext() {
+        // Case A: Previous successful context exists; new request fails
+        let initialContext = PreviousRetrievalContext(
+            itemIDs: ["erp.stocktake-p0"],
+            route: QuestionRoute(primary: .behavioural),
+            questionText: "Initial question",
+            completedAnswerText: "Initial answer"
+        )
+        coordinator.debugSetPreviousRetrievalContext(initialContext)
+
+        let t0 = Date()
+        coordinator.transcript.commit("Tell me about a system issue you identified and resolved.", speaker: .them, now: t0)
+        coordinator.requestSuggestion(mode: .reply)
+
+        // Pending context was created for the new request
+        XCTAssertNotNil(coordinator.debugPendingRetrievalContext)
+        XCTAssertEqual(coordinator.debugPreviousRetrievalContext?.completedAnswerText, "Initial answer")
+
+        // Simulate realtime suggestion failure
+        coordinator.debugSimulateSuggestionError("Network connection dropped")
+
+        // Committed previous context remains the previous successful one; pending is cleared
+        XCTAssertNil(coordinator.debugPendingRetrievalContext)
+        XCTAssertEqual(coordinator.debugPreviousRetrievalContext?.completedAnswerText, "Initial answer")
+        XCTAssertEqual(coordinator.debugPreviousRetrievalContext?.itemIDs, ["erp.stocktake-p0"])
+
+        // Case B: No previous successful context; request fails
+        coordinator.debugSetPreviousRetrievalContext(nil)
+        let t1 = t0.addingTimeInterval(10)
+        coordinator.transcript.commit("What about your BOM automation?", speaker: .them, now: t1)
+        coordinator.requestSuggestion(mode: .reply)
+
+        XCTAssertNotNil(coordinator.debugPendingRetrievalContext)
+        coordinator.debugSimulateSuggestionError("Server error 500")
+
+        XCTAssertNil(coordinator.debugPendingRetrievalContext)
+        XCTAssertNil(coordinator.debugPreviousRetrievalContext)
+    }
+
+    func testSuccessfulCompletionPromotesPendingContextWithGeneratedAnswer() {
+        let t0 = Date()
+        coordinator.transcript.commit("Tell me about a time you had to manage competing priorities.", speaker: .them, now: t0)
+        coordinator.requestSuggestion(mode: .reply)
+
+        // Pending context is created before streaming
+        XCTAssertNotNil(coordinator.debugPendingRetrievalContext)
+        XCTAssertNil(coordinator.debugPreviousRetrievalContext)
+
+        // Stream tokens
+        coordinator.debugSimulateSuggestionDelta("During a major stocktake, ")
+        coordinator.debugSimulateSuggestionDelta("we reconciled a $1.2M discrepancy within 48 hours.")
+
+        // Complete response
+        coordinator.debugSimulateSuggestionDone()
+
+        // Pending context cleared, committed context updated with full completed answer
+        XCTAssertNil(coordinator.debugPendingRetrievalContext)
+        let committed = coordinator.debugPreviousRetrievalContext
+        XCTAssertNotNil(committed)
+        XCTAssertEqual(
+            committed?.completedAnswerText,
+            "During a major stocktake, we reconciled a $1.2M discrepancy within 48 hours."
+        )
+        XCTAssertTrue(committed?.isGroupedCandidates == true)
+    }
+
+    func testSessionResetClearsBothPendingAndCommittedContext() async {
+        let t0 = Date()
+        coordinator.transcript.commit("What ERP systems have you used?", speaker: .them, now: t0)
+        coordinator.requestSuggestion(mode: .reply)
+
+        XCTAssertNotNil(coordinator.debugPendingRetrievalContext)
+        coordinator.debugSimulateSuggestionDone()
+        XCTAssertNotNil(coordinator.debugPreviousRetrievalContext)
+
+        // Start another pending suggestion
+        let t1 = t0.addingTimeInterval(5)
+        coordinator.transcript.commit("What was the outcome?", speaker: .them, now: t1)
+        coordinator.requestSuggestion(mode: .reply)
+        XCTAssertNotNil(coordinator.debugPendingRetrievalContext)
+
+        // Stop session
+        await coordinator.stop()
+
+        XCTAssertNil(coordinator.debugLastConsumedThemLineID)
+        XCTAssertNil(coordinator.debugLastConsumedThemAt)
+        XCTAssertNil(coordinator.debugPendingRetrievalContext)
+        XCTAssertNil(coordinator.debugPreviousRetrievalContext)
+    }
 }
+

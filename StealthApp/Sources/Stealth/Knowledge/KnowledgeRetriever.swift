@@ -5,7 +5,8 @@ public final class KnowledgeRetriever: Sendable {
     public let store: KnowledgeStore
     public let maxCoreItems: Int
     public let maxSupportingItems: Int
-    public let minPrePriorityScore: Int
+    public let minPrePriorityScore: Double
+    public let strongCurrentLexicalThreshold: Double
     public let maxBehaviouralFallbackItems: Int
     public let maxPersonalExperienceFallbackItems: Int
 
@@ -55,7 +56,8 @@ public final class KnowledgeRetriever: Sendable {
         store: KnowledgeStore,
         maxCoreItems: Int = 4,
         maxSupportingItems: Int = 2,
-        minPrePriorityScore: Int = 10,
+        minPrePriorityScore: Double = 8.0,
+        strongCurrentLexicalThreshold: Double = 10.0,
         maxBehaviouralFallbackItems: Int = 8,
         maxPersonalExperienceFallbackItems: Int = 6,
         profileFallbackItemID: String = "profile.core"
@@ -64,6 +66,7 @@ public final class KnowledgeRetriever: Sendable {
         self.maxCoreItems = maxCoreItems
         self.maxSupportingItems = maxSupportingItems
         self.minPrePriorityScore = minPrePriorityScore
+        self.strongCurrentLexicalThreshold = strongCurrentLexicalThreshold
         self.maxBehaviouralFallbackItems = maxBehaviouralFallbackItems
         self.maxPersonalExperienceFallbackItems = maxPersonalExperienceFallbackItems
         self.profileFallbackItemID = profileFallbackItemID
@@ -490,6 +493,79 @@ public final class KnowledgeRetriever: Sendable {
             item.category == "boundaries" || item.id.hasPrefix("boundaries.")
         }
 
+        let hasCurrentBoundary = !forceIncludedIDs.isEmpty
+        let hasStrongCurrentTopic = scoredItems.contains { scored in
+            !isBoundary(scored.item)
+            && scored.item.id != profileFallbackItemID
+            && Double(scored.lexicalScore) >= strongCurrentLexicalThreshold
+        }
+
+        // Generic follow-up continuity: only when current question does not introduce
+        // an explicit boundary trigger and does not match a strong independent topic.
+        let isFollowUp = !hasCurrentBoundary && !hasStrongCurrentTopic && Self.isGenericFollowUp(questionText: question.text)
+        if isFollowUp, let previousContext, (!previousContext.itemIDs.isEmpty || !previousContext.boundaryItemIDs.isEmpty) {
+            let endTime = DispatchTime.now()
+            let durationMs = Double(endTime.uptimeNanoseconds - startTime.uptimeNanoseconds) / 1_000_000.0
+
+            if previousContext.isGroupedCandidates {
+                let idsToLookup = !previousContext.exampleCandidateIDs.isEmpty ? previousContext.exampleCandidateIDs : previousContext.itemIDs
+                let validItems = idsToLookup.compactMap { store.index.byID[$0] }
+                    .filter { !$0.isBoundary && $0.id != profileFallbackItemID }
+                if !validItems.isEmpty {
+                    let exampleCandidates = validItems.map { RetrievedExampleCandidate(item: $0) }
+                    var priorBoundaries = [String]()
+                    var seenBoundaries = Set<String>()
+                    for bID in previousContext.boundaryItemIDs {
+                        if let bItem = store.index.byID[bID] {
+                            for bnd in bItem.boundaries {
+                                if !seenBoundaries.contains(bnd) {
+                                    seenBoundaries.insert(bnd)
+                                    priorBoundaries.append(bnd)
+                                }
+                            }
+                        }
+                    }
+                    let fallback = RetrievedKnowledge(
+                        itemIDs: validItems.map(\.id) + previousContext.boundaryItemIDs,
+                        evidence: [],
+                        outcomes: [],
+                        boundaries: priorBoundaries,
+                        bridges: [],
+                        exampleCandidates: exampleCandidates,
+                        previousSpokenAnswer: previousContext.completedAnswerText
+                    )
+                    InterviewDiagnostics.logRetrieval(
+                        itemIDs: fallback.itemIDs,
+                        evidenceCount: fallback.evidence.count,
+                        boundariesCount: fallback.boundaries.count,
+                        durationMs: durationMs
+                    )
+                    return fallback
+                }
+            } else {
+                // Precise single-item or boundary-only follow-up: reconstruct previous items (including boundaries)
+                var allPreviousIDs = [String]()
+                var seenIDs = Set<String>()
+                for id in (previousContext.itemIDs + previousContext.boundaryItemIDs) {
+                    if !seenIDs.contains(id) && id != profileFallbackItemID {
+                        seenIDs.insert(id)
+                        allPreviousIDs.append(id)
+                    }
+                }
+                let validItems = allPreviousIDs.compactMap { store.index.byID[$0] }
+                if !validItems.isEmpty {
+                    let result = buildRetrievedKnowledge(from: validItems)
+                    InterviewDiagnostics.logRetrieval(
+                        itemIDs: result.itemIDs,
+                        evidenceCount: result.evidence.count,
+                        boundariesCount: result.boundaries.count,
+                        durationMs: durationMs
+                    )
+                    return result
+                }
+            }
+        }
+
         // Force-included items
         var selectedIDs = [String]()
         var selectedItemMap = [String: KnowledgeItem]()
@@ -509,7 +585,7 @@ public final class KnowledgeRetriever: Sendable {
             if isWMSOnlyQuestion && (scored.item.id == "profile.core" || scored.item.id == "erp.systems.core") {
                 return false
             }
-            return !isBoundary(scored.item) && (scored.lexicalScore >= minPrePriorityScore || forceIncludedIDs.contains(scored.item.id))
+            return !isBoundary(scored.item) && (Double(scored.lexicalScore) >= minPrePriorityScore || forceIncludedIDs.contains(scored.item.id))
         }.sorted { (a, b) -> Bool in
             // For a WMS-only question, prefer warehouse.wms
             if isWMSOnlyQuestion {
@@ -534,34 +610,15 @@ public final class KnowledgeRetriever: Sendable {
         }
 
         // No useful lexical/boundary match: apply fallback hierarchy
-        // 5. Generic follow-up continuity
-        // 6. Route == .behavioural (bounded grouped candidates)
-        // 7. Route == .personalExperience (bounded grouped candidates)
-        // 8. OpenEnded / scenario / hypothetical Profile fallback
-        // 9. Bare profile.core fallback
+        // 5. Route == .behavioural (bounded grouped candidates)
+        // 6. Route == .personalExperience (bounded grouped candidates)
+        // 7. OpenEnded / scenario / hypothetical Profile fallback
+        // 8. Bare profile.core fallback
         if candidates.isEmpty && selectedIDs.isEmpty {
             let endTime = DispatchTime.now()
             let durationMs = Double(endTime.uptimeNanoseconds - startTime.uptimeNanoseconds) / 1_000_000.0
 
-            // Step 5: Follow-up continuity
-            if let previousContext,
-               !previousContext.itemIDs.isEmpty,
-               Self.isGenericFollowUp(questionText: question.text) {
-                let validItems = previousContext.itemIDs.compactMap { store.index.byID[$0] }
-                    .filter { !$0.isBoundary && $0.id != profileFallbackItemID }
-                if !validItems.isEmpty {
-                    let result = buildRetrievedKnowledge(from: validItems)
-                    InterviewDiagnostics.logRetrieval(
-                        itemIDs: result.itemIDs,
-                        evidenceCount: result.evidence.count,
-                        boundariesCount: result.boundaries.count,
-                        durationMs: durationMs
-                    )
-                    return result
-                }
-            }
-
-            // Step 6: Route == .behavioural fallback
+            // Step 5: Route == .behavioural fallback
             if route.primary == .behavioural {
                 let behaviouralPool = store.items.filter { item in
                     item.questionTypes.contains(.behavioural)

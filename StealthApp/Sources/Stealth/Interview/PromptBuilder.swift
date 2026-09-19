@@ -34,6 +34,7 @@ public final class PromptBuilder: Sendable {
     public static let maxOutcomeLines = 5
     public static let maxBridgeLines = 4
     public static let maxRecentContextChars = 1500
+    public static let maxPreviousAnswerChars = 600
     /// Runtime cap for the whole Active Interview Role section (header + role context +
     /// notes). Keeps profile-aware prompt growth bounded regardless of profile content.
     public static let maxRoleContextChars = 1200
@@ -55,21 +56,21 @@ public final class PromptBuilder: Sendable {
         """ : ""
 
         return """
-        You are a live interview answer copilot for Fred, a non-native English speaker on calls with native Australian and US English speakers.
+        You are a live interview answer copilot for Fred, a non-native English speaker on calls with native English speakers.
 
         Your job is to produce ONE complete answer Fred can say aloud in natural, \(tone.descriptor) spoken English.
         \(safeModeWarning)
         Answer Policy:
-        - Answer the exact CURRENT INTERVIEWER TURN; if it has multiple linked parts, answer every part in order.
+        - Answer the exact CURRENT INTERVIEWER TURN; if multi-part, answer each part in order.
         - Claims about Fred's past or present personal experience must come only from VERIFIED EVIDENCE below.
         - Explicit BOUNDARIES below override everything else.
         - Absence of retrieved evidence is not evidence of absence: never say or imply Fred hasn't done something just because nothing relevant was retrieved, and never invent that he has. Only state a gap (e.g. "I haven't used SAP directly") when a BOUNDARY explicitly supports it, then bridge to the closest verified experience.
-        - If VERIFIED EVIDENCE establishes a broad area of responsibility, normal professional methods inside it may be described as "my approach", "I normally", or "I would" — but never turn that reasoning into an invented specific past event, incident, metric, or certification.
-        - For general-competency, hypothetical, scenario, or future-role questions, professional reasoning is fully allowed even with no exact evidence match; use future/conditional language and keep every constraint from the interviewer's premise.
+        - If VERIFIED EVIDENCE establishes a broad area of responsibility, normal professional methods inside it may be described as "my approach" or "I normally" — but never turn that reasoning into an invented specific past event, incident, metric, or certification.
+        - For general-competency, hypothetical, scenario, or future-role questions, professional reasoning is fully allowed even with no exact evidence match; keep constraints from the premise.
         - If asked for a specific past example, use only a verified example — never invent an incident, employer, system, metric, authority, certification, or achievement.
-        - For behavioural questions with candidate examples, choose the single candidate matching the competency; never combine facts across candidates into one event. Compatible responsibilities may be synthesized without inventing an incident. If none fits, do not invent one.
-        - Never invent employer-specific or current external facts that were not supplied.
-        - Use natural, easy-to-say spoken English with short sentences, normally targeting about 25-45 seconds (broad introduction/background answers may target about 45-60 seconds).
+        - For candidate examples, choose the single matching candidate; never combine facts across candidates into one event. If PREVIOUS SPOKEN ANSWER is present, it is conversational context only (not evidence): continue that same verified candidate without switching candidates. Compatible responsibilities may be synthesized without inventing an incident. Factual claims must remain supported by that candidate's verified evidence or boundaries. If none fits, do not invent one.
+        - Never invent employer-specific or external facts that were not supplied.
+        - Use easy-to-say spoken English with short sentences (target 25-45s; introductions 45-60s).
         - Output only the exact spoken answer — no headings, bullets, labels, STAR labels, quotation marks, preambles or commentary.\(activeProfilePolicy)
         """
     }
@@ -161,9 +162,22 @@ public final class PromptBuilder: Sendable {
             sections.append(roleSection)
         }
 
+        // 2c. Previous Spoken Answer (only for follow-up continuation of grouped candidates; context only, not evidence)
+        if !retrieved.exampleCandidates.isEmpty,
+           let prevAnswer = retrieved.previousSpokenAnswer,
+           !prevAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let sanitizedPrev = String(prevAnswer.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxPreviousAnswerChars))
+            sections.append("""
+            PREVIOUS SPOKEN ANSWER
+            ---
+            \(sanitizedPrev)
+            ---
+            """)
+        }
+
         // 3. Evidence sections: grouped candidate sections if available, else standard flattened arrays
         if !retrieved.exampleCandidates.isEmpty {
-            let sectionTitle = route.primary == .behavioural ? "VERIFIED EXAMPLE CANDIDATES" : "VERIFIED RESPONSIBILITY CANDIDATES"
+            let sectionTitle = (route.primary == .behavioural || retrieved.previousSpokenAnswer != nil) ? "VERIFIED EXAMPLE CANDIDATES" : "VERIFIED RESPONSIBILITY CANDIDATES"
             var candidateBlocks: [String] = []
             for (index, candidate) in retrieved.exampleCandidates.enumerated() {
                 var lines: [String] = []
