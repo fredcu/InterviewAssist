@@ -1,308 +1,113 @@
-# Next Execute Prompt — Interview Profile Hardening Before Live Test
+# Next Execute Prompt — Final Interview Profile State-Consistency Fixes
 
 ## Objective
 
-Audit-driven hardening for the Interview Profile implementation in:
+Apply a very small, focused hardening pass to current main at commit b9bc905081b0c68c1497127e3de4c0196ab0cb3c.
 
-```text
-b195267338f91273c9cb6001ea72ebb87a86c6bd
-```
+This is the final pre-live fix. Do not redesign Interview Profiles, retrieval, JD analysis, PromptBuilder policy, Realtime, audio, VAD, or Matrix architecture.
 
-Do not redesign the feature. Keep the architecture from:
+Priority:
+correct state > preserve user draft > visible failure > no runtime latency impact
 
-- `docs/INTERVIEW_PROFILE_DESIGN.md`
-- `docs/ANSWER_POLICY_AND_MODEL_UPGRADE.md`
+## 1. Mutation APIs must return success/failure
 
-The goal is to fix a small number of correctness/reliability issues before the first live A/B interview-profile test.
+Current InterviewProfileStore.save(...), activate(...), and delete(...) persist safely at the store layer, but the UI cannot reliably know whether the operation succeeded.
 
-Priority remains:
-
-```text
-answer reliability
-> factual / boundary compliance
-> live usability
-> first-token latency
-> cost
-```
-
-No new model call, no embeddings, no network-based JD analysis.
-
----
-
-## 1. Fix PromptBuilder "fallback-only" detection
-
-Current `PromptBuilder.activeRoleSection(...)` uses:
-
-```swift
-let isFallbackOnly = retrieved.itemIDs.contains("profile.core")
-```
-
-That is too broad.
-
-A result can contain `profile.core` **and** a real specific item. In that case the request is not fallback-only, but the current code may inject the full Role Context/Interview Notes into a direct personal-experience or gap question.
-
-Required fix:
-
-- define fallback-only as a result with no substantive retrieved item beyond `profile.core`;
-- do not use plain `.contains("profile.core")` as the fallback test;
-- a direct specific retrieval such as `["profile.core", "erp.systems.core"]` must be treated as strong/specific, not fallback-only.
-
-Add tests for:
-
-```text
-personalExperience + [profile.core, erp.systems.core]
--> ACTIVE INTERVIEW ROLE header allowed
--> ROLE CONTEXT omitted
--> INTERVIEW NOTES omitted
-```
-
-and:
-
-```text
-personalExperience + [profile.core] only
--> fallback behavior may include compact role context
-```
-
-Do not change the verified-evidence/boundary behavior.
-
----
-
-## 2. Tighten role-context inclusion for factualBackground
-
-Current implementation includes the longer role context for **every** `.factualBackground` route.
-
-That is broader than the design's "factualBackground when useful" requirement and unnecessarily grows prompts for specific factual/domain questions.
-
-Required behavior:
-
-### Always eligible for compact full role context
-
-```text
-openEnded
-hypothetical
-scenario
-```
-
-### factualBackground
-
-Include the longer role context only when it is actually a fallback / weak-context case.
-
-For a specific factual question with substantive retrieved evidence, keep only the small Company/Role header.
-
-Examples:
-
-```text
-"What is cycle counting?"
-+ substantive inventory evidence
--> no long Role Context
-
-unknown factual/domain question
-+ profile.core-only fallback
--> compact Role Context allowed
-```
-
-Keep the existing ~1,200 character total budget.
-
-Add tests for both cases.
-
----
-
-## 3. Make the 1,200-character role-context cap structurally safe
-
-Current code builds the whole section and then does:
-
-```swift
-String(text.prefix(maxRoleContextChars))
-```
-
-That can cut a role-context line or note mid-sentence, and with pathological oversized header fields can cut before/inside the "NOT PERSONAL EVIDENCE" labeling.
-
-Refactor the section builder so:
-
-- the header is constructed from validated fields;
-- the job-side/non-personal-evidence label is never partially truncated;
-- context is appended line-by-line within the remaining budget;
-- notes are appended only if their label + useful content fit;
-- no arbitrary mid-label truncation;
-- total returned section remains <= `maxRoleContextChars`.
-
-It is acceptable to omit later context lines/notes when the budget is exhausted.
-
-Do not increase the cap.
-
----
-
-## 4. Enforce InterviewProfile storage limits
-
-The model currently declares limits such as:
-
-```text
-name <= 120
-company <= 160
-roleTitle <= 160
-fullJobDescription <= 50,000
-roleContextLines <= 8
-each role-context line <= 300
-interviewNotes <= 1,500
-```
-
-but the current save path does not enforce them.
-
-Add centralized profile validation before persistence.
-
-Requirements:
-
-- do not silently discard a user's whole draft;
-- invalid data must not be persisted;
-- keep the editor draft intact on validation failure;
-- expose a clear nonfatal error to the Interview Profiles UI;
-- Focus-wins-over-Support and boundary-item stripping must still happen;
-- trim surrounding whitespace where harmless, but do not rewrite JD wording;
-- reject over-limit values rather than silently truncating the stored full JD.
-
-Add unit tests for each limit category, including too many context lines and an overlong context line.
-
-The live prompt still keeps its independent 1,200-char cap.
-
----
-
-## 5. Make profile save/activate/delete persistence-consistent
-
-Current `InterviewProfileStore` mutates published in-memory state first and then calls persistence.
-
-If disk persistence fails, the live in-memory profile state can differ from the on-disk state while only `lastError` indicates failure.
-
-Harden this.
+Change these mutation APIs to return Bool or a similarly small Result.
 
 Required semantics:
+- validation/persistence failure -> return failure;
+- success -> return success;
+- lastError still carries the user-visible message;
+- no async/network behavior.
 
-### save
+## 2. Save failure must preserve the editor draft
 
-```text
-validate/normalize candidate
--> persist candidate document
--> only then publish profiles / clear error
-```
+Current UI can overwrite a failed edited draft with the previously persisted profile because it reloads stored state immediately after calling save.
 
-If persistence fails:
+Required behavior:
+- Save succeeds -> refresh draft from the persisted/normalized profile.
+- Save fails -> keep the user's current draft exactly available for correction.
+- Show lastError.
+- Do not replace the draft with old stored data.
 
-- previous in-memory profiles remain active;
-- activeProfileID remains unchanged;
-- draft remains in the editor;
-- lastError explains the failure.
+Gate the post-save draft refresh on the mutation success result.
 
-### activate
+## 3. Save & Activate must not activate after a failed save
 
-Persist the candidate activeProfileID first, then publish it.
+Current flow calls save and then activate regardless of whether save succeeded.
 
-If persistence fails, keep the previous active profile.
+Preferred implementation: add one store operation such as saveAndActivate(profile, boundaryItemIDs:) that:
+1. validates and normalizes the candidate profile;
+2. builds candidateProfiles;
+3. sets candidate activeProfileID to profile.id;
+4. persists one candidate InterviewProfileDocument exactly once;
+5. only on successful persistence publishes both profiles and activeProfileID.
 
-### delete
+This is preferred because profile content + active selection become one document-level transaction and avoid a second write.
 
-Persist the candidate document first, then publish deletion.
+Failure semantics:
+- draft remains unchanged;
+- previous profiles remain unchanged;
+- previous activeProfileID remains unchanged;
+- lastError remains visible;
+- a failed save must never be followed by activate;
+- validation error must not be cleared by a later activate call.
 
-If deleting the active profile, candidate activeProfileID becomes nil only on successful persistence.
+Add tests for invalid edited existing profile + Save & Activate, and for injected persistence failure.
 
-Add a small persistence failure injection seam and tests for save/activate/delete failure rollback.
+## 4. Delete failure must not clear/select a new draft
 
-Do not add any disk I/O to `requestSuggestion`; this concerns editor/menu mutations only.
+Current UI calls delete and then selects a new draft even when persistence fails.
 
----
+Required behavior:
+- delete succeeds -> if the deleted profile is currently edited, selectNew().
+- delete fails -> keep current draft/selection, stored profile, and active ID unchanged; show lastError.
 
-## 6. Surface profile persistence/load warnings in UI
+Use the mutation success result to gate UI clearing.
 
-Malformed/unsupported profile files must still fail safe to an empty profile set.
+## 5. Validate profiles loaded from disk
 
-But do not make such failures invisible except in DebugLog.
+InterviewProfilePersistence.loadWithWarning() currently validates JSON/schema/duplicate IDs/active ID but does not enforce InterviewProfile.validated() on decoded profiles.
 
-Expose a nonfatal warning/error from `InterviewProfileStore` so the Interview Profiles window can show that profile data could not be loaded or saved.
+A hand-edited or older file can therefore contain structurally valid but over-limit fields.
 
-Do not block app startup or Matrix-only answering.
+Required behavior:
+- run each decoded profile through validated();
+- preserve normal harmless trimming from validated();
+- normalize Focus-wins-over-Support where possible without requiring live KnowledgeItem metadata;
+- preserve stale IDs for later runtime-safe ignoring/UI warning;
+- do not attempt boundary-ID filtering here unless metadata is actually available.
 
----
+If any persisted profile fails declared limits:
+- fail safely to an empty profile document, consistent with malformed-file behavior;
+- return a nonfatal warning explaining profile data is invalid;
+- log a compact diagnostic;
+- app launch continues;
+- Matrix-only answering continues;
+- do not silently truncate JD/notes/context.
 
-## 7. Preserve the fast live path
+Add tests for overlong name, JD, notes, too many context lines, overlong context line, and valid whitespace-normalized persisted profiles.
 
-Do not change:
+## 6. Preserve current hardening
 
-```text
-QuestionAssembler
-QuestionRouter
-RealtimeClient
-Config
-audio/VAD/transcription
-Option+Space behavior
-Matrix/Knowledge persistence
-Keychain
-signing
-bundle identifiers
-```
+Do not regress:
+- fallback-only means no substantive item beyond profile.core;
+- profile.core + erp.systems.core is not fallback-only;
+- long role context always allowed only for openEnded/hypothetical/scenario;
+- factualBackground gets long role context only on fallback-only;
+- role-context section <= 1,200 chars;
+- labels never cut mid-label;
+- full JD absent from ActiveInterviewContext;
+- full JD never sent in live prompt;
+- persist-before-publish store semantics;
+- UI surfaces lastError;
+- JD analyzer stays local/deterministic/no-network;
+- profile switching adds no live model call or hotkey-time disk read.
 
-Live request path must still be:
-
-```text
-question
--> local route
--> in-memory profile snapshot
--> local retrieval
--> compact prompt
--> ONE response.create
-```
-
-No extra disk read on hotkey.
-No extra network call.
-No full JD in runtime snapshot or prompt.
-
----
-
-## 8. Regression tests
-
-Keep every existing profile and pre-profile regression green.
-
-Specifically re-run:
-
-- InterviewProfilePromptTests
-- InterviewProfileRetrievalTests
-- InterviewProfileStoreTests
-- InterviewProfilePersistenceTests
-- JDProfileAnalyzerTests
-- existing PromptBuilderTests
-- existing KnowledgeRetrieverTests
-- RealtimeClientSessionPayloadTests
-
-The repository currently contains:
-
-```text
-144 total XCTest test methods
-5 AppCoordinatorRegressionTests
-139 safe/no-Keychain tests
-```
-
-The prior completion report's "41 new tests" was a reporting mismatch. The current repository actually has **39 Interview Profile test methods**:
-
-```text
-InterviewProfilePersistenceTests  6
-InterviewProfileStoreTests        6
-JDProfileAnalyzerTests            9
-InterviewProfileRetrievalTests   11
-InterviewProfilePromptTests       7
------------------------------------
-total                            39
-```
-
-Do not treat this reporting mismatch as a code bug.
-
-While the user is away, do not run `./run.sh` or alter Keychain/TCC.
-
-Run the safe suite with `AppCoordinatorRegressionTests` excluded if needed, then Debug and Release builds with signing disabled.
-
----
-
-## 9. Protected files
+## 7. Protected runtime areas
 
 Do not modify:
-
-```text
 RealtimeClient.swift
 Config.swift
 AudioCaptureManager.swift
@@ -313,44 +118,79 @@ run.sh
 setup-signing.sh
 Stealth.entitlements
 Resources/Info.plist
-```
+KnowledgeRetriever.swift
+JDProfileAnalyzer.swift
+MatrixPersistence.swift
+MatrixStore.swift
+
+Expected changes should stay around:
+InterviewProfilePersistence.swift
+InterviewProfileStore.swift
+InterviewProfileManagerView.swift
+InterviewProfile.swift
+profile tests
 
 Keep unchanged:
+target/module = Stealth
+executable = Stealth
+bundle ID = com.stealth.app
+Keychain service = com.stealth.app
+signing identity = Stealth Local Signing
 
-```text
-target/module       Stealth
-executable          Stealth
-bundle ID           com.stealth.app
-Keychain service    com.stealth.app
-signing identity    Stealth Local Signing
-```
+Do not run ./run.sh while the user is away.
+Do not change Keychain/TCC.
 
----
+## 8. Tests
 
-## 10. Commit
+Add focused tests for:
+- save success/failure return semantics;
+- save validation failure;
+- save persistence failure;
+- activate persistence failure;
+- delete persistence failure;
+- saveAndActivate success, validation failure, persistence failure, and previous-active rollback;
+- valid persisted-profile validation/normalization;
+- invalid persisted over-limit fields -> safe empty document + warning.
+
+Avoid screenshot/UI automation. Test result-driven behavior through store/helper logic where practical.
+
+Previous safe suite:
+156 tests, 0 failures, with AppCoordinatorRegressionTests excluded.
+
+Repository count before this change:
+161 XCTest methods total = 156 safe/no-Keychain + 5 AppCoordinatorRegressionTests.
+
+After this task, safe count should increase by newly added tests.
+
+Run:
+
+cd ~/Project/InterviewAssist/StealthApp
+/opt/homebrew/bin/xcodegen generate
+rm -rf build-test
+xcodebuild -project Stealth.xcodeproj -scheme Stealth -configuration Debug -derivedDataPath build-test CODE_SIGNING_ALLOWED=NO -skip-testing:StealthTests/AppCoordinatorRegressionTests test
+
+Then run Debug and Release builds with CODE_SIGNING_ALLOWED=NO.
+
+Do not run live OpenAI tests yet.
+
+## 9. Commit
 
 Commit message:
+Fix Interview Profile mutation consistency
 
-```text
-Harden Interview Profile context and persistence
-```
+Push to main.
 
-Push to `main`.
-
----
-
-## 11. Completion report
+## 10. Completion report
 
 Report:
-
 1. commit SHA;
 2. changed files;
-3. exact fallback-only logic;
-4. exact factualBackground role-context gating;
-5. safe 1,200-char role-context construction behavior;
-6. profile validation behavior and UI error handling;
-7. save/activate/delete rollback behavior on persistence failure;
-8. new/updated test counts;
+3. mutation API return semantics;
+4. exact Save failure UI behavior;
+5. exact Save & Activate implementation and whether it uses one persistence write;
+6. exact Delete failure UI behavior;
+7. persisted-profile validation behavior;
+8. new/updated tests and counts;
 9. safe test-suite result;
 10. Debug build result;
 11. Release build result;
