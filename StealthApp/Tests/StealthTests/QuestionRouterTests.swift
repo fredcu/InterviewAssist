@@ -130,4 +130,539 @@ final class QuestionRouterTests: XCTestCase {
             XCTAssertFalse(route.secondary.contains(.gapBridge), "Generic 'bias' query '\(query)' must not contain gapBridge in secondary")
         }
     }
+
+    // MARK: - Dedicated Regression Cases for Stated Failure & Contrast Triad
+
+    func testLiveFailureQuestionRoutesHypothetical() {
+        let text = "What would you focus on in your first 90 days in this role?"
+        let route = router.classify(text)
+        XCTAssertEqual(route.primary, .hypothetical)
+    }
+
+    func testPoliteERPQuestionRoutesPersonalExperienceNotHypothetical() {
+        let text = "Would you tell me about your ERP experience?"
+        let route = router.classify(text)
+        XCTAssertEqual(route.primary, .personalExperience)
+        XCTAssertFalse(route.secondary.contains(.hypothetical))
+    }
+
+    func testHypotheticalWithExperienceSecondary() {
+        let text = "How would you use your ERP experience in this role?"
+        let route = router.classify(text)
+        XCTAssertEqual(route.primary, .hypothetical)
+        XCTAssertTrue(route.secondary.contains(.personalExperience))
+    }
+
+    func testTriadContrastHandlingConflictingPriorities() {
+        let behaviouralText = "Tell me about a time you handled conflicting priorities."
+        let behaviouralRoute = router.classify(behaviouralText)
+        XCTAssertEqual(behaviouralRoute.primary, .behavioural)
+
+        let hypotheticalText = "How would you handle conflicting priorities?"
+        let hypotheticalRoute = router.classify(hypotheticalText)
+        XCTAssertEqual(hypotheticalRoute.primary, .hypothetical)
+
+        let scenarioText = "Suppose two managers gave you conflicting priorities. How would you handle it?"
+        let scenarioRoute = router.classify(scenarioText)
+        XCTAssertEqual(scenarioRoute.primary, .scenario)
+    }
+
+    // MARK: - Paraphrase Regression Corpus (Table-Driven)
+
+    private struct ParaphraseCase {
+        let question: String
+        let expectedPrimary: QuestionType
+        let expectedSecondary: Set<QuestionType>
+        let forbiddenPrimary: Set<QuestionType>
+        let category: String
+
+        init(
+            _ question: String,
+            primary: QuestionType,
+            secondary: Set<QuestionType> = [],
+            forbidden: Set<QuestionType> = [],
+            category: String
+        ) {
+            self.question = question
+            self.expectedPrimary = primary
+            self.expectedSecondary = secondary
+            self.forbiddenPrimary = forbidden
+            self.category = category
+        }
+    }
+
+    func testParaphraseRegressionCorpus() {
+        let corpus: [ParaphraseCase] = [
+            // ── 1. Behavioural / Past-Event (12 cases) ──────────────────
+            ParaphraseCase(
+                "Tell me about a time you had to manage competing priorities.",
+                primary: .behavioural,
+                category: "behavioural"
+            ),
+            ParaphraseCase(
+                "Can you think of an example where two stakeholders disagreed?",
+                primary: .behavioural,
+                category: "behavioural"
+            ),
+            ParaphraseCase(
+                "Walk me through an occasion when you had to solve an urgent operational issue.",
+                primary: .behavioural,
+                category: "behavioural"
+            ),
+            ParaphraseCase(
+                "I'd like to hear about a situation where something went wrong.",
+                primary: .behavioural,
+                category: "behavioural"
+            ),
+            ParaphraseCase(
+                "Have you ever had to influence someone without authority?",
+                primary: .behavioural,
+                category: "behavioural"
+            ),
+            ParaphraseCase(
+                "What happened when you found a serious systems issue?",
+                primary: .behavioural,
+                category: "behavioural"
+            ),
+            ParaphraseCase(
+                "Describe a situation where a project missed its deadline and how you handled it.",
+                primary: .behavioural,
+                category: "behavioural"
+            ),
+            ParaphraseCase(
+                "Give me an example of a difficult conversation you had with a warehouse team.",
+                primary: .behavioural,
+                category: "behavioural"
+            ),
+            ParaphraseCase(
+                "Can you share an instance where a customer order was at risk?",
+                primary: .behavioural,
+                category: "behavioural"
+            ),
+            ParaphraseCase(
+                "Tell me about a time you had to deliver bad news to a senior manager.",
+                primary: .behavioural,
+                category: "behavioural"
+            ),
+            ParaphraseCase(
+                "When have you had to adapt quickly to an unexpected operational change?",
+                primary: .behavioural,
+                category: "behavioural"
+            ),
+            ParaphraseCase(
+                "Recall an occasion where cross-functional collaboration broke down.",
+                primary: .behavioural,
+                category: "behavioural"
+            ),
+
+            // ── 2. Scenario (10 cases) ──────────────────────────────────
+            ParaphraseCase(
+                "Suppose a supplier misses a critical delivery. What would you do?",
+                primary: .scenario,
+                category: "scenario"
+            ),
+            ParaphraseCase(
+                "Two managers give you conflicting priorities. How would you handle that?",
+                primary: .scenario,
+                category: "scenario"
+            ),
+            ParaphraseCase(
+                "You notice the freight allocation does not reconcile with Finance. What do you do next?",
+                primary: .scenario,
+                category: "scenario"
+            ),
+            ParaphraseCase(
+                "Imagine the warehouse reports an urgent stock issue just before dispatch. How would you respond?",
+                primary: .scenario,
+                category: "scenario"
+            ),
+            ParaphraseCase(
+                "If the data in an urgent report is incomplete, how would you manage the situation?",
+                primary: .scenario,
+                category: "scenario"
+            ),
+            ParaphraseCase(
+                "Let's say an inventory audit shows significant missing stock. Where would you start?",
+                primary: .scenario,
+                category: "scenario"
+            ),
+            ParaphraseCase(
+                "Assume your primary carrier goes on strike during peak season. What steps would you take?",
+                primary: .scenario,
+                category: "scenario"
+            ),
+            ParaphraseCase(
+                "Given that production is halted due to a raw material shortage, how would you decide what to expedite?",
+                primary: .scenario,
+                category: "scenario"
+            ),
+            ParaphraseCase(
+                "You discover that incoming shipments were entered under incorrect SKU numbers. What do you do?",
+                primary: .scenario,
+                category: "scenario"
+            ),
+            ParaphraseCase(
+                "Hypothetically, if a key customer demands a shipment that exceeds available inventory, how would you approach them?",
+                primary: .scenario,
+                category: "scenario"
+            ),
+
+            // ── 3. Hypothetical / Future-Role (14 cases) ────────────────
+            ParaphraseCase(
+                "What would you focus on in your first 90 days in this role?",
+                primary: .hypothetical,
+                category: "hypothetical"
+            ),
+            ParaphraseCase(
+                "What would your priorities be if you joined us?",
+                primary: .hypothetical,
+                category: "hypothetical"
+            ),
+            ParaphraseCase(
+                "How would you get started in this position?",
+                primary: .hypothetical,
+                category: "hypothetical"
+            ),
+            ParaphraseCase(
+                "What would you want to achieve in the first six months?",
+                primary: .hypothetical,
+                category: "hypothetical"
+            ),
+            ParaphraseCase(
+                "If you were successful, where would you begin?",
+                primary: .hypothetical,
+                category: "hypothetical"
+            ),
+            ParaphraseCase(
+                "How do you see yourself contributing to the team?",
+                primary: .hypothetical,
+                category: "hypothetical"
+            ),
+            ParaphraseCase(
+                "What would success look like after six months?",
+                primary: .hypothetical,
+                category: "hypothetical"
+            ),
+            ParaphraseCase(
+                "What can you bring to this role?",
+                primary: .hypothetical,
+                category: "hypothetical"
+            ),
+            ParaphraseCase(
+                "How would you add value here?",
+                primary: .hypothetical,
+                category: "hypothetical"
+            ),
+            ParaphraseCase(
+                "What areas would you look at first?",
+                primary: .hypothetical,
+                category: "hypothetical"
+            ),
+            ParaphraseCase(
+                "If I handed you this role tomorrow, where do you think you'd make the earliest contribution?",
+                primary: .hypothetical,
+                category: "hypothetical"
+            ),
+            ParaphraseCase(
+                "How would you handle conflicting priorities?",
+                primary: .hypothetical,
+                category: "hypothetical"
+            ),
+            ParaphraseCase(
+                "What would be your 30 60 90 day plan for this position?",
+                primary: .hypothetical,
+                category: "hypothetical"
+            ),
+            ParaphraseCase(
+                "Imagine you've been here for six months and things are going well. What do you think you would have accomplished?",
+                primary: .hypothetical,
+                category: "hypothetical"
+            ),
+
+            // ── 4. Open-Ended: Motivation / Fit / Intro (11 cases) ──────
+            ParaphraseCase(
+                "Tell me about yourself.",
+                primary: .openEnded,
+                category: "openEnded"
+            ),
+            ParaphraseCase(
+                "Why are you interested in this role?",
+                primary: .openEnded,
+                category: "openEnded"
+            ),
+            ParaphraseCase(
+                "What attracted you to this opportunity?",
+                primary: .openEnded,
+                category: "openEnded"
+            ),
+            ParaphraseCase(
+                "What appealed to you about the position?",
+                primary: .openEnded,
+                category: "openEnded"
+            ),
+            ParaphraseCase(
+                "Why Komatsu?",
+                primary: .openEnded,
+                category: "openEnded"
+            ),
+            ParaphraseCase(
+                "Why do you think this role suits you?",
+                primary: .openEnded,
+                category: "openEnded"
+            ),
+            ParaphraseCase(
+                "What makes this opportunity interesting to you?",
+                primary: .openEnded,
+                category: "openEnded"
+            ),
+            ParaphraseCase(
+                "How does this role fit with what you're looking for?",
+                primary: .openEnded,
+                category: "openEnded"
+            ),
+            ParaphraseCase(
+                "Why should we hire you?",
+                primary: .openEnded,
+                category: "openEnded"
+            ),
+            ParaphraseCase(
+                "Walk me through your background.",
+                primary: .openEnded,
+                category: "openEnded"
+            ),
+            ParaphraseCase(
+                "What is your leadership style?",
+                primary: .openEnded,
+                category: "openEnded"
+            ),
+
+            // ── 5. Personal Experience (10 cases) ───────────────────────
+            ParaphraseCase(
+                "What ERP systems have you used?",
+                primary: .personalExperience,
+                category: "personalExperience"
+            ),
+            ParaphraseCase(
+                "What is your forecasting experience?",
+                primary: .personalExperience,
+                category: "personalExperience"
+            ),
+            ParaphraseCase(
+                "Tell me about your warehouse background.",
+                primary: .personalExperience,
+                category: "personalExperience"
+            ),
+            ParaphraseCase(
+                "How much procurement experience do you have?",
+                primary: .personalExperience,
+                category: "personalExperience"
+            ),
+            ParaphraseCase(
+                "Have you worked with WMS?",
+                primary: .personalExperience,
+                category: "personalExperience"
+            ),
+            ParaphraseCase(
+                "Which reporting tools have you used?",
+                primary: .personalExperience,
+                category: "personalExperience"
+            ),
+            ParaphraseCase(
+                "Tell me about your demand planning experience.",
+                primary: .personalExperience,
+                category: "personalExperience"
+            ),
+            ParaphraseCase(
+                "What inventory management tools have you worked with?",
+                primary: .personalExperience,
+                category: "personalExperience"
+            ),
+            ParaphraseCase(
+                "How many years of supply chain experience do you have?",
+                primary: .personalExperience,
+                category: "personalExperience"
+            ),
+            ParaphraseCase(
+                "Have you had hands-on exposure to freight management?",
+                primary: .personalExperience,
+                category: "personalExperience"
+            ),
+
+            // ── 6. Gap-Bridge / Explicit Boundary (10 cases) ────────────
+            ParaphraseCase(
+                "What experience do you have with SAP?",
+                primary: .gapBridge,
+                secondary: [.personalExperience],
+                category: "gapBridge"
+            ),
+            ParaphraseCase(
+                "Have you led formal tenders?",
+                primary: .gapBridge,
+                category: "gapBridge"
+            ),
+            ParaphraseCase(
+                "What about S&OP?",
+                primary: .gapBridge,
+                category: "gapBridge"
+            ),
+            ParaphraseCase(
+                "Have you configured a WMS?",
+                primary: .gapBridge,
+                secondary: [.personalExperience],
+                category: "gapBridge"
+            ),
+            ParaphraseCase(
+                "How would you get up to speed with SAP?",
+                primary: .gapBridge,
+                secondary: [.hypothetical],
+                category: "gapBridge"
+            ),
+            ParaphraseCase(
+                "The role uses SAP. How comfortable would you be learning it?",
+                primary: .gapBridge,
+                secondary: [.hypothetical],
+                category: "gapBridge"
+            ),
+            ParaphraseCase(
+                "Do you have experience with production scheduling in a manufacturing plant?",
+                primary: .gapBridge,
+                secondary: [.personalExperience],
+                category: "gapBridge"
+            ),
+            ParaphraseCase(
+                "Have you owned an IBP or S&OP cycle before?",
+                primary: .gapBridge,
+                secondary: [.personalExperience],
+                category: "gapBridge"
+            ),
+            ParaphraseCase(
+                "Have you worked with Oracle ERP or Microsoft Dynamics?",
+                primary: .gapBridge,
+                secondary: [.personalExperience],
+                category: "gapBridge"
+            ),
+            ParaphraseCase(
+                "Do you have experience managing RFP or tender submissions?",
+                primary: .gapBridge,
+                secondary: [.personalExperience],
+                category: "gapBridge"
+            ),
+
+            // ── 7. Ambiguous / Adversarial Contrast Cases (10 cases) ────
+            ParaphraseCase(
+                "Would you tell me about your ERP experience?",
+                primary: .personalExperience,
+                forbidden: [.hypothetical],
+                category: "adversarial"
+            ),
+            ParaphraseCase(
+                "Could you share your demand planning background?",
+                primary: .personalExperience,
+                forbidden: [.hypothetical],
+                category: "adversarial"
+            ),
+            ParaphraseCase(
+                "How would you use your ERP experience in this role?",
+                primary: .hypothetical,
+                secondary: [.personalExperience],
+                category: "adversarial"
+            ),
+            ParaphraseCase(
+                "How would you leverage your demand planning background here?",
+                primary: .hypothetical,
+                secondary: [.personalExperience],
+                category: "adversarial"
+            ),
+            ParaphraseCase(
+                "Tell me about a time you handled conflicting priorities.",
+                primary: .behavioural,
+                forbidden: [.hypothetical],
+                category: "adversarial"
+            ),
+            ParaphraseCase(
+                "How would you handle conflicting priorities?",
+                primary: .hypothetical,
+                forbidden: [.behavioural],
+                category: "adversarial"
+            ),
+            ParaphraseCase(
+                "Suppose two managers gave you conflicting priorities. How would you handle it?",
+                primary: .scenario,
+                forbidden: [.behavioural],
+                category: "adversarial"
+            ),
+            ParaphraseCase(
+                "Tell me about your system configuration approach.",
+                primary: .personalExperience,
+                forbidden: [.gapBridge],
+                category: "adversarial"
+            ),
+            ParaphraseCase(
+                "Tell me about a software implementation you worked on.",
+                primary: .personalExperience,
+                forbidden: [.gapBridge],
+                category: "adversarial"
+            ),
+            ParaphraseCase(
+                "Do you have experience managing cognitive bias in team decision making?",
+                primary: .personalExperience,
+                forbidden: [.gapBridge],
+                category: "adversarial"
+            ),
+
+            // ── 8. Short / Follow-up Style Cases (6 cases) ──────────────
+            ParaphraseCase(
+                "What about SAP?",
+                primary: .gapBridge,
+                category: "follow-up"
+            ),
+            ParaphraseCase(
+                "And what about S&OP?",
+                primary: .gapBridge,
+                category: "follow-up"
+            ),
+            ParaphraseCase(
+                "How about Oracle?",
+                primary: .gapBridge,
+                category: "follow-up"
+            ),
+            ParaphraseCase(
+                "Where would you start?",
+                primary: .hypothetical,
+                category: "follow-up"
+            ),
+            ParaphraseCase(
+                "What would you do next?",
+                primary: .hypothetical,
+                category: "follow-up"
+            ),
+            ParaphraseCase(
+                "Can you introduce yourself?",
+                primary: .openEnded,
+                category: "follow-up"
+            )
+        ]
+
+        for testCase in corpus {
+            let route = router.classify(testCase.question)
+            XCTAssertEqual(
+                route.primary,
+                testCase.expectedPrimary,
+                "[\(testCase.category)] '\(testCase.question)' expected primary \(testCase.expectedPrimary), got \(route.primary)"
+            )
+            for sec in testCase.expectedSecondary {
+                XCTAssertTrue(
+                    route.secondary.contains(sec),
+                    "[\(testCase.category)] '\(testCase.question)' expected secondary to contain \(sec), got \(route.secondary)"
+                )
+            }
+            for fbd in testCase.forbiddenPrimary {
+                XCTAssertNotEqual(
+                    route.primary,
+                    fbd,
+                    "[\(testCase.category)] '\(testCase.question)' forbidden primary \(fbd)"
+                )
+            }
+        }
+    }
 }
