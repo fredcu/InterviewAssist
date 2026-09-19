@@ -1,30 +1,25 @@
-# Next Execute Prompt — Final Router Generalization Follow-up
+# Next Execute Prompt — Final Router Boundary Micro-Fix
 
 ## Objective
 
-Apply one small, focused follow-up to the current QuestionRouter hardening.
+Apply one final micro-fix to QuestionRouter after post-implementation review of commit:
 
-This task exists because post-implementation review of commit `57c59c8a3b2b9bf042aec0934bf4f55066851ff8` found two remaining generalization weaknesses:
+`367488a724779de25c2575a4c6e222865803302e`
 
-1. routing phrases and normalized interviewer text are not always in the same normalization space, especially for contractions such as:
-   - let's
-   - you're
-   - you'd
-   - you'll
-   - you've
-2. scenario/future-role detection still relies too heavily on enumerated phrases/domain nouns for some natural unseen interviewer wording.
+This is intentionally small. Do NOT redesign the router, add new architecture, or broaden scope.
 
-Do NOT redesign the router again. Do NOT widen scope.
+The current router already passes:
+- original 83-case paraphrase corpus;
+- 16-case generalization follow-up corpus;
+- contraction normalization;
+- future-role generalization;
+- scenario generalization;
+- SAP/WMS boundary tests.
+
+The remaining issue is a matcher-boundary bug in `containsPhrase()`, plus one unnecessary company-specific literal.
 
 Priority:
-correctness > generalization > regression safety > minimal runtime overhead > minimal diff
-
-Base state:
-- repository: `fredcu/InterviewAssist`
-- expected starting HEAD: `57c59c8a3b2b9bf042aec0934bf4f55066851ff8`
-- current test count: 180 XCTest methods total = 175 safe/no-Keychain + 5 AppCoordinatorRegressionTests
-- existing 83-case paraphrase corpus already passes
-- existing live Profile / SAP-boundary / one-model architecture must remain untouched
+correct phrase-boundary semantics > regression safety > minimal diff
 
 ---
 
@@ -35,301 +30,217 @@ Modify ONLY:
 - `StealthApp/Sources/Stealth/Interview/QuestionRouter.swift`
 - `StealthApp/Tests/StealthTests/QuestionRouterTests.swift`
 
-Do not modify any other file.
+Do not modify any other production or test file.
 
-If you believe another production file must change, STOP and report why rather than widening scope.
+If another file appears necessary, STOP and report why.
 
-Protected areas include, but are not limited to:
+Do not modify:
 - TextNormalizer.swift
 - KnowledgeRetriever.swift
 - PromptBuilder.swift
 - QuestionAssembler.swift
 - RealtimeClient.swift
 - Config.swift
-- Interview Profile files
-- Matrix files
+- Interview Profile code
+- Matrix code
 - audio/VAD code
 - run.sh
 - signing/TCC/Keychain files
+- model/transcription settings
 
 ---
 
-## 2. Fix contraction / normalization mismatch
+## 2. Fix `containsPhrase()` whole-phrase semantics
 
-Current routing first calls `TextNormalizer.normalize(questionText)`.
+Current implementation effectively does:
 
-That normalization removes punctuation/apostrophes.
+```swift
+let canonicalPhrase = QuestionRouter.canonicalize(phrase)
+return padded.contains(" \(canonicalPhrase) ") || norm.contains(canonicalPhrase)
+```
 
-Therefore:
-- `let's say` becomes approximately `let s say`
-- `you're given` becomes approximately `you re given`
-- `you'd` becomes approximately `you d`
+The second fallback:
 
-But some production signal lists still contain raw contracted phrases such as:
-- `"let's say"`
-- `"you're given"`
+```swift
+norm.contains(canonicalPhrase)
+```
 
-Those rules are not actually matching the normalized representation and may only appear to work because another fallback signal happens to rescue the test.
+reintroduces raw substring matching and can violate phrase/token boundaries.
 
-Fix this systematically.
+Example:
+- searching for canonical phrase `"if"`
+- text containing `"different"`
+- raw substring matching can treat `different` as containing `if`
 
-Preferred approach:
-- keep the shared `TextNormalizer.swift` untouched;
-- add a very small QuestionRouter-local normalization/canonicalization helper;
-- use the SAME routing normalization for both interviewer input and routing phrase literals.
+That can incorrectly activate conditional/scenario logic.
 
-The helper may expand common interviewer-facing contractions before calling `TextNormalizer.normalize`.
+Required fix:
+- make `containsPhrase()` use true whole-phrase matching only;
+- keep question text and rule literal in the same canonicalized space;
+- remove the unsafe raw substring fallback;
+- preserve multi-word phrase matching;
+- preserve single-word whole-token matching;
+- preserve `s&op` handling through existing canonicalization/TextNormalizer behavior.
 
-At minimum handle relevant forms robustly, including straight and curly apostrophes where practical:
-- let's -> let us
-- you're -> you are
-- you'd -> you would
-- you'll -> you will
-- you've -> you have
-- can't -> cannot
-- couldn't -> could not
-- wouldn't -> would not
-- shouldn't -> should not
-- won't -> will not
+A simple padded whole-phrase check is acceptable if correct:
 
-Do not build a general English NLP engine.
-Only add the small set needed for robust interview routing.
+```swift
+let canonicalPhrase = QuestionRouter.canonicalize(phrase)
+guard !canonicalPhrase.isEmpty else { return false }
+return padded.contains(" \(canonicalPhrase) ")
+```
 
-Important:
-- phrase literals passed to `containsPhrase` must go through the same routing normalization;
-- do not compare raw punctuation-bearing phrases against already-normalized interviewer text;
-- preserve `s&op` handling.
+Use the smallest correct implementation.
 
-Do not add a runtime dictionary lookup over the regression corpus.
+Do NOT add regex for every phrase.
+Do NOT add a runtime phrase index.
+Do NOT add fuzzy matching.
 
 ---
 
-## 3. Harden generic future-role detection
+## 3. Remove company-specific runtime literal
 
-The following natural question should route as hypothetical even though it was not part of the original 83-case corpus:
+Current `fitPhrases` includes:
 
 ```
-If you join us, what are the first things you'd want to understand?
+"why komatsu"
+```
+
+Remove it.
+
+The generic short-company matcher already exists:
+
+```
+shortWhyCompanyRegex
+```
+
+The router must remain company-agnostic.
+
+These must still route `.openEnded`:
+
+```
+Why Komatsu?
+Why Amazon?
+Why Stryker?
+Why Acme Corp?
+```
+
+Do not add replacement company names.
+
+---
+
+## 4. Add focused adversarial regression tests
+
+Add a small focused test set, not another large corpus.
+
+At minimum include:
+
+### Substring-boundary regression
+
+```
+How would you manage different urgent priorities in this role?
 ```
 
 Expected:
 - primary = `.hypothetical`
-- not `.factualBackground`
+- NOT `.scenario`
 
-The logic should generalize because it combines:
-- role-entry context;
-- prospective/modal intent;
-- future action/outcome concept.
-
-Extend future-action concepts conservatively to cover ideas such as:
-- learn
-- understand
-- identify
-- decide
-- familiarise / familiarize
-- evaluate
-- map
-- get to know
-
-Do NOT let these words alone trigger hypothetical.
-
-Examples:
-- `What do you understand about inventory accuracy?`
-  must NOT become hypothetical merely because it contains `understand`.
-- `How did you decide what to expedite?`
-  must NOT become hypothetical if it is clearly asking about a past event.
-- `What would you want to understand first if you joined us?`
-  SHOULD be hypothetical.
-
-Require composition with future modal / role-entry / future-time context.
-
----
-
-## 4. Harden generic scenario detection
-
-The following unseen natural interviewer wording should route as scenario:
-
-```
-You're faced with two urgent requests from different managers. How do you choose which to tackle first?
-```
+Reason:
+- `different` must not accidentally satisfy `if`.
 
 Also:
 
 ```
-Let's say your manager changes your priorities at the last minute. How do you choose what to do first?
+How would you prioritize different urgent tasks in this position?
 ```
 
 Expected:
-- primary = `.scenario`
+- primary = `.hypothetical`
+- NOT `.scenario`
 
-Do NOT solve this by adding these full sentences.
+Add at least one direct matcher-level or route-level case demonstrating that a token containing the letters `if` does not satisfy an `if` phrase test.
 
-Improve scenario composition so it recognizes:
-
-### Generic premise / disruption cues
-Examples of concepts:
-- you are faced with
-- you encounter
-- you receive
-- someone changes
-- something changes unexpectedly
-- competing/conflicting requests
-- urgent requests
-- last-minute change
-- unexpected problem
-- conditional/imagined setup
-
-### Generic decision/action inquiry
-Examples of concepts:
-- how do/would you choose
-- how do/would you decide
-- how do/would you prioritise / prioritize
-- which would you tackle/address first
-- what is your first step
-- what do/would you do first
-- how do/would you respond/handle/manage
-
-Use compositional signals, not domain-specific nouns.
-
-A scenario must still have BOTH:
-- an imagined/conditional/problem premise; and
-- a response/decision/action inquiry.
-
-Do not turn every `if` sentence into scenario.
-
----
-
-## 5. Protect future-role questions from scenario overreach
-
-Scenario still has precedence over hypothetical, so avoid incorrectly treating role-entry projections as incidents.
-
-These must remain hypothetical:
+### Generic company motivation
 
 ```
-If you joined us tomorrow, what would you learn first?
-If you joined this team, how would you decide your first priorities?
-When you start in this role, what would you want to understand first?
-If selected, what would you focus on in your first month?
+Why Komatsu?
+Why Amazon?
+Why Acme Corp?
 ```
 
-A role-entry premise is NOT an operational scenario merely because it begins with `if`.
+Expected:
+- all `.openEnded`
+- no company-specific production literal required.
 
-If useful, introduce a small shared internal signal for role-entry/future-tenure context so scenario logic can explicitly exclude it.
+### Preserve existing intended conditional behavior
 
-Do not change QuestionType or downstream API.
-
----
-
-## 6. Preserve boundary precedence
-
-Do not regress explicit boundaries.
-
-These must still work:
+Include at least one real conditional scenario that must remain scenario, for example:
 
 ```
-What experience do you have with SAP?
--> gapBridge + personalExperience
-
-How would you get up to speed with SAP?
--> gapBridge primary, hypothetical secondary
-
-The role uses SAP. How comfortable would you be learning it?
--> gapBridge primary
-
-Have you configured a WMS?
--> gapBridge
-
-Have you worked with WMS?
--> personalExperience, NOT gapBridge
+If the supplier misses the shipment, how would you respond?
 ```
 
-No change to Matrix truth or answer policy is allowed.
+Expected:
+- `.scenario`
+
+And one role-entry conditional that must remain hypothetical:
+
+```
+If you joined us tomorrow, what would you focus on first?
+```
+
+Expected:
+- `.hypothetical`
+- NOT `.scenario`
+
+Do not copy large test corpora into production.
 
 ---
 
-## 7. Add a small OUT-OF-CORPUS regression extension
+## 5. Preserve all existing behavior
 
-Keep the existing 83-case corpus unchanged unless a current expected result is demonstrably wrong.
+The existing 99 routing corpus cases must remain green.
 
-Add approximately 12–20 NEW cases specifically targeting the review findings.
+In particular preserve:
 
-The new cases must include at least:
+- `What would you focus on in your first 90 days in this role?` -> hypothetical
+- `Would you tell me about your ERP experience?` -> personalExperience, not hypothetical
+- `How would you use your ERP experience in this role?` -> hypothetical + personalExperience
+- `Tell me about a time you handled conflicting priorities.` -> behavioural
+- `Suppose two managers gave you conflicting priorities. How would you handle it?` -> scenario
+- `What experience do you have with SAP?` -> gapBridge + personalExperience
+- `How would you get up to speed with SAP?` -> gapBridge primary + hypothetical secondary
+- `Have you configured a WMS?` -> gapBridge
+- `Have you worked with WMS?` -> personalExperience, not gapBridge
+- contraction / curly-apostrophe cases from the previous follow-up
 
-### Contraction / normalization
-- `Let's say priorities change unexpectedly. How would you respond?` -> scenario
-- `You’re faced with two urgent requests. How do you choose which to tackle first?` -> scenario
-- `If you join us, what are the first things you'd want to understand?` -> hypothetical
-- curly-apostrophe variants for at least one `you’re` / `you’d` case
+Do not change precedence.
 
-### Future-role
-- `If you joined us tomorrow, what would you learn first?` -> hypothetical
-- `When you start in this role, what would you want to understand first?` -> hypothetical
-- `What would you want to map out during your first few weeks?` -> hypothetical
-- `How would you decide where to make an early impact here?` -> hypothetical
+Do not change QuestionType.
 
-### Scenario
-- `You're faced with two urgent requests from different managers. How do you choose which to tackle first?` -> scenario
-- `Let's say your manager changes your priorities at the last minute. How do you choose what to do first?` -> scenario
-- `You receive two conflicting urgent requests. Which would you tackle first and why?` -> scenario
-- `An unexpected issue appears just before a deadline. What is your first step?` -> scenario
-
-### Negative / contrast
-- `What do you understand about inventory accuracy?` -> NOT hypothetical
-- `Would you tell me what you understand about WMS?` -> NOT hypothetical solely due to polite modal
-- `How did you decide what to expedite in your previous role?` -> NOT hypothetical
-- `If you joined us, what ERP experience would you bring?` -> hypothetical primary + personalExperience secondary if current semantics support it
-
-These are tests, not production lookup data.
-
-Do NOT copy the new test sentences verbatim into production rule arrays.
+Do not change QuestionRoute API.
 
 ---
 
-## 8. Self-audit existing production signal arrays
-
-Before finishing, inspect the Router for all apostrophe-bearing phrase literals or contractions.
-
-Confirm that every phrase literal is interpreted in the same normalized/canonical space as interviewer input.
-
-Specifically search for:
-- apostrophes
-- curly apostrophes
-- `'re`
-- `'d`
-- `'ll`
-- `'ve`
-- `let's`
-
-Do not leave silent dead rules.
-
-Also inspect whether `containsPhrase` currently does:
-- normalized-question vs raw-phrase comparison.
-
-If so, fix that centrally rather than patching each string manually.
-
----
-
-## 9. Runtime requirements
+## 6. Runtime requirements
 
 Must remain:
 - synchronous
 - local
 - deterministic
-- no LLM call
+- no LLM
 - no network
-- no embedding
+- no embeddings
 - no disk I/O
 - no runtime corpus lookup
 
-No wall-clock microbenchmark test is required.
+Do not claim a specific microsecond latency unless you actually benchmark it.
 
-Keep regexes precompiled where relevant and avoid pathological patterns.
-
-The extra normalization/string work must remain negligible relative to the existing live path.
+It is sufficient to state that no meaningful new runtime dependency or algorithmic cost was introduced.
 
 ---
 
-## 10. Test and build
+## 7. Test and build
 
 Run focused QuestionRouter tests first.
 
@@ -352,63 +263,65 @@ Do NOT:
 - run `./run.sh`
 - launch/install Stealth.app
 - run live OpenAI tests
-- modify Keychain/TCC
-- run AppCoordinatorRegressionTests in this task unless explicitly required by an actual compile/test dependency
+- change Keychain/TCC
+- run AppCoordinatorRegressionTests in this task
 
 ---
 
-## 11. Diff review before commit
+## 8. Diff review before commit
 
 Before committing, verify:
 
 1. only QuestionRouter.swift and QuestionRouterTests.swift changed;
-2. production phrase matching uses consistent normalization;
-3. straight/curly contraction variants do not depend on accidental fallbacks;
-4. the two concrete review failures now route correctly:
-   - `If you join us, what are the first things you'd want to understand?` -> hypothetical
-   - `You're faced with two urgent requests from different managers. How do you choose which to tackle first?` -> scenario
-5. `Let's say your manager changes your priorities at the last minute. How do you choose what to do first?` -> scenario;
-6. role-entry `if you joined...` questions remain hypothetical, not scenario;
-7. SAP/WMS boundaries still pass;
-8. original 83-case corpus remains green;
-9. no test corpus was copied into production;
-10. no new model/network/disk dependency exists.
+2. `containsPhrase()` no longer uses unsafe raw substring fallback;
+3. whole-phrase semantics still support multi-word phrases;
+4. `different` does not accidentally satisfy `if`;
+5. `why komatsu` is removed from production literals;
+6. generic `Why <Company>?` still routes openEnded;
+7. original 99 corpus cases still pass;
+8. SAP/WMS boundary behavior still passes;
+9. no new model/network/disk dependency exists.
 
 ---
 
-## 12. Commit
+## 9. Commit
 
 Commit message:
 
 ```
-Fix router normalization and scenario generalization
+Fix router phrase boundaries
 ```
 
 Push to `main`.
 
 ---
 
-## 13. Completion report
+## 10. Completion report
 
 Report:
 
 1. commit SHA;
 2. changed files;
-3. exact routing-normalization/canonicalization design;
-4. how contraction handling works for straight and curly apostrophes;
-5. how scenario detection was generalized without domain whitelisting;
-6. how future-role detection was expanded without over-triggering;
-7. exact result for the three review questions;
-8. number of newly added regression cases and new total corpus size;
-9. focused QuestionRouter test result;
-10. safe-suite result and total XCTest method count;
-11. Debug build result;
-12. Release build result;
-13. confirmation original 83-case corpus still passes;
-14. confirmation SAP/WMS boundary tests still pass;
-15. runtime dependency status;
-16. protected-file status;
-17. HEAD/origin-main sync;
-18. any deviation from this prompt.
+3. exact `containsPhrase()` change;
+4. confirmation that raw substring fallback is gone;
+5. confirmation `why komatsu` was removed;
+6. new adversarial test cases added;
+7. exact result for:
+   - `How would you manage different urgent priorities in this role?`
+   - `How would you prioritize different urgent tasks in this position?`
+   - `Why Komatsu?`
+   - `Why Amazon?`
+   - `If the supplier misses the shipment, how would you respond?`
+   - `If you joined us tomorrow, what would you focus on first?`
+8. focused QuestionRouter test result;
+9. safe-suite result and final XCTest method count;
+10. Debug build result;
+11. Release build result;
+12. confirmation original 99 corpus cases still pass;
+13. confirmation SAP/WMS boundary tests still pass;
+14. runtime dependency status;
+15. protected-file status;
+16. HEAD/origin-main sync;
+17. any deviation from this prompt.
 
 Do not make unrelated changes.
