@@ -607,7 +607,8 @@ final class KnowledgeRetrieverTests: XCTestCase {
 
         for text in questions {
             let question = AssembledQuestion(text: text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
-            let route = QuestionRoute(primary: .personalExperience)
+            let route = router.classify(text)
+            XCTAssertEqual(route.primary, .personalExperience, "Working-style prompt '\(text)' must classify as personalExperience via QuestionRouter")
 
             let retrieved = retriever.retrieve(question: question, route: route)
 
@@ -629,7 +630,8 @@ final class KnowledgeRetrieverTests: XCTestCase {
     func testWeakLexicalPersonalExperienceSupportOperationsFallsBackToGroupedCandidates() {
         let text = "How would you describe the way you support operations?"
         let question = AssembledQuestion(text: text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
-        let route = QuestionRoute(primary: .personalExperience)
+        let route = router.classify(text)
+        XCTAssertEqual(route.primary, .personalExperience, "Prompt must classify as personalExperience via QuestionRouter")
 
         let retrieved1 = retriever.retrieve(question: question, route: route)
         let retrieved2 = retriever.retrieve(question: question, route: route)
@@ -644,6 +646,37 @@ final class KnowledgeRetrieverTests: XCTestCase {
             let item = store.index.byID[candidate.itemID]!
             XCTAssertTrue(item.questionTypes.contains(.personalExperience))
             XCTAssertFalse(item.isBoundary)
+        }
+    }
+
+    func testProductionPathRouterToRetrieverWorkingStyleIntegration() {
+        let testPrompts = [
+            "How do you manage stakeholders?",
+            "How would you describe the way you support operations?",
+            "How do you normally work across different teams?"
+        ]
+
+        for text in testPrompts {
+            let question = AssembledQuestion(text: text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+            let route = router.classify(text)
+            XCTAssertEqual(route.primary, .personalExperience, "Production route for '\(text)' must be personalExperience")
+
+            let retrieved1 = retriever.retrieve(question: question, route: route)
+            let retrieved2 = retriever.retrieve(question: question, route: route)
+
+            XCTAssertFalse(retrieved1.exampleCandidates.isEmpty, "Candidates must not be empty for '\(text)'")
+            XCTAssertFalse(retrieved1.itemIDs.contains("profile.core"), "Must not return only profile.core for '\(text)'")
+            XCTAssertLessThanOrEqual(retrieved1.exampleCandidates.count, 6, "Must cap candidates to at most 6 for '\(text)'")
+            XCTAssertEqual(retrieved1.itemIDs, retrieved2.itemIDs, "Candidate order must be deterministic for '\(text)'")
+
+            for candidate in retrieved1.exampleCandidates {
+                guard let item = store.index.byID[candidate.itemID] else {
+                    XCTFail("Candidate \(candidate.itemID) must exist in store")
+                    continue
+                }
+                XCTAssertTrue(item.questionTypes.contains(.personalExperience), "Candidate \(candidate.itemID) must support personalExperience")
+                XCTAssertFalse(item.isBoundary, "Candidate \(candidate.itemID) must not be a boundary item")
+            }
         }
     }
 

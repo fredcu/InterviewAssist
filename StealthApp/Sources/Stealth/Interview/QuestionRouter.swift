@@ -217,10 +217,19 @@ private struct QuestionIntentSignals {
         return hasTenure && hasAccomplishment
     }
 
+    /// Forward time-horizon indicators (e.g. 30/60/90 days, first six months)
+    var hasTimeHorizon: Bool {
+        timeHorizonRegex.firstMatch(
+            in: norm,
+            range: NSRange(location: 0, length: (norm as NSString).length)
+        ) != nil
+    }
+
     /// Concrete operational disruption / incident indicators
     var hasOperationalDisruption: Bool {
         containsAnyPhrase([
-            "urgent request", "urgent requests", "conflicting request", "conflicting requests",
+            "urgent request", "urgent requests", "urgent stakeholder request", "urgent stakeholder requests",
+            "conflicting request", "conflicting requests", "conflict between",
             "competing request", "competing requests", "two managers", "two stakeholders",
             "different managers", "different stakeholders",
             "supplier misses", "delayed", "delay", "stock issue", "carrier strike", "carrier goes on strike",
@@ -536,9 +545,89 @@ private struct QuestionIntentSignals {
         return false
     }
 
+    // MARK: - Working-Style / Operating-Method Personal Experience Signals
+
+    /// Compositional signal identifying self-directed questions about Fred's normal working style or
+    /// operating method (e.g. "How do you manage stakeholders?", "How would you describe the way you support operations?").
+    var isWorkingStylePersonalExperience: Bool {
+        // High-precedence exclusions: concrete operational disruptions, role-entry onboarding,
+        // future role tenure, or explicit forward time horizons are not normal working-style questions.
+        if hasOperationalDisruption || isRoleEntryPremise || isFutureRoleTenureProjection || hasTimeHorizon {
+            return false
+        }
+
+        // Generic work-method concepts describing how the candidate operates/collaborates in practice.
+        // Grammatical/intent structure: self-directed question + habitual/operating-method framing + work-method verb/style.
+        let workMethodWords = [
+            "work", "working",
+            "manage", "managing", "management",
+            "organise", "organises", "organising", "organisation",
+            "organize", "organizes", "organizing", "organization",
+            "workload",
+            "prioritise", "prioritises", "prioritising", "prioritisation",
+            "prioritize", "prioritizes", "prioritizing", "prioritization",
+            "coordinate", "coordinates", "coordinating", "coordination",
+            "communicate", "communicates", "communicating", "communication",
+            "support", "supporting",
+            "collaborate", "collaborates", "collaborating", "collaboration",
+            "engage", "engages", "engaging", "engagement",
+            "balance", "balances", "balancing",
+            "plan", "planning"
+        ]
+        let hasWorkMethodAction = containsAnyWord(workMethodWords)
+
+        // 1. Habitual self-directed framing: "how do you [normally/usually/typically/generally] <action>"
+        let hasHabitualFraming = containsPhrase("how do you") ||
+            containsPhrase("how you normally") ||
+            containsPhrase("how you usually") ||
+            containsPhrase("how you typically") ||
+            containsPhrase("how you generally") ||
+            (hasPolitePrefix && containsPhrase("how you"))
+
+        if hasHabitualFraming && hasWorkMethodAction {
+            return true
+        }
+
+        // 2. Operating method description: "how would you describe the way you <action>" / "the way you <action>"
+        let hasOperatingMethodFraming = containsPhrase("the way you") ||
+            containsPhrase("how would you describe the way you") ||
+            containsPhrase("describe the way you")
+
+        if hasOperatingMethodFraming && hasWorkMethodAction {
+            return true
+        }
+
+        // 3. Approach or style framing: "what is your approach to...", "how would you describe your working style"
+        let hasWorkingStylePhrase = containsPhrase("working style") ||
+            containsPhrase("work style") ||
+            containsPhrase("style of working")
+
+        let hasApproachPhrase = containsPhrase("your approach to") ||
+            containsPhrase("your approach")
+
+        let hasSelfDirectedApproachInquiry = containsPhrase("what is your") ||
+            containsPhrase("how would you describe") ||
+            containsPhrase("describe your") ||
+            containsPhrase("tell me about your")
+
+        if hasWorkingStylePhrase && (hasSelfDirectedApproachInquiry || containsPhrase("what is your") || containsPhrase("how would you describe")) {
+            return true
+        }
+
+        if hasApproachPhrase && hasSelfDirectedApproachInquiry && (hasWorkMethodAction || containsPhrase("approach to")) {
+            return true
+        }
+
+        return false
+    }
+
     // MARK: - Personal Experience Signals
 
     var isPersonalExperience: Bool {
+        if isWorkingStylePersonalExperience {
+            return true
+        }
+
         let experiencePhrases = [
             "what systems have you used",
             "what erp systems have you used",

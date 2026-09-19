@@ -840,4 +840,86 @@ final class QuestionRouterTests: XCTestCase {
 
         assertParaphraseCases(testCases)
     }
+
+    // MARK: - Working-Style / Operating-Method Integration Regression Tests
+
+    func testWorkingStyleQuestionsRouteToPersonalExperience() {
+        let positiveWorkingStylePrompts = [
+            "How do you normally work across different teams?",
+            "How do you manage stakeholders?",
+            "How do you organise your work when several areas need attention?",
+            "How would you describe the way you support operations?",
+            "How do you coordinate with different functions and teams?",
+            "How do you organize your workload?",
+            "How do you prioritize competing tasks?",
+            "How do you prioritise competing tasks?",
+            "What's your approach to working with different teams?",
+            "How would you describe your working style?"
+        ]
+
+        for prompt in positiveWorkingStylePrompts {
+            let route = router.classify(prompt)
+            XCTAssertEqual(
+                route.primary,
+                .personalExperience,
+                "Working-style prompt '\(prompt)' must classify as personalExperience, got \(route.primary)"
+            )
+        }
+    }
+
+    func testPrecedenceMaintainsPrimaryOverWorkingStyle() {
+        // Scenario outranks personalExperience
+        let scenarioPrompt = "How would you handle a supplier delay affecting a critical customer order?"
+        let scenarioRoute = router.classify(scenarioPrompt)
+        XCTAssertEqual(scenarioRoute.primary, .scenario, "Scenario must outrank personalExperience")
+
+        // Hypothetical outranks personalExperience
+        let hypotheticalPrompt = "How would you approach your first 90 days in this role?"
+        let hypotheticalRoute = router.classify(hypotheticalPrompt)
+        XCTAssertEqual(hypotheticalRoute.primary, .hypothetical, "Hypothetical future-role must outrank personalExperience")
+
+        // Behavioural outranks personalExperience
+        let behaviouralPrompt = "Tell me about a time you had to manage competing priorities."
+        let behaviouralRoute = router.classify(behaviouralPrompt)
+        XCTAssertEqual(behaviouralRoute.primary, .behavioural, "Behavioural past example must outrank personalExperience")
+
+        // GapBridge outranks personalExperience
+        let gapPrompt = "Have you used SAP?"
+        let gapRoute = router.classify(gapPrompt)
+        XCTAssertEqual(gapRoute.primary, .gapBridge, "GapBridge boundary must outrank personalExperience")
+
+        // Direct verified personal experience remains personalExperience
+        let directExpPrompt = "What ERP systems have you used?"
+        let directExpRoute = router.classify(directExpPrompt)
+        XCTAssertEqual(directExpRoute.primary, .personalExperience, "Direct experience inquiry must remain personalExperience")
+    }
+
+    func testAdversarialAndFactualQuestionsDoNotOverRouteToPersonalExperience() {
+        let factualQuestions = [
+            "How is inventory turnover calculated?",
+            "What is forecast accuracy?",
+            "What does ERP stand for?",
+            "How many warehouses did you support?",
+            "Why do companies use WMS?"
+        ]
+
+        for query in factualQuestions {
+            let route = router.classify(query)
+            XCTAssertEqual(
+                route.primary,
+                .factualBackground,
+                "Factual/calculation question '\(query)' must not be routed to personalExperience, got \(route.primary)"
+            )
+        }
+
+        // Scenario with urgent stakeholder requests must route to scenario, not personalExperience
+        let conflictPrompt = "How would you handle a conflict between two urgent stakeholder requests?"
+        let conflictRoute = router.classify(conflictPrompt)
+        XCTAssertEqual(
+            conflictRoute.primary,
+            .scenario,
+            "Urgent disruption scenario '\(conflictPrompt)' must classify as scenario, got \(conflictRoute.primary)"
+        )
+    }
 }
+
