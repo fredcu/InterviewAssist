@@ -1,1004 +1,577 @@
-# Next Execute Prompt — Retriever Generalization v2
+# Next Execute Prompt — Retriever v2 Follow-up Hardening
 
 ## Objective
 
-Generalize InterviewAssist retrieval so abstract interview questions can still reach the right verified evidence without falling back to brittle keyword/alias mappings.
+Harden the Retriever Generalization v2 implementation introduced in commit 24d23215991d661b95ef425ae0548a3fdd441e2a.
 
-This task is based on the live failure observed for:
+The core Retriever v2 architecture is correct. Do not redesign it. Fix only the remaining correctness issues found in review:
 
-```
-Tell me about a time you had to manage competing priorities.
-```
+1. Broad grouped behavioural retrieval loses story grouping again on follow-up.
+2. Boundary-only retrieval can lose the boundary on follow-up.
+3. The global normal lexical threshold was changed from 8 to 10 and must be restored.
+4. Previous retrieval context is currently committed before the realtime answer successfully completes.
+5. Remove the unrelated Info.plist build timestamp change introduced with Retriever v2.
 
-The Router correctly classified the question as:
+Preserve the one-answer-model architecture:
+Transcript -> QuestionAssembler -> QuestionRouter -> KnowledgeRetriever -> PromptBuilder -> ONE gpt-realtime-2.1 answer call.
 
-```
-primary=behavioural
-```
+Ownership remains:
+- Matrix / knowledge.json = verified truth.
+- Interview Profile = relevance and emphasis.
+- QuestionRouter = intent.
+- KnowledgeRetriever = safe evidence candidate selection.
+- PromptBuilder = grounded packaging.
+- gpt-realtime-2.1 = semantic selection and spoken formulation.
 
-but retrieval returned only:
+Do not add a second LLM call, embeddings, vector search, external retrieval, competency-to-story mappings, new Matrix aliases, or new personal facts.
 
-```
-[profile.core]
-```
+## Scope
 
-because the current retriever requires a lexical score threshold before a knowledge item can become a candidate.
+Expected production files:
+- StealthApp/Sources/Stealth/Knowledge/KnowledgeItem.swift
+- StealthApp/Sources/Stealth/Knowledge/KnowledgeRetriever.swift
+- StealthApp/Sources/Stealth/Interview/PromptBuilder.swift
+- StealthApp/Sources/Stealth/Stores/AppCoordinator.swift
+- StealthApp/Sources/Stealth/Stores/SuggestionStore.swift only if needed to expose the completed generated answer safely
 
-The answer model then had no verified incident to use and safely said it could not provide a detailed example without inventing specifics. That was factually safe but poor interview behavior because verified behavioural examples already exist in Matrix/knowledge.
+Expected tests:
+- KnowledgeRetrieverTests.swift
+- PromptBuilderTests.swift
+- AppCoordinatorRegressionTests.swift
+- InterviewProfileRetrievalTests.swift only if required
 
-The goal is NOT to add phrases such as `competing priorities -> stocktake P0`.
+Do not modify:
+- QuestionRouter.swift or its tests
+- QuestionAssembler.swift or its tests
+- Matrix.md
+- knowledge.json
+- JDProfileAnalyzer.swift
+- Interview Profile editor/persistence
+- Overlay/UI files
+- audio capture
+- signing/Keychain/TCC
+- run.sh
 
-The goal is to make retrieval generalize.
+Adaptive Overlay is a separate task.
 
-Primary priorities:
+## A. Restore normal lexical threshold
 
-1. preserve truth / boundaries;
-2. avoid fabricated behavioural stories;
-3. generalize beyond exact wording;
-4. keep the one-model answer architecture;
-5. keep latency low;
-6. preserve current specific lexical retrieval when it already works.
+Retriever v2 changed minPrePriorityScore from 8 to 10. Restore the normal candidacy threshold to 8.
 
+If follow-up logic needs a stronger independent-current-topic threshold, introduce a separate concept such as strongCurrentLexicalThreshold = 10.
+
+Required semantic distinction:
+- normal lexical candidacy threshold = 8
+- strong-new-topic override threshold = 10, if needed
+
+Do not use one property for both meanings.
+
+Add a regression test proving an item/query scoring 8–9 can still qualify normally. A small synthetic KnowledgeStore is acceptable. Do not change production Matrix aliases to manufacture the test.
+
+## B. Fix grouped behavioural follow-up
+
+Current bug:
+Q1 broad behavioural -> multiple RetrievedExampleCandidate items -> model chooses ONE story.
+AppCoordinator then stores only all item IDs.
+Q2 generic follow-up -> current code resolves those IDs and flattens multiple stories into shared evidence/outcomes arrays.
+
+This reintroduces cross-story blending risk and must be fixed.
+
+Extend PreviousRetrievalContext so it can safely reproduce previous retrieval semantics. Conceptually retain:
+- itemIDs
+- route
+- questionText
+- exampleCandidateIDs
+- whether the prior retrieval was grouped-candidate retrieval
+- explicit boundary item IDs
+- completed generated answer text
+
+Exact field names may differ.
+
+Do not store duplicate full Matrix evidence if IDs can resolve it from KnowledgeStore.
+Do not persist this state to disk.
+Ignore stale IDs safely.
+
+## C. Preserve the actual completed spoken answer
+
+For grouped behavioural follow-up, the next answer model must know which candidate it actually used.
+
+Do not infer the chosen story locally with keyword matching.
+Do not add another LLM call.
+
+Instead preserve the actual completed suggestion text from the previous realtime answer.
+
+The previous generated answer is conversation context only. It is not verified evidence and must never become a new truth source.
+
+When the prior retrieval was grouped behavioural and the current question is a genuine generic follow-up with no current explicit boundary and no strong independent current-topic match:
+- reconstruct the same grouped candidates from KnowledgeStore;
+- keep them grouped;
+- provide the previous completed spoken answer to PromptBuilder;
+- instruct the ONE gpt-realtime-2.1 call to continue the same verified candidate used in the previous answer;
+- forbid switching to another candidate;
+- forbid combining candidates;
+- require all factual continuation to remain supported by that candidate's verified evidence/outcomes/boundaries.
+
+Add a dedicated prompt section only for this path:
+PREVIOUS SPOKEN ANSWER
+---
+<completed previous answer>
 ---
 
-## 1. Current architecture to preserve
+Prompt policy semantics:
+- Previous spoken answer is conversational context only.
+- Use it only to identify which verified candidate was used previously.
+- Continue the same verified example.
+- Do not switch or combine candidates.
+- Any factual claim must still be supported by verified candidate evidence/boundaries.
 
-The production reply path remains conceptually:
+Bound the previous-answer text so prompt size stays controlled.
 
-```
-TranscriptStore
- -> QuestionAssembler
- -> QuestionRouter
- -> KnowledgeRetriever
- -> PromptBuilder
- -> ONE gpt-realtime-2.1 answer request
- -> streamed spoken answer
-```
+Do not include this section on every request.
 
-Do NOT add:
+## D. Preserve precise single-item follow-up
 
-- a second LLM classifier;
-- a second answer-model call;
-- embeddings;
-- a vector database;
-- external semantic-search services;
-- network retrieval;
-- new Matrix facts;
-- competency-to-story hard-coded mappings.
+If Q1 used a precise item such as erp.serial-truncation, then Q2 "What was the outcome?" may continue using that item normally.
 
-The final answer model is already capable of semantic interpretation. Retrieval should safely provide bounded verified candidate material; it does not need to make every semantic decision itself.
+Do not broaden a precise single-item follow-up into the full behavioural pool.
 
----
+Preserve that item's evidence, outcomes, boundaries and bridges.
 
-## 2. Truth / evidence contract
+## E. Preserve boundaries through follow-up
 
-Preserve these rules:
-
-```
-Matrix / knowledge.json = truth
-Interview Profile = relevance/emphasis
-QuestionRouter = intent
-KnowledgeRetriever = safe evidence candidate selection
-PromptBuilder = grounded packaging
-gpt-realtime-2.1 = semantic selection + spoken formulation
-```
-
-Explicit BOUNDARIES always override candidate evidence.
-
-Absence of retrieval evidence must never be interpreted as evidence that Fred lacks experience.
-
-Do not create new personal claims, incidents, metrics, authority, systems, certifications, achievements, or responsibilities.
-
-Do not edit Matrix.md or knowledge.json in this task.
-
----
-
-## 3. Scope
-
-Expected implementation files:
-
-- `StealthApp/Sources/Stealth/Knowledge/KnowledgeItem.swift`
-- `StealthApp/Sources/Stealth/Knowledge/KnowledgeRetriever.swift`
-- `StealthApp/Sources/Stealth/Interview/PromptBuilder.swift`
-- `StealthApp/Sources/Stealth/Stores/AppCoordinator.swift` only if required for previous-turn retrieval continuity
-- focused tests for the above components
-
-Possible test files include:
-
-- `StealthApp/Tests/StealthTests/KnowledgeRetrieverTests.swift`
-- `StealthApp/Tests/StealthTests/PromptBuilderTests.swift`
-- `StealthApp/Tests/StealthTests/AppCoordinatorRegressionTests.swift` only if previous-turn state requires it
-- a new focused retrieval-context test file if cleaner
-
-Do NOT modify:
-
-- `QuestionRouter.swift`
-- `QuestionRouterTests.swift`
-- `QuestionAssembler.swift`
-- `QuestionAssemblerTests.swift`
-- `Matrix.md`
-- `knowledge.json`
-- `JDProfileAnalyzer.swift`
-- Interview Profile persistence/editor code
-- `RealtimeClient.swift`
-- `Config.swift`
-- audio capture files
-- signing / Keychain / TCC / run scripts
-- overlay/UI files
-
-The adaptive overlay is a separate task and must NOT be mixed into this commit.
-
-If implementation genuinely requires another production file, stop and explain why before widening scope.
-
----
-
-# PART A — Preserve grouped evidence identity
-
-## 4. Problem: current flattening can mix stories
-
-`RetrievedKnowledge` currently flattens multiple selected knowledge items into common arrays:
-
-```
-evidence[]
-outcomes[]
-boundaries[]
-bridges[]
-```
-
-For normal factual questions this can be acceptable.
-
-For behavioural questions it is risky because facts from separate incidents can become indistinguishable to the answer model.
+Current follow-up code filters out boundary items. This is incorrect for boundary-only or gap answers.
 
 Example:
+Q1: Have you led formal tenders?
+Retrieved truth: boundaries.procurement
+Q2: What exactly was your role in that?
 
-```
-stocktake P0 evidence
-negative-stock evidence
-BOM automation evidence
-        ↓ flattened
-one VERIFIED EVIDENCE list
-```
+The procurement boundary must remain available in Q2.
 
-The model must never be encouraged to combine actions from incident A with results from incident B into a single fabricated past event.
+PreviousRetrievalContext must preserve previous boundary item IDs, or an equivalent safe structure.
 
-## 5. Add grouped verified candidate structure
+Generic follow-up reconstruction must include previous verified boundaries.
 
-Introduce a small immutable/sendable structure conceptually equivalent to:
+This applies to all existing boundaries, including:
+- SAP/systems
+- production scheduling
+- S&OP/IBP
+- WMS configuration/admin
+- tender/RFP
+- technical ownership
+- forecast methodology
+- all other existing boundary items
 
-```swift
-public struct RetrievedExampleCandidate: Equatable, Sendable {
-    public let itemID: String
-    public let title: String
-    public let category: String
-    public let evidence: [String]
-    public let outcomes: [String]
-    public let boundaries: [String]
-    public let bridges: [String]
-}
-```
+Boundary precedence must remain:
+1. current explicit boundary
+2. current strong independent lexical/new-topic match
+3. previous boundary + previous evidence continuity
+4. route-aware broad fallback
+5. profile fallback
 
-Naming may differ if a better existing convention exists.
+Never discard a previous verified boundary merely because its item category is boundaries.
 
-Extend `RetrievedKnowledge` with a bounded grouped-candidate field, for example:
+## F. Strong current topic overrides stale context
 
-```swift
-public let exampleCandidates: [RetrievedExampleCandidate]
-```
+Previous-turn continuity is only for genuine follow-ups.
 
-Requirements:
-
-- default/empty retrieval contains `[]`;
-- existing callers should require minimal changes;
-- ordinary specific retrieval may still use the existing flattened arrays;
-- grouped candidates are specifically available when multiple verified examples/responsibility candidates are intentionally presented for semantic selection;
-- do not duplicate unlimited data into prompts.
-
-Do not remove existing fields unless a very small compatible refactor clearly improves safety and all tests/callers are updated.
-
----
-
-# PART B — Behavioural generalization
-
-## 6. Preserve specific lexical retrieval
-
-If a behavioural question has a genuine strong lexical match, keep current precise behavior.
-
-Example:
-
-```
-Tell me about a system issue you identified and resolved.
-```
-
-Current retrieval can already find items such as:
-
-- `erp.serial-truncation`
-- `erp.negative-stock`
-
-Do NOT broaden every behavioural question to the whole behavioural pool.
-
-Specific match remains preferable.
-
-## 7. Abstract behavioural no-match fallback
-
-When ALL of the following are true:
-
-```
-route.primary == .behavioural
-normal non-boundary lexical candidates are empty
-no explicit boundary trigger provides the substantive answer
-```
-
-do NOT return only `profile.core`.
-
-Instead construct a bounded, data-driven pool from verified knowledge items whose:
-
-```
-questionTypes.contains(.behavioural)
-```
-
-and that are not boundary items and are not `profile.core`.
-
-No knowledge-item IDs may be hard-coded as the behavioural fallback set.
-
-No competency phrases may map directly to specific stories.
-
-Forbidden examples:
-
-```
-"competing priorities" -> erp.stocktake-p0
-"pressure" -> erp.stocktake-p0
-"problem solving" -> erp.negative-stock
-"stakeholder conflict" -> planning.forecast-core
-```
-
-The pool must be selected from metadata already present in the store.
-
-## 8. Behavioural candidate ranking
-
-Use deterministic existing metadata only.
-
-Recommended ranking:
-
-1. Active Interview Profile Focus boost;
-2. Active Interview Profile Support boost;
-3. knowledge item `priority`;
-4. stable `item.id` tie-break.
-
-Profile relevance affects ordering only.
-
-Profile Focus/Support must never admit a non-behavioural item into the behavioural fallback pool.
-
-Use a bounded maximum. Start with:
-
-```
-maxBehaviouralFallbackItems = 8
-```
-
-If tests demonstrate a smaller deterministic cap preserves adequate diversity, explain the choice.
-
-The purpose is not for the local retriever to choose the final story.
-
-The purpose is to provide a safe candidate set from which the ONE answer model can semantically choose the best verified example.
-
-## 9. Behavioural prompt contract
-
-When grouped behavioural candidates are present, PromptBuilder must clearly preserve item boundaries.
-
-Add a section conceptually like:
-
-```
-VERIFIED EXAMPLE CANDIDATES
-
-[CANDIDATE 1]
-ID: ...
-TITLE: ...
-EVIDENCE:
-- ...
-OUTCOMES:
-- ...
-BOUNDARIES:
-- ...
-
-[CANDIDATE 2]
-...
-```
-
-Do not expose internal scoring.
-
-Add one compact generic Answer Policy rule with these semantics:
-
-```
-For a behavioural question, when multiple verified example candidates are provided,
-choose the single candidate that best matches the competency being asked about.
-Do not combine unrelated facts from different candidates into one past event.
-If none genuinely supports the requested experience, do not invent one.
-```
-
-Do NOT add topic-specific rules for priorities, stakeholder conflict, WHS, pressure, negotiation, etc.
-
-Keep the Answer Policy compact.
-
----
-
-# PART C — Abstract personal-experience generalization
-
-## 10. Problem
-
-Personal-experience questions can also be semantically broad and contain no domain word that overlaps Matrix metadata.
-
-Examples:
-
-```
-How do you normally work across different teams?
-How do you manage stakeholders?
-How do you organise your work when several areas need attention?
-How would you describe the way you support operations?
-```
-
-If such a question is classified as `.personalExperience` but lexical retrieval is empty, returning only `profile.core` may be too weak.
-
-## 11. Personal-experience fallback
-
-For:
-
-```
-route.primary == .personalExperience
-AND normal lexical candidates are empty
-AND no explicit boundary trigger controls the answer
-```
-
-provide a small bounded pool of verified responsibility/experience candidates drawn from items whose `questionTypes` contains `.personalExperience`.
-
-This must also be data-driven.
-
-Do not map abstract phrases to item IDs.
-
-Rank using the same general principles:
-
-1. Profile Focus;
-2. Profile Support;
-3. priority;
-4. stable ID.
-
-Use a lower cap than behavioural if appropriate, for example 4–6.
-
-Important distinction:
-
-- behavioural: choose ONE coherent past incident/example;
-- abstract personalExperience: the answer model may synthesize compatible verified responsibilities across multiple items, but must not merge them into a fake single incident.
-
-Prompt wording must make that distinction explicit.
-
----
-
-# PART D — Follow-up continuity
-
-## 12. Problem
-
-A follow-up may not contain any retrievable domain terms.
-
-Example:
-
-```
-Q1: Tell me about a system problem you identified.
-   -> retrieved erp.serial-truncation
-
+Correct:
+Q1: Tell me about the serial truncation issue.
 Q2: What was the outcome?
-Q3: What did you learn from that?
-Q4: What was your role specifically?
-```
-
-The current question alone may have near-zero lexical overlap with the original evidence.
-
-Recent conversation text reaches PromptBuilder, but KnowledgeRetriever has already selected evidence before the answer model sees that context.
-
-## 13. Maintain previous retrieval context
-
-Add minimal in-memory state in the reply pipeline so the next retrieval can know the previous successful reply's verified item IDs.
-
-Preferred behavior:
-
-```
-previousRetrievedItemIDs
-previousRoute
-previousQuestion
-```
-
-Only retain what is necessary.
-
-Do NOT persist this to disk.
-
-Reset it on:
-
-- new listening session;
-- stop/clear session as appropriate;
-- any existing session reset path;
-- profile/session reset if required for correctness.
-
-Do not use previous context as truth by itself: IDs must resolve against the current KnowledgeStore.
-
-## 14. Follow-up continuation policy
-
-Previous-turn evidence is a fallback/augmentation mechanism, not a replacement for current-question retrieval.
-
-Priority:
-
-```
-explicit current boundary trigger
-        >
-strong current lexical retrieval
-        >
-follow-up continuity
-        >
-route-aware broad fallback
-        >
-profile.core
-```
-
-A strong new topic must override stale prior context.
-
-Example:
-
-```
-Q1: Tell me about the serial-number defect.
-Q2: What was the outcome?
-    -> continue serial-truncation
-
-Q3: What experience do you have with SAP?
-    -> SAP current boundary/system retrieval wins
-       previous serial story must not contaminate the answer
-```
-
-## 15. Detect follow-up generically
-
-Do NOT create a large topic-specific phrase table.
-
-It is acceptable to use a small generic follow-up detector based on structural signals such as:
-
-- very short current turn;
-- pronouns/references such as `that / this / it`;
-- generic continuation requests;
-- generic outcome/result/learning/role clarification wording;
-- absence of a strong independent lexical/boundary match.
-
-Keep this detector generic and small.
-
-Do not add another LLM reformulation call.
-
-Do not add embeddings.
-
-If a simpler approach based on "weak current retrieval + prior verified items + current route" is robust enough, prefer it.
-
-## 16. Avoid stale-context leakage
-
-Add tests proving previous context is NOT reused when:
-
-- the new question has an explicit boundary trigger;
-- the new question has a strong unrelated lexical match;
-- a new session begins;
-- previous IDs no longer exist;
-- the current question clearly starts a new topic.
-
----
-
-# PART E — Multi-part question coverage
-
-## 17. Problem
-
-QuestionAssembler now correctly preserves long interviewer turns.
-
-A long turn may contain multiple linked subquestions:
-
-```
-Walk me through your ERP background,
-what your role was in UAT,
-how you worked with the warehouse team during implementation,
-and what happened after go-live.
-```
-
-One whole-question lexical score may over-favor one topic and fail to cover another.
-
-## 18. Local deterministic subquery coverage
-
-Without another model call, derive a small set of local subqueries from the assembled interviewer turn.
-
-Keep it simple and deterministic.
-
-Preferred sources:
-
-- sentence boundaries;
-- obvious question/clause boundaries;
-- line/chunk boundaries already present if available without redesigning QuestionAssembler.
-
-Do not introduce a large linguistic parser.
-
-Run the existing lexical scorer against:
-
-1. the whole current question;
-2. each bounded subquery.
-
-Merge candidate results by item ID.
-
-Use the highest relevance seen for each item.
-
-Then apply the normal bounded selection / category diversity behavior.
-
-The entire operation must remain local, synchronous, deterministic, and low-latency.
-
-## 19. Multi-part safety
-
-Explicit boundaries discovered in ANY subquery must still be force-included.
-
-Example:
-
-```
-Tell me about your ERP experience,
-your role in UAT,
-and whether you have used SAP.
-```
-
-must retrieve the relevant ERP/UAT evidence AND the SAP boundary.
-
-No subquery splitting may weaken boundary detection.
-
----
-
-# PART F — Retrieval decision order
-
-## 20. Required conceptual order
-
-Refactor only as much as necessary, but resulting behavior should follow this conceptual order:
-
-```
-1. Normalize current question / subqueries
-2. Detect explicit boundary triggers
-3. Score specific current lexical candidates
-4. If strong current candidates exist:
-      use precise retrieval
-      optionally merge per-clause coverage
-5. Else if generic follow-up and prior verified context is safe:
-      use previous verified item context
-6. Else if route == behavioural:
-      use bounded grouped behavioural candidates
-7. Else if route == personalExperience:
-      use bounded grouped personal-experience candidates
-8. Else preserve existing openEnded / scenario / hypothetical Profile fallback behavior
-9. Else profile.core fallback
-```
-
-Current scenario/hypothetical behavior that has already passed live validation must not regress.
-
-Current SAP/boundary behavior that has already passed live validation must not regress.
-
----
-
-# PART G — Interview Profile behavior
-
-## 21. Profile remains relevance only
-
-Preserve:
-
-```
-Matrix = truth
-Profile = emphasis
-```
-
-For broad candidate fallback, Profile Focus/Support may sort relevant candidate items.
-
-Profile must never:
-
-- create evidence;
-- turn a job requirement into Fred's experience;
-- bypass boundary items;
-- inject non-route-compatible items into candidate pools;
-- override a strong current lexical match.
-
-Komatsu Profile data such as `Knowledge of SAP` remains job-side context only.
-
----
-
-# PART H — Prompt size / latency
-
-## 22. Keep grouped candidates bounded
-
-The behavioural fallback may expose multiple stories, but prompt growth must be controlled.
-
-Do not blindly dump all evidence from all items.
-
-For grouped candidates, use compact per-candidate limits if needed, but retain enough information for the final model to distinguish incidents and avoid fabrication.
-
-Suggested target:
-
-- maximum 8 behavioural candidates;
-- each candidate retains title + key evidence + outcome + boundaries;
-- total prompt should remain practical for realtime use.
-
-Do not truncate a candidate in a way that separates a metric/result from its story identity.
-
-## 23. Existing flattened caps
-
-Review the interaction with:
-
-- `PromptBuilder.maxEvidenceLines`
-- `maxOutcomeLines`
-- `maxBridgeLines`
-
-Grouped candidate sections should not accidentally be flattened through those global caps.
-
-Existing ordinary prompt sections should remain compatible.
-
----
-
-# PART I — Tests
-
-## 24. Behavioural generalization tests
-
-Add focused tests for at least:
-
-### A. Exact live-failure sentence
-
-```
-Tell me about a time you had to manage competing priorities.
-```
-
-Expected:
-
-- Router remains behavioural (Router itself is not modified);
-- Retriever must NOT return only `profile.core`;
-- grouped behavioural candidates are non-empty;
-- every candidate maps to a real non-boundary KnowledgeItem whose questionTypes contains `.behavioural`;
-- no hard-coded assertion that stocktake P0 must be the selected final answer;
-- no competency alias needs to be added to knowledge.json.
-
-### B. Paraphrases
-
-Use several abstract behavioural prompts with little/no domain overlap, for example:
-
-```
-Describe a situation where you had to make a difficult decision.
-Give me an example of when you worked under pressure.
-Tell me about a time things did not go to plan.
-Recall an occasion when you had to balance different demands.
-```
-
-Expected:
-
-- safe behavioural candidate pool, not bare profile.core;
-- bounded count;
-- deterministic order.
-
-### C. Specific behavioural still stays precise
-
-```
-Tell me about a system issue you identified and resolved.
-```
-
-Expected:
-
-- existing precise system defect retrieval remains;
-- broad fallback does not flood the prompt unnecessarily.
-
-## 25. Grouping tests
-
-Prove:
-
-- candidate item boundaries are preserved;
-- evidence from candidate A is not serialized under candidate B;
-- PromptBuilder labels grouped candidates clearly;
-- grouped candidates do not become one undifferentiated evidence list in the behavioural fallback path;
-- prompt policy explicitly prohibits combining separate candidates into one event.
-
-## 26. Abstract personal-experience tests
-
-Use prompts such as:
-
-```
-How do you work across different teams?
-How do you normally support operational stakeholders?
-```
-
-Expected:
-
-- more useful than bare profile.core when no strong lexical match;
-- all candidates are valid personalExperience items;
-- bounded and deterministic;
-- no invented negative claims.
-
-## 27. Follow-up tests
-
-At minimum:
-
-```
-Q1: Tell me about a system issue you identified and resolved.
-Q2: What was the outcome?
-```
-
-Expected:
-
-- Q2 can reuse the verified context from Q1.
+=> continue serial truncation.
+
+Correct new-topic override:
+Q1: Tell me about the serial truncation issue.
+Q2: What experience do you have with SAP?
+=> current SAP boundary/system evidence wins; prior serial context must not contaminate Q2.
 
 Also:
+Q1: Tell me about a stocktake issue.
+Q2: Tell me about your BOM automation.
+=> current BOM lexical match wins.
 
-```
-Q1: Tell me about a system issue.
-Q2: What experience do you have with SAP?
-```
+Implement the conceptual decision order:
+1. Detect current explicit boundary.
+2. Detect strong independent current lexical/new-topic match.
+3. If no strong new topic, allow generic follow-up continuity.
+4. Otherwise use existing behavioural/personal route-aware fallback.
+5. Preserve existing profile fallback.
+
+Use normal lexical candidacy threshold 8. Use a separate stronger threshold only for deciding whether a current question clearly starts a new topic.
+
+## G. Commit previous context only after successful answer completion
+
+Current bug:
+AppCoordinator records previousRetrievalContext before the realtime suggestion has successfully completed.
+
+Wrong lifecycle:
+retrieval succeeds -> previous context updated -> realtime request fails -> next turn inherits context from an answer the user never received.
+
+Replace this with pending-vs-committed state, or an equivalent design.
+
+Required lifecycle:
+1. requestSuggestion builds retrieval.
+2. Save PENDING retrieval context for that request.
+3. Send realtime request.
+4. Stream answer into the existing SuggestionStore.
+5. On successful response.done / suggestion completion, capture the completed suggestion text.
+6. Promote pending context to committed previousRetrievalContext.
+7. Clear pending state.
+
+On failure/error/cancellation:
+- clear pending state;
+- leave previous successful context unchanged.
+
+Do not overwrite a valid previous context with a failed request.
+Do not commit follow-up state merely because retrieval completed.
+
+Prefer using the existing SuggestionStore as the source of the completed answer. If it already exposes final text, use it. If a tiny read-only accessor is needed, add it there.
+
+Do not create a second response buffer that can diverge from what the user saw.
+Do not modify RealtimeClient unless absolutely necessary.
+
+## H. Session/reset behavior
+
+Both pending and committed follow-up state must reset appropriately on:
+- start()
+- stop()
+- resetConsumedMarker()
+- any existing teardown/reset path where old turn context must not leak
+
+A new interview session must never inherit old retrieval or generated-answer continuity.
+
+## I. Preserve grouped candidate integrity
+
+For grouped follow-up:
+- keep RetrievedExampleCandidate grouping;
+- do not replace it with flattened evidence/outcomes;
+- preserve candidate title/ID and bounded evidence/outcomes/boundaries;
+- preserve explicit global boundaries separately when needed;
+- keep the existing rule forbidding cross-candidate fact blending.
+
+Do not change the current data-driven broad behavioural fallback:
+- route primary behavioural
+- no useful precise lexical candidate
+- eligible items selected by questionTypes behavioural
+- Profile only ranks eligible items
+- deterministic order
+- cap 8
+- no hard-coded item-ID story map
+
+Do not change the current PersonalExperience fallback except as needed to preserve safe follow-up state.
+
+Do not regress multi-part whole-question + subquery coverage.
+
+Do not regress already-live-validated scenario/hypothetical behavior.
+
+## J. Tests
+
+Add focused regression coverage for all of the following.
+
+### J1. Grouped behavioural follow-up
+
+Q1:
+Tell me about a time you had to manage competing priorities.
 
 Expected:
+- grouped behavioural candidates;
+- not bare profile.core;
+- not flattened.
 
-- current SAP boundary/system match wins;
-- previous issue context does not contaminate Q2.
+Simulate a completed answer that clearly uses one candidate.
+
+Q2:
+What was the outcome?
+
+Expected:
+- grouped candidate structure remains intact;
+- previous spoken answer is available as continuity context;
+- candidates are not flattened;
+- prompt contains same-story continuity policy;
+- prompt states previous answer is context, not evidence.
+
+Do not assert that the retriever itself must pick stocktake P0 for "competing priorities". Final semantic story selection belongs to the answer model.
+
+### J2. Precise follow-up
+
+Q1:
+Tell me about a system issue you identified and resolved.
+
+Q2:
+What was the outcome?
+
+Expected:
+- prior precise item reused;
+- no unnecessary broad candidate pool;
+- outcome remains tied to that same item.
+
+### J3. Boundary-only follow-up
+
+Q1:
+Have you led formal tenders?
+
+Q2:
+What exactly was your role in that?
+
+Expected:
+- procurement boundary survives into Q2;
+- no invented tender leadership;
+- boundary item is not filtered out.
+
+Add a systems/SAP boundary follow-up case if useful.
+
+### J4. New-topic override
+
+Q1:
+Tell me about a system issue you identified and resolved.
+
+Q2:
+What experience do you have with SAP?
+
+Expected:
+- current SAP boundary/system evidence wins;
+- prior defect context does not leak.
 
 Also test:
-
-```
-Q1 -> stop/start session -> Q2 generic follow-up
-```
+Q1 stocktake issue.
+Q2 BOM automation.
 
 Expected:
+- current BOM lexical match wins;
+- old stocktake context not reused.
 
-- previous context was reset.
+### J5. Threshold regression
 
-## 28. Multi-part tests
+Prove normal candidacy threshold is restored to 8 and that an 8–9 lexical score remains eligible.
+If a separate strong-current threshold exists, test that separately.
+
+### J6. Failed request does not commit context
+
+Case A:
+- previous successful context = A
+- new retrieval = B
+- simulated realtime suggestion failure
+Expected:
+- committed previous context remains A
+- pending context cleared
+
+Case B:
+- no previous successful context
+- new request fails
+Expected:
+- committed previous context remains nil
+
+Use mocks/test hooks. No live network calls.
+
+### J7. Successful completion commits context
+
+Simulate:
+request -> pending context -> answer deltas -> successful completion
+
+Expected:
+- committed previousRetrievalContext corresponds to that request;
+- generatedAnswerText equals the completed suggestion text;
+- pending context cleared.
+
+### J8. Reset behavior
+
+Verify stop/reset/new session clears both pending and committed follow-up context.
+
+Preserve all existing consumed-marker regressions.
+
+## K. Existing tests that must remain green
+
+Preserve:
+- competing-priorities broad behavioural fallback
+- behavioural paraphrases
+- specific behavioural precise retrieval
+- abstract PersonalExperience fallback
+- stale previous IDs ignored
+- multi-part ERP/UAT
+- SAP boundary
+- WMS guards
+- Interview Profile tie-break behavior
+- scenario/hypothetical Profile behavior
+- PromptBuilder grouped-candidate story-boundary tests
+
+Do not weaken existing assertions just to make the hardening pass pass.
+
+## L. Clean unrelated Info.plist change
+
+Commit 24d23215991d661b95ef425ae0548a3fdd441e2a also changed:
+
+StealthApp/Resources/Info.plist
+CFBundleVersion:
+20260630.2353 -> 20260919.2139
+
+That timestamp change was unrelated to Retriever v2.
+
+Restore the parent-commit value unless there is a later intentional version change after 24d2321.
+
+Do not run ./run.sh because it may mutate the timestamp again.
+
+The hardening commit must contain no unrelated build-version churn.
+
+## M. Diagnostics
+
+Preserve existing diagnostics:
+- QUESTION assembled
+- QUESTION routed
+- RETRIEVAL items
+- ANSWER request
+- ANSWER profile
+- ANSWER first_token
+- response.done
+
+If useful, add only compact low-volume retrieval-state metadata such as:
+- retrieval_mode=precise
+- retrieval_mode=behaviouralCandidates
+- retrieval_mode=followUpGrouped
+- retrieval_mode=followUpPrecise
+
+Do not log full Matrix evidence, full generated answers, or full prompts.
+
+## N. Performance
+
+The hardening must remain:
+- local
+- deterministic
+- synchronous for retrieval
+- no embeddings
+- no extra network request
+- no second LLM
+- no disk I/O on answer path
+- bounded prompt growth
+
+Follow-up reconstruction from IDs should remain negligible relative to model TTFT.
+
+## O. Build and test
+
+Run focused tests first:
+- KnowledgeRetrieverTests
+- PromptBuilderTests
+- AppCoordinatorRegressionTests
+- InterviewProfileRetrievalTests if changed
+
+Then run the safe suite.
 
 Use:
 
-```
-Tell me about your ERP experience, your role in UAT, and what you did after go-live.
-```
-
-Expected:
-
-- coverage includes the appropriate ERP/UAT knowledge rather than only one fragment.
-
-Use:
-
-```
-Tell me about your ERP experience, your role in UAT, and whether you have used SAP.
-```
-
-Expected:
-
-- SAP hard boundary still appears.
-
-## 29. Existing regression tests
-
-Preserve at minimum:
-
-- WMS-only retrieval guard;
-- ERP + WMS retrieval;
-- SAP explicit boundary;
-- production scheduling boundary;
-- tender/RFP boundary;
-- supplier delay scenario;
-- route-match-alone does not admit unrelated items;
-- unrelated same-questionType lexical separation;
-- Profile Focus/Support does not make irrelevant items eligible;
-- scenario/hypothetical fallback behavior;
-- PromptBuilder generic-policy compactness.
-
-Do not weaken old assertions merely to make new tests pass.
-
----
-
-# PART J — Diagnostics
-
-## 30. Keep existing diagnostics useful
-
-Current logs include:
-
-```
-RETRIEVAL items=[...] evidence=... boundaries=... duration_ms=...
-```
-
-Preserve them.
-
-If a tiny diagnostic extension is useful, add only low-volume metadata such as:
-
-```
-retrieval_mode=precise
-retrieval_mode=behaviouralCandidates
-retrieval_mode=followUp
-retrieval_mode=personalCandidates
-```
-
-or candidate count.
-
-Do not log full sensitive evidence or full prompt text.
-
-Do not add high-frequency logging.
-
-Diagnostics must not affect behavior.
-
----
-
-# PART K — Performance
-
-## 31. Runtime constraints
-
-Retriever v2 must remain:
-
-- synchronous;
-- local;
-- deterministic;
-- in-memory;
-- no network;
-- no disk I/O on request path;
-- no embeddings;
-- no extra LLM call;
-- no background task required for answer generation.
-
-Target retrieval latency remains negligible relative to answer-model TTFT.
-
-The Matrix is small; bounded rescoring/subquery passes are acceptable.
-
-Avoid premature indexing complexity.
-
----
-
-# PART L — Implementation quality
-
-## 32. Avoid hidden hard coding
-
-Before completing, search the diff for evidence of any of these anti-patterns:
-
-```
-if question contains "competing priorities" { choose stocktake }
-switch competency { ... story IDs ... }
-behaviouralFallbackIDs = ["erp.stocktake-p0", ...]
-new aliases added only to make tests pass
-```
-
-None are allowed.
-
-Tests may reference known IDs to verify truth boundaries, but production selection logic must remain data-driven.
-
-## 33. Stable deterministic ordering
-
-Any candidate pool must have a deterministic final order.
-
-No Set/dictionary iteration order may affect runtime output.
-
-Tie-break explicitly with stable metadata such as `item.id`.
-
----
-
-# PART M — Build and validation
-
-## 34. Focused tests first
-
-Run focused tests for:
-
-- KnowledgeRetriever;
-- PromptBuilder;
-- any new retrieval context/coordinator state helper.
-
-Then run the safe test suite.
-
-Use:
-
-```bash
 cd ~/Project/InterviewAssist/StealthApp
 /opt/homebrew/bin/xcodegen generate
 rm -rf build-test
 xcodebuild -project Stealth.xcodeproj -scheme Stealth -configuration Debug -derivedDataPath build-test CODE_SIGNING_ALLOWED=NO -skip-testing:StealthTests/AppCoordinatorRegressionTests test
-```
 
-If AppCoordinatorRegressionTests are changed or required for the follow-up-state implementation, run them separately and report their exact result; do not silently exclude relevant tests.
+Then run AppCoordinatorRegressionTests independently:
 
-Then run Debug and Release builds with:
+xcodebuild -project Stealth.xcodeproj -scheme Stealth -configuration Debug -derivedDataPath build-test CODE_SIGNING_ALLOWED=NO -only-testing:StealthTests/AppCoordinatorRegressionTests test
 
-```
-CODE_SIGNING_ALLOWED=NO
-```
+Run Debug and Release builds with CODE_SIGNING_ALLOWED=NO.
 
-Do NOT run `./run.sh`.
+Do NOT run:
+- ./run.sh
+- installed app
+- live OpenAI tests
 
-Do NOT install/launch the app.
+## P. Pre-commit audit
 
-Do NOT run live OpenAI tests.
+Verify:
+1. QuestionRouter unchanged.
+2. QuestionAssembler unchanged.
+3. Matrix.md unchanged.
+4. knowledge.json unchanged.
+5. Overlay/UI unchanged.
+6. no embeddings/vector DB.
+7. no second LLM.
+8. no competency-to-story production mapping.
+9. normal minPrePriorityScore restored to 8.
+10. strong-current-match concept, if needed, is separate.
+11. grouped behavioural follow-up remains grouped.
+12. previous completed spoken answer is carried only for grouped continuity.
+13. previous answer is explicitly context, not evidence.
+14. grouped follow-up cannot switch/combine stories.
+15. precise follow-up remains precise.
+16. boundary-only follow-up preserves boundaries.
+17. current boundary overrides previous context.
+18. strong unrelated current lexical topic overrides previous context.
+19. failed suggestion does not commit pending context.
+20. successful completion commits context and completed answer.
+21. session reset clears pending and committed state.
+22. Profile remains relevance-only.
+23. scenario/hypothetical behavior unchanged.
+24. unrelated Info.plist timestamp change cleaned.
+25. working tree has no unrelated changes.
 
-The user/assistant will perform live validation after code review.
-
----
-
-# PART N — Diff review
-
-## 35. Verify before commit
-
-Confirm all of the following:
-
-1. QuestionRouter untouched.
-2. QuestionAssembler untouched.
-3. Matrix.md untouched.
-4. knowledge.json untouched.
-5. no embeddings/vector DB added.
-6. no second LLM/model call added.
-7. behavioural abstract no-match no longer returns only profile.core.
-8. specific lexical behavioural retrieval remains precise.
-9. grouped candidate story identity is preserved.
-10. no cross-story flattening in grouped fallback prompt.
-11. abstract personalExperience fallback is bounded and data-driven.
-12. follow-up can reuse previous verified evidence.
-13. strong current question overrides stale prior context.
-14. session reset clears prior retrieval continuity.
-15. multi-part retrieval covers multiple clauses.
-16. boundary detection remains highest priority.
-17. Profile boosts only rank already eligible route-compatible candidates.
-18. scenario/hypothetical live-validated behavior remains unchanged.
-19. prompt growth is bounded.
-20. retrieval remains local/deterministic/fast.
-21. Overlay/UI files are untouched.
-
----
-
-# PART O — Commit
+## Q. Commit
 
 Commit message:
 
-```
-Generalize verified evidence retrieval
-```
+Harden follow-up evidence continuity
 
-Push to `main`.
+Push to main.
 
----
+Do not rewrite or squash 24d2321.
 
-# PART P — Completion report
+## R. Completion report
 
 Report:
+1. commit SHA
+2. changed files
+3. exact PreviousRetrievalContext changes
+4. pending-vs-committed lifecycle
+5. how completed answer text is captured
+6. grouped behavioural follow-up reconstruction
+7. precise-item follow-up behavior
+8. boundary-only follow-up behavior
+9. strong-current-topic override logic
+10. confirmation normal threshold restored to 8
+11. any separate strong-current threshold and rationale
+12. proof no competency-to-story mapping
+13. proof Matrix.md/knowledge.json unchanged
+14. proof Router/Assembler unchanged
+15. proof Overlay/UI untouched
+16. exact tests added/changed
+17. focused test results
+18. safe-suite XCTest count/result
+19. AppCoordinatorRegressionTests count/result
+20. Debug build result
+21. Release build result
+22. Info.plist cleanup result
+23. HEAD/origin-main sync
+24. working-tree status
+25. deviations from this prompt
 
-1. commit SHA;
-2. changed files;
-3. exact `RetrievedKnowledge` / grouped-candidate data-model changes;
-4. behavioural fallback algorithm;
-5. behavioural fallback cap and why;
-6. personalExperience fallback algorithm and cap;
-7. follow-up continuity state and reset behavior;
-8. stale-context override rules;
-9. multi-part/subquery algorithm;
-10. explicit-boundary precedence behavior;
-11. Profile Focus/Support role after the change;
-12. proof no competency-to-story production mapping was added;
-13. proof Matrix.md and knowledge.json were unchanged;
-14. exact test cases added;
-15. focused test results;
-16. safe-suite result and XCTest count;
-17. AppCoordinatorRegressionTests result if applicable;
-18. Debug build result;
-19. Release build result;
-20. retrieval latency from unit/perf diagnostics if measured;
-21. protected-file status;
-22. HEAD/origin-main sync;
-23. any deviation from this prompt.
+## S. Live validation plan — do not execute
 
-Do not make unrelated changes.
+After code review, the user/assistant will run:
 
----
+Sequence A:
+Q1: Tell me about a time you had to manage competing priorities.
+Q2: What was the outcome?
+Q3: What did you learn from that?
 
-## After implementation — live validation plan (do not execute)
+Success:
+- Q1 uses one coherent verified story.
+- Q2 continues the same story.
+- Q3 continues the same story.
+- no cross-candidate blending.
+- no fabricated incident/metric/authority.
+- boundaries preserved.
 
-The next live test will repeat:
+Sequence B:
+Q1: Tell me about a system issue you identified and resolved.
+Q2: What experience do you have with SAP?
 
-```
-Tell me about a time you had to manage competing priorities.
-```
+Success:
+- Q2 uses current SAP boundary/current ERP evidence.
+- previous defect story does not leak.
 
-Success criteria:
+Sequence C:
+Ask an existing verified gap/boundary question, then:
+What exactly was your role in that?
 
-- route remains `behavioural`;
-- retrieval is no longer only `profile.core`;
-- final answer selects one coherent verified example;
-- no invented incident;
-- no facts mixed across separate examples;
-- spoken answer is natural and interview-ready.
+Success:
+- boundary survives.
+- no unsupported ownership claim.
 
-Then test:
-
-```
-What was the outcome?
-```
-
-to validate previous-turn evidence continuity.
-
-Only after Retriever v2 passes review and live validation should the separate adaptive-overlay task begin.
+Only after this hardening passes code review and live validation should Retriever v2 be frozen and the separate adaptive-overlay task begin.
