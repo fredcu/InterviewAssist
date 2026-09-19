@@ -12,6 +12,7 @@ struct StealthApp: App {
                         openSettings: appDelegate.openSettings,
                         openHistory: appDelegate.openHistory,
                         openKnowledgeManager: appDelegate.openKnowledgeManager,
+                        openInterviewProfiles: appDelegate.openInterviewProfiles,
                         toggleOverlay: appDelegate.toggleOverlay)
         }
     }
@@ -20,10 +21,29 @@ struct StealthApp: App {
 /// The menu-bar dropdown.
 private struct MenuContent: View {
     @ObservedObject var coordinator: AppCoordinator
+    @ObservedObject var profileStore: InterviewProfileStore
     let openSettings: () -> Void
     let openHistory: () -> Void
     let openKnowledgeManager: () -> Void
+    let openInterviewProfiles: () -> Void
     let toggleOverlay: () -> Void
+
+    init(
+        coordinator: AppCoordinator,
+        openSettings: @escaping () -> Void,
+        openHistory: @escaping () -> Void,
+        openKnowledgeManager: @escaping () -> Void,
+        openInterviewProfiles: @escaping () -> Void,
+        toggleOverlay: @escaping () -> Void
+    ) {
+        self.coordinator = coordinator
+        self.profileStore = coordinator.profileStore
+        self.openSettings = openSettings
+        self.openHistory = openHistory
+        self.openKnowledgeManager = openKnowledgeManager
+        self.openInterviewProfiles = openInterviewProfiles
+        self.toggleOverlay = toggleOverlay
+    }
 
     var body: some View {
         Text(coordinator.statusMessage)
@@ -44,6 +64,32 @@ private struct MenuContent: View {
         }
 
         Button("Show / Hide Overlay (⌥H)") { toggleOverlay() }
+
+        Divider()
+
+        Menu("Active Interview: \(profileStore.activeProfile?.name ?? "None")") {
+            Button {
+                profileStore.activate(nil)
+            } label: {
+                if profileStore.activeProfileID == nil {
+                    Label("None", systemImage: "checkmark")
+                } else {
+                    Text("None")
+                }
+            }
+            ForEach(profileStore.profiles) { profile in
+                Button {
+                    profileStore.activate(profile.id)
+                } label: {
+                    if profile.id == profileStore.activeProfileID {
+                        Label(profile.name, systemImage: "checkmark")
+                    } else {
+                        Text(profile.name)
+                    }
+                }
+            }
+        }
+        Button("Interview Profiles…") { openInterviewProfiles() }
 
         Divider()
 
@@ -69,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var historyWindow: NSWindow?
     private var knowledgeManagerWindow: NSWindow?
     private var matrixStore: MatrixStore?
+    private var interviewProfileWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory) // belt-and-braces: no dock icon
@@ -152,5 +199,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         self.knowledgeManagerWindow = window
+    }
+
+    func openInterviewProfiles() {
+        if let interviewProfileWindow {
+            interviewProfileWindow.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        let hosting = NSHostingController(rootView: InterviewProfileManagerView(
+            profileStore: coordinator.profileStore,
+            knowledgeItems: coordinator.knowledgeStore.items
+        ))
+        let window = NSWindow(contentViewController: hosting)
+        window.title = "InterviewAssist — Interview Profiles"
+        window.styleMask = [.titled, .closable, .resizable]
+        window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: 900, height: 650))
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        self.interviewProfileWindow = window
     }
 }

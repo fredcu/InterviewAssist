@@ -7,19 +7,24 @@ public struct AnswerRequest: Sendable {
     public let question: AssembledQuestion
     public let route: QuestionRoute
     public let retrievedItemIDs: [String]
+    /// Character count of the Active Interview Role section actually included in
+    /// `inputText` (0 when no profile is active). Diagnostics only.
+    public let roleContextChars: Int
 
     public init(
         instructions: String,
         inputText: String,
         question: AssembledQuestion,
         route: QuestionRoute,
-        retrievedItemIDs: [String]
+        retrievedItemIDs: [String],
+        roleContextChars: Int = 0
     ) {
         self.instructions = instructions
         self.inputText = inputText
         self.question = question
         self.route = route
         self.retrievedItemIDs = retrievedItemIDs
+        self.roleContextChars = roleContextChars
     }
 }
 
@@ -29,16 +34,24 @@ public final class PromptBuilder: Sendable {
     public static let maxOutcomeLines = 5
     public static let maxBridgeLines = 4
     public static let maxRecentContextChars = 1500
+    /// Runtime cap for the whole Active Interview Role section (header + role context +
+    /// notes). Keeps profile-aware prompt growth bounded regardless of profile content.
+    public static let maxRoleContextChars = 1200
 
     public init() {}
 
     /// Builds system instructions for the Realtime model.
-    func buildInstructions(tone: ReplyTone, isSafeMode: Bool = false) -> String {
+    func buildInstructions(tone: ReplyTone, isSafeMode: Bool = false, hasActiveProfile: Bool = false) -> String {
         let safeModeWarning = isSafeMode ? """
 
         CRITICAL NOTICE:
         The personal knowledge base is unavailable. Do not invent personal experience.
         If the answer requires personal evidence, give a brief honest gap-safe response rather than guessing.
+        """ : ""
+
+        let activeProfilePolicy = hasActiveProfile ? """
+
+        - ACTIVE ROLE CONTEXT describes the job, not Fred. Use it only to choose emphasis, ordering, and future-role framing. Never convert a JD requirement or role description into Fred's personal experience. For broad introduction/fit questions, lead with the verified experience most relevant to the active role. For specific questions, the current question and verified evidence remain primary.
         """ : ""
 
         return """
@@ -55,9 +68,44 @@ public final class PromptBuilder: Sendable {
         - For general-competency, hypothetical, scenario, or future-role questions, professional reasoning is fully allowed even with no exact evidence match; use future/conditional language and keep every constraint from the interviewer's premise.
         - If asked for a specific past example, use only a verified example — never invent an incident, employer, system, metric, authority, certification, or achievement.
         - Never invent employer-specific or current external facts that were not supplied.
-        - Use natural, easy-to-say spoken English with short sentences, normally targeting about 25-45 seconds.
-        - Output only the exact spoken answer — no headings, bullets, labels, STAR labels, quotation marks, preambles or commentary.
+        - Use natural, easy-to-say spoken English with short sentences, normally targeting about 25-45 seconds (broad introduction/background answers may target about 45-60 seconds).
+        - Output only the exact spoken answer — no headings, bullets, labels, STAR labels, quotation marks, preambles or commentary.\(activeProfilePolicy)
         """
+    }
+
+    /// Builds the compact "ACTIVE INTERVIEW ROLE" prompt section for an active Interview
+    /// Profile, or `nil` when no profile is active. Never includes the full JD — only
+    /// Company/Role header plus, for broad/no-match routes, the extractive
+    /// `roleContextLines`/notes the user reviewed and saved. Bounded to `maxRoleContextChars`.
+    private func activeRoleSection(context: ActiveInterviewContext?, route: QuestionRoute, retrieved: RetrievedKnowledge) -> String? {
+        guard let context else { return nil }
+
+        var text = "ACTIVE INTERVIEW ROLE\nProfile: \(context.profileName)\nCompany: \(context.company)\nRole: \(context.roleTitle)"
+
+        let isFallbackOnly = retrieved.itemIDs.contains("profile.core")
+        let includeFullContext: Bool
+        switch route.primary {
+        case .openEnded, .hypothetical, .scenario, .factualBackground:
+            includeFullContext = true
+        default:
+            includeFullContext = isFallbackOnly
+        }
+
+        if includeFullContext {
+            if !context.roleContextLines.isEmpty {
+                let lines = context.roleContextLines.map { "- \($0)" }.joined(separator: "\n")
+                text += "\n\nROLE CONTEXT — JOB-SIDE INFORMATION, NOT PERSONAL EVIDENCE\n\(lines)"
+            }
+            let notes = context.interviewNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !notes.isEmpty {
+                text += "\n\nINTERVIEW NOTES — ROLE/PANEL CONTEXT, NOT PERSONAL EVIDENCE\n\(notes)"
+            }
+        }
+
+        if text.count > Self.maxRoleContextChars {
+            text = String(text.prefix(Self.maxRoleContextChars))
+        }
+        return text
     }
 
     /// Builds the structured user input text from assembled turn, route, retrieved evidence, and conversation context.
@@ -65,7 +113,8 @@ public final class PromptBuilder: Sendable {
         question: AssembledQuestion,
         route: QuestionRoute,
         retrieved: RetrievedKnowledge,
-        recentContext: String = ""
+        recentContext: String = "",
+        interviewContext: ActiveInterviewContext? = nil
     ) -> String {
         var sections: [String] = []
 
@@ -86,6 +135,11 @@ public final class PromptBuilder: Sendable {
         primary: \(route.primary.rawValue)
         secondary: \(secondaryString)
         """)
+
+        // 2b. Active Interview Role (only when a profile is active; never the full JD)
+        if let roleSection = activeRoleSection(context: interviewContext, route: route, retrieved: retrieved) {
+            sections.append(roleSection)
+        }
 
         // 3. Verified Evidence
         let evidenceSlice = Array(retrieved.evidence.prefix(Self.maxEvidenceLines))
@@ -168,21 +222,25 @@ public final class PromptBuilder: Sendable {
         retrieved: RetrievedKnowledge,
         recentContext: String = "",
         tone: ReplyTone = .professional,
-        isSafeMode: Bool = false
+        isSafeMode: Bool = false,
+        interviewContext: ActiveInterviewContext? = nil
     ) -> AnswerRequest {
-        let instructions = buildInstructions(tone: tone, isSafeMode: isSafeMode)
+        let instructions = buildInstructions(tone: tone, isSafeMode: isSafeMode, hasActiveProfile: interviewContext != nil)
         let inputText = buildInputText(
             question: question,
             route: route,
             retrieved: retrieved,
-            recentContext: recentContext
+            recentContext: recentContext,
+            interviewContext: interviewContext
         )
+        let roleContextChars = activeRoleSection(context: interviewContext, route: route, retrieved: retrieved)?.count ?? 0
         return AnswerRequest(
             instructions: instructions,
             inputText: inputText,
             question: question,
             route: route,
-            retrievedItemIDs: retrieved.itemIDs
+            retrievedItemIDs: retrieved.itemIDs,
+            roleContextChars: roleContextChars
         )
     }
 }

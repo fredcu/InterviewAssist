@@ -22,6 +22,7 @@ final class AppCoordinator: ObservableObject {
 
     let knowledgeStore: KnowledgeStore
     let knowledgeRetriever: KnowledgeRetriever
+    let profileStore = InterviewProfileStore()
     let questionAssembler = QuestionAssembler()
     let questionRouter = QuestionRouter()
     let promptBuilder = PromptBuilder()
@@ -234,7 +235,10 @@ final class AppCoordinator: ObservableObject {
         }
 
         let route = questionRouter.classify(assembled.text)
-        let retrieved = knowledgeRetriever.retrieve(question: assembled, route: route)
+        // One in-memory snapshot per answer request — no disk I/O and no full JD access
+        // here; switching profiles takes effect on the very next request.
+        let interviewContext = profileStore.runtimeSnapshot()
+        let retrieved = knowledgeRetriever.retrieve(question: assembled, route: route, interviewContext: interviewContext)
         let isSafeMode: Bool
         if case .failed = knowledgeStore.state {
             isSafeMode = true
@@ -248,7 +252,8 @@ final class AppCoordinator: ObservableObject {
             retrieved: retrieved,
             recentContext: transcript.recentContext(),
             tone: tone,
-            isSafeMode: isSafeMode
+            isSafeMode: isSafeMode,
+            interviewContext: interviewContext
         )
 
         InterviewDiagnostics.logQuestionAssembled(question: assembled)
@@ -256,6 +261,11 @@ final class AppCoordinator: ObservableObject {
         InterviewDiagnostics.logAnswerRequest(
             itemCount: retrieved.itemIDs.count,
             promptChars: request.inputText.count
+        )
+        InterviewDiagnostics.logAnswerProfile(
+            profileID: interviewContext?.profileID.uuidString ?? "none",
+            mode: profileMode(route: route, hasContext: interviewContext != nil, retrieved: retrieved),
+            roleContextChars: request.roleContextChars
         )
 
         lastConsumedThemLineID = latestThemLine.id
@@ -270,5 +280,17 @@ final class AppCoordinator: ObservableObject {
 
     func refreshKeyState() {
         hasAPIKey = KeychainStore.load() != nil
+    }
+
+    /// Compact classification for the `ANSWER profile_mode=` diagnostic line only —
+    /// routing/latency verification, never behavior. Not exhaustive by design: it's a
+    /// coarse label, not a re-derivation of retrieval's actual decision.
+    private func profileMode(route: QuestionRoute, hasContext: Bool, retrieved: RetrievedKnowledge) -> String {
+        guard hasContext else { return "none" }
+        if route.primary == .openEnded { return "openEnded" }
+        if retrieved.itemIDs.count <= 2 && retrieved.itemIDs.contains(knowledgeRetriever.profileFallbackItemID) {
+            return "fallback"
+        }
+        return "tieBreak"
     }
 }

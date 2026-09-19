@@ -56,6 +56,7 @@ Swift SwiftUI menu bar app, Zoom Google Meet Teams transcription, interview copi
 - 🔐 **Key stays in the Keychain** — your OpenAI API key is stored in the macOS Keychain, never on disk or in the repo.
 - 🗂️ **Session history** — past meeting transcripts are kept locally so you can review them.
 - 🧾 **In-app Knowledge Manager** — add, edit, and delete verified interview facts from the menu bar (no Terminal/Xcode/rebuild); Generate JSON compiles them and hot-reloads the live knowledge base immediately.
+- 🎯 **Interview Profiles** — save a JD, company, and role per interview, and let a local (offline, no-LLM) analyzer suggest which verified facts to emphasize; switch the active profile from the menu with no restart.
 - ⚡ **Native performance** — Swift/SwiftUI + ScreenCaptureKit + AVAudioEngine. No browser, no Electron, no Node.
 
 ## How it works
@@ -128,6 +129,8 @@ Then:
 | **Move / resize overlay** | Drag anywhere; resize from the bottom-right handle |
 | **Review past sessions** | Settings → **History** |
 | **Add/edit interview facts** | Menu bar → **Knowledge Manager…** → Add Fact → choose Evidence/Boundary/Outcome/Bridge → select one or more runtime items → **Generate JSON** |
+| **Set up an interview** | Menu bar → **Interview Profiles…** → fill Company/Role, paste the JD, **Analyse JD Locally** → **Save & Activate** |
+| **Switch active interview** | Menu bar → **Active Interview: … ▸** → pick a profile or **None** |
 
 The transcript shows **You** (blue) and **Them** (green), each line timestamped `HH:mm`. Transcription is **sentence-chunked**, not word-by-word (that's `gpt-transcribe` behavior).
 
@@ -136,6 +139,16 @@ The transcript shows **You** (blue) and **Them** (green), each line timestamped 
 The Knowledge Manager (menu bar → **Knowledge Manager…**) is how you maintain the personal
 facts, boundaries, outcomes, and bridges the interview assistant grounds its answers in —
 entirely inside the app.
+
+### Interview Profiles
+
+**Interview Profiles…** (menu bar) let the same verified Matrix support different
+interviews without duplicating or editing your facts. Each profile stores a company, role
+title, and the full JD locally; **Analyse JD Locally** runs a deterministic, fully-offline
+analyzer (no OpenAI call) that suggests which Matrix items to emphasize as Focus/Support and
+drafts a short extractive role-context summary you can edit before saving. A JD requirement
+can shape emphasis and ordering, but it never becomes personal experience — the full JD is
+never sent to the model.
 
 - The editable source lives at `~/Library/Application Support/InterviewAssist/Knowledge/matrix.json`.
 - **Generate JSON** deterministically compiles it (native Swift, no LLM, no network call) into
@@ -186,6 +199,7 @@ Stealth/
     │   ├── Audio/                  ← ScreenCaptureKit + mic capture
     │   ├── Knowledge/              ← KnowledgeItem, KnowledgeStore, KnowledgeRetriever, EditableMatrixDocument, MatrixCompiler, MatrixPersistence, MatrixStore
     │   ├── KnowledgeManager/       ← in-app Knowledge Manager UI (menu: Knowledge Manager…)
+    │   ├── InterviewProfile/       ← InterviewProfile, InterviewProfileStore, JDProfileAnalyzer, Interview Profiles UI
     │   ├── Interview/              ← QuestionAssembler, QuestionRouter, PromptBuilder
     │   ├── Realtime/               ← OpenAI Realtime WebSocket client
     │   ├── Stores/                 ← AppCoordinator + transcript/suggestion/session state

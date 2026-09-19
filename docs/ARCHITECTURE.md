@@ -54,14 +54,18 @@ Two audio sources each run their own Realtime WebSocket session and feed a singl
                      ┌────────────────────┐     in-memory     ┌────────────────────────┐
                      │ KnowledgeRetriever │ ◀──────────────── │ KnowledgeStore (RAM)   │
                      └────────┬───────────┘    deterministic  │ (local, else bundled)  │
-                              ▼                               └────────────▲───────────┘
-                                                                            │ reload(from:)
-                                                              ┌─────────────┴───────────┐
-                     Knowledge Manager… (menu) ─────────────▶ │ MatrixStore → Compiler  │
-                                                               │ → matrix/knowledge.json │
-                                                               └──────────────────────────┘
+                              ▲                                └────────────▲───────────┘
+                              │ runtimeSnapshot()                          │ reload(from:)
+                     ┌────────┴───────────┐                  ┌─────────────┴───────────┐
+                     │ InterviewProfile   │                  │ MatrixStore → Compiler  │
+    Active Interview │ Store (relevance   │ Knowledge Manager│ → matrix/knowledge.json │
+    … (menu) ───────▶│ / emphasis only)   │ … (menu) ───────▶│                          │
+                     └────────────────────┘                  └──────────────────────────┘
+                              │
+                              ▼
                      ┌────────────────────┐
-                     │   PromptBuilder    │ (grounded compact prompt + boundaries)
+                     │   PromptBuilder    │ (grounded compact prompt + boundaries +
+                     │                    │  compact Active Interview Role section)
                      └────────┬───────────┘
                               ▼ requestSuggestion(instructions, inputText)
                      ┌────────────────────┐
@@ -92,12 +96,18 @@ All source lives under `StealthApp/Sources/Stealth/`.
 | `MatrixPersistence.swift` | Reads/writes `matrix.json` and `knowledge.json` under `~/Library/Application Support/InterviewAssist/Knowledge/`, atomically. Never touches the signed app bundle. |
 | `MatrixStore.swift` | `@MainActor` `ObservableObject` backing the Knowledge Manager UI: fact-editor draft state, add/edit/delete, and the Generate JSON flow (compile → persist → hot reload). |
 | **KnowledgeManager/** | SwiftUI Knowledge Manager window (`Knowledge Manager…` in the menu bar) — `KnowledgeManagerView`, `FactEditorView`, `RuntimeItemSelectorView`. |
+| **InterviewProfile/** | |
+| `InterviewProfile.swift` | Models: `InterviewProfileDocument`, `InterviewProfile` (name/company/role, stored JD, editable role-context lines, Focus/Support `KnowledgeItem` IDs), and `ActiveInterviewContext` — the compact runtime snapshot that deliberately excludes the full JD. |
+| `InterviewProfilePersistence.swift` | Reads/writes `interview-profiles.json` under `~/Library/Application Support/InterviewAssist/Profiles/`, independent of Matrix/Knowledge persistence. Missing/malformed file → safe empty document; never stops app launch. |
+| `InterviewProfileStore.swift` | `@MainActor` `ObservableObject`: profiles, active profile, save/activate/delete, and `runtimeSnapshot()` — the one in-memory snapshot taken per answer request. |
+| `JDProfileAnalyzer.swift` | Deterministic, local, offline JD analysis: scores `KnowledgeItem` metadata (title/category/topics/aliases only — never evidence/outcomes/boundaries/bridges) against the JD text, and extracts up to 6 role-context lines as exact JD wording, restored to source order. No LLM, no embeddings, no network. |
+| **InterviewProfile/ UI** | `InterviewProfileManagerView`, `InterviewProfileEditorView`, `ProfileItemSelectorView` — the `Interview Profiles…` window and its tri-state (None/Focus/Support) Matrix-item selector. |
 | **Interview/** | |
 | `QuestionAssembler.swift` | Reconstructs conversational turns and multi-line scenarios across VAD transcript chunks. |
 | `QuestionRouter.swift` | Rule-based classifier mapping question intent to `QuestionRoute` with strict precedence. |
 | `PromptBuilder.swift` | Centralized prompt construction using only retrieved evidence, boundaries, and transferable bridges. |
 | **Stores/** | |
-| `AppCoordinator.swift` | Pipeline wiring + lifecycle. Coordinates `QuestionAssembler -> QuestionRouter -> KnowledgeRetriever -> PromptBuilder -> RealtimeClient`. |
+| `AppCoordinator.swift` | Pipeline wiring + lifecycle. Coordinates `QuestionAssembler -> QuestionRouter -> InterviewProfileStore.runtimeSnapshot() -> KnowledgeRetriever -> PromptBuilder -> RealtimeClient`. No disk I/O and no full-JD access inside `requestSuggestion`. |
 | `TranscriptStore.swift` | `[TranscriptLine{speaker, at, content}]` plus per-speaker streaming partials. Updated immutably. |
 | `SuggestionStore.swift` | Latest suggested reply + loading / error state. |
 | `SessionStore.swift` / `SessionRecord.swift` | Local history of past listening sessions. |
@@ -165,6 +175,24 @@ Only the `.them` client (`handlesSuggestions: true`) generates suggestions.
 4. Text deltas stream into `SuggestionStore`; the overlay card renders them live.
 
 Modes (`SuggestionMode`): **reply**, **recap**, **followUp**. Tone (`ReplyTone`): **professional**, **casual**.
+
+## Interview Profiles
+
+The Matrix stays role-neutral (it's Fred's verified truth). An **Interview Profile** is a separate relevance/emphasis layer so the same Matrix supports different interviews without duplication:
+
+```
+Matrix              = truth
+Interview Profile   = relevance / emphasis
+JD                  = role-side source material
+Answer Policy       = grounding permissions
+Model               = natural spoken formulation
+```
+
+- `InterviewProfileStore` owns profiles and the active selection, persisted to their own `interview-profiles.json`. Switching the active profile (`Active Interview: … ▸` menu) updates in-memory state immediately — no restart, no Realtime reconnect, no Matrix regeneration.
+- Each answer request takes one `ActiveInterviewContext` snapshot, which never contains the full JD.
+- `KnowledgeRetriever.retrieve(question:route:interviewContext:)` uses the profile only as a small tie-break boost (+4 Focus / +2 Support) on top of normal candidacy for specific questions — it can never make an irrelevant item cross the relevance threshold — and as a bounded top-up (`profile.core` + up to 3 Focus/Support items) for `openEnded` questions and for `hypothetical`/`scenario` questions with genuinely no lexical match. Explicit boundary triggers always win regardless of the active profile.
+- `PromptBuilder` adds a compact `ACTIVE INTERVIEW ROLE` section (Company/Role always; the longer extractive `ROLE CONTEXT`/notes only for broad/no-match routes) capped at `PromptBuilder.maxRoleContextChars` (1,200 chars), plus one generic Answer Policy rule: a JD requirement can shape emphasis/ordering but must never become Fred's personal experience.
+- `Analyse JD Locally` (in `Interview Profiles…`) runs `JDProfileAnalyzer` entirely offline — no OpenAI call — to suggest Focus/Support items and extract draft role-context lines from the JD text.
 
 ## Build & signing
 

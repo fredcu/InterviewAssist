@@ -75,6 +75,28 @@ public enum InterviewDiagnostics {
         DebugLog.log(String(format: "ANSWER first_token latency_ms=%.0f", latencyMs))
     }
 
+    // MARK: - Interview Profiles (never log full JD, role-context text, notes, or API key)
+
+    public static func logProfilesLoaded(count: Int, activeID: String) {
+        DebugLog.log("PROFILE loaded count=\(count) active=\(activeID)")
+    }
+
+    public static func logProfileLoadFailed(reason: String) {
+        DebugLog.log("PROFILE load_failed reason=\"\(reason)\"")
+    }
+
+    public static func logProfileActivated(id: String) {
+        DebugLog.log("PROFILE activated id=\(id)")
+    }
+
+    public static func logProfileAnalysis(focus: Int, support: Int, contextLines: Int) {
+        DebugLog.log("PROFILE analysis focus=\(focus) support=\(support) context_lines=\(contextLines)")
+    }
+
+    public static func logAnswerProfile(profileID: String, mode: String, roleContextChars: Int) {
+        DebugLog.log("ANSWER profile=\(profileID) profile_mode=\(mode) role_context_chars=\(roleContextChars)")
+    }
+
     private static func shortHash(of text: String) -> String {
         let digest = Insecure.SHA1.hash(data: Data(text.utf8))
         return digest.prefix(4).map { String(format: "%02x", $0) }.joined()

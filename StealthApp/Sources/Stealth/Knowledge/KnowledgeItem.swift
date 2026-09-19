@@ -50,6 +50,12 @@ public struct KnowledgeItem: Codable, Identifiable, Equatable, Sendable {
         self.bridges = bridges
         self.priority = priority
     }
+
+    /// True for hard-boundary items, which must never be selectable as Interview Profile
+    /// Focus/Support emphasis and must never be scored as a JD role requirement.
+    public var isBoundary: Bool {
+        category == "boundaries" || id.hasPrefix("boundaries.")
+    }
 }
 
 /// Root container for bundled knowledge.json.
