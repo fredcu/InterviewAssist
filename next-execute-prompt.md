@@ -1,33 +1,74 @@
-# Next Execute Prompt — Router Final Micro-Fix
+# Next Execute Prompt — Router Structural Cleanup and Freeze Candidate
 
 ## Objective
 
-Perform one final Router-only micro-fix starting from:
+Perform one final structural Router cleanup starting from:
 
-`42d3aa2e695381f0a133f4002a315256e02a0880`
-`Harden working-style route classification`
+`9b8f33fde5e3590239999fae4dea3e8509c17b70`
+`Finalize working-style router coverage`
 
-The Router → Retriever integration is now correct. Do NOT redesign it.
+Do NOT add more phrase-by-phrase coverage.
 
-Fix only these two remaining Router issues:
+The goal is to remove the remaining brittle topic/actor shortcuts and replace them with small compositional intent rules.
 
-1. `"conflict between"` is currently too broad as an operational-disruption trigger and can over-route normal working-style questions to `.scenario`.
-2. Generic `"How would you <work-method verb> ...?"` working-style questions are still under-classified because the working-style signal mainly covers `how do you` and descriptive variants.
+This task fixes three issues:
 
-After this pass, stop static Router expansion and move to live validation.
+1. `two/different managers/stakeholders` are currently treated as operational disruption by themselves, which wrongly turns normal working-style questions into scenarios.
+2. The literal `risk` exclusion inside working-style routing is topic-specific and should be replaced with a structural contextual-setting rule.
+3. `resolve/resolving/resolution` were unnecessarily added to the generic work-method vocabulary and should be removed.
+
+After this pass, STOP static Router expansion. The next step is live validation.
 
 ---
 
-## 1. Scope
+# 1. Architectural principle
 
-Expected production file:
+The Router may use deterministic phrase/token rules to identify INTENT STRUCTURE.
+
+It must not hard-code:
+
+```
+question phrase -> Matrix item
+question phrase -> STAR story
+competency phrase -> specific evidence
+```
+
+Good Router logic describes structures such as:
+
+```
+past-event framing
+concrete disruption premise
+future-role/contextual hypothetical framing
+self-directed habitual working method
+explicit experience inquiry
+explicit verified-gap trigger
+```
+
+Avoid accumulating rules such as:
+
+```
+"different stakeholders" -> scenario
+"risk" -> not working style
+"conflict" -> scenario
+```
+
+Topic words must not independently determine intent unless they are genuine explicit boundary triggers already covered by gapBridge logic.
+
+---
+
+# PART A — Scope
+
+## 2. Expected production file
+
+Only:
 
 - `StealthApp/Sources/Stealth/Interview/QuestionRouter.swift`
 
 Expected tests:
 
 - `StealthApp/Tests/StealthTests/QuestionRouterTests.swift`
-- `StealthApp/Tests/StealthTests/KnowledgeRetrieverTests.swift` only for production-path Router → Retriever integration regression
+- `StealthApp/Tests/StealthTests/KnowledgeRetrieverTests.swift` only for real Router -> Retriever integration
+- `StealthApp/Tests/StealthTests/AppCoordinatorRegressionTests.swift` only if an existing test fixture must be updated to preserve the same state-machine invariant after the Router semantics change; do not change production AppCoordinator code
 
 Do NOT modify production code in:
 
@@ -39,147 +80,126 @@ Do NOT modify production code in:
 - `Matrix.md`
 - `knowledge.json`
 - Interview Profile code
-- Overlay/UI files
-- RealtimeClient.swift
+- Overlay/UI
+- RealtimeClient
 - Info.plist
 - run.sh
-- signing / Keychain / audio code
+- audio/signing/Keychain/TCC
 
-Do NOT add embeddings, external classification, a second LLM, or topic-to-story mappings.
+Do NOT add embeddings, external classifiers, a second LLM, or topic-to-story mappings.
 
 ---
 
-# PART A — Remove over-broad "conflict between" disruption trigger
+# PART B — Multi-party actor cues are NOT disruption by themselves
 
-## 2. Current issue
+## 3. Current problem
 
-The previous Router hardening added:
-
-```swift
-"conflict between"
-```
-
-to `hasOperationalDisruption`.
-
-That phrase is too broad.
-
-Example:
+`hasOperationalDisruption` currently treats these as direct disruption cues:
 
 ```
-How do you manage conflict between team members?
+two managers
+two stakeholders
+different managers
+different stakeholders
 ```
 
-This is a normal working-style / management-method question, not a concrete operational incident scenario.
+That is too broad.
 
-Likewise:
-
-```
-What is your approach to resolving conflict between stakeholders?
-```
-
-should not be excluded from working-style routing merely because the phrase contains `conflict between`.
-
-## 3. Required fix
-
-Remove the generic `"conflict between"` phrase from `hasOperationalDisruption`.
-
-Keep the more specific useful disruption cues already added:
+These are normal working-style questions:
 
 ```
-urgent stakeholder request
-urgent stakeholder requests
+How do you manage different stakeholders?
+How do you communicate with different stakeholders?
+How do you work with two managers?
+How would you coordinate with two stakeholders?
 ```
 
-Do not replace `conflict between` with another equally broad conflict word.
+The mere existence of multiple/different people does not create an incident or scenario.
 
-The original precedence test must still pass:
+## 4. Required structural replacement
+
+Remove the four actor phrases above from the direct `hasOperationalDisruption` phrase list.
+
+If they are needed to preserve genuine scenario recognition, model them as a separate neutral multi-party cue, conceptually:
 
 ```
+hasMultiPartyActorCue
+```
+
+A multi-party cue must become disruption only when COMBINED with a genuine conflict/pressure signal.
+
+For example:
+
+```
+multi-party actor
++
+conflicting/competing priorities
+-> disruption
+```
+
+But:
+
+```
+multi-party actor only
+-> NOT disruption
+```
+
+Do not create a new giant actor/topic vocabulary.
+
+Reuse only the small existing actor concepts if needed.
+
+---
+
+# PART C — Preserve genuine multi-party scenarios compositionally
+
+## 5. Required scenario behavior
+
+These must remain scenarios:
+
+```
+Two managers give you conflicting priorities. How would you handle that?
+Suppose two managers gave you conflicting priorities. How would you handle it?
 How would you handle a conflict between two urgent stakeholder requests?
-→ primary == .scenario
+Different stakeholders give you competing requests just before a deadline. What do you do?
 ```
 
-because the concrete `urgent stakeholder requests` premise plus action inquiry is sufficient.
+The reason must be a real disruption structure such as:
+
+```
+explicit scenario starter
+OR
+conflicting/competing/urgent request pressure
+OR
+multi-party actor + conflicting/competing priorities
+OR
+deadline/operational disruption premise
+```
+
+Do NOT restore actor phrases as standalone disruption shortcuts.
+
+Also preserve the established contrast:
+
+```
+How would you handle conflicting priorities?
+-> hypothetical
+```
+
+It should NOT become scenario merely because the words `conflicting priorities` appear without a concrete incident/multi-party premise.
 
 ---
 
-# PART B — Support generic "How would you <work method> ...?"
+# PART D — Normal multi-party working style must route personalExperience
 
-## 4. Current gap
-
-The working-style signal currently handles forms such as:
-
-```
-How do you manage stakeholders?
-How do you coordinate with different functions?
-How would you describe the way you support operations?
-What's your approach to working with different teams?
-```
-
-But common interview variants can still miss:
-
-```
-How would you manage stakeholders?
-How would you coordinate with different teams?
-How would you organise your workload?
-How would you organize your workload?
-How would you communicate with different functions?
-How would you prioritise competing tasks?
-How would you prioritize competing tasks?
-```
-
-These are generic personal working-method questions when no concrete disruption, role-entry premise, or future time horizon is present.
-
-## 5. Required implementation
-
-Extend the existing compositional `isWorkingStylePersonalExperience` signal to recognize:
-
-```
-how would you + existing generic work-method action
-```
-
-Do not create a new topic whitelist.
-
-Reuse the existing `workMethodWords` and existing exclusions.
-
-Conceptually, the working-style self-directed framing should include both:
-
-```
-how do you ...
-how would you ...
-```
-
-while still requiring a generic work-method action/style signal.
-
-Do not make every `how would you` question personalExperience.
-
-The existing higher-precedence and exclusion logic must continue to protect:
-
-- concrete scenario premises;
-- operational disruptions;
-- role-entry questions;
-- future tenure/time-horizon questions;
-- gapBridge questions;
-- behavioural questions.
-
----
-
-# PART C — Required positive regression cases
-
-## 6. Add direct Router tests
+## 6. Required direct Router cases
 
 These exact prompts must classify:
 
 ```
-How would you manage stakeholders?
-How would you coordinate with different teams?
-How would you organise your workload?
-How would you organize your workload?
-How would you communicate with different functions?
-How would you prioritise competing tasks?
-How would you prioritize competing tasks?
-How do you manage conflict between team members?
-What is your approach to resolving conflict between stakeholders?
+How do you manage different stakeholders?
+How do you communicate with different stakeholders?
+How do you work with two managers?
+How would you coordinate with two stakeholders?
+How do you manage two stakeholders with different expectations?
 ```
 
 Expected:
@@ -188,151 +208,158 @@ Expected:
 primary == .personalExperience
 ```
 
-For each, use the real:
+These questions ask about normal working method, not a specific disruption.
+
+Use real:
 
 ```swift
 router.classify(text)
 ```
 
-Do not manually construct routes.
+No manual route construction.
 
 ---
 
-# PART D — Required precedence / overreach guards
+# PART E — Replace literal "risk" exclusion with structural contextual hypothetical framing
 
-## 7. Scenario must still win
+## 7. Current anti-pattern
 
-These exact prompts must remain `.scenario`:
-
-```
-How would you handle a conflict between two urgent stakeholder requests?
-How would you manage a supplier delay affecting a critical customer order?
-How would you coordinate the response if a carrier strike delayed urgent shipments?
-```
-
-Expected:
-
-```
-primary == .scenario
-```
-
-The fix must NOT weaken genuine scenario detection.
-
-## 8. Hypothetical must still win
-
-```
-How would you approach your first 90 days in this role?
-How would you organise your priorities in your first three months?
-```
-
-Expected:
-
-```
-primary == .hypothetical
-```
-
-## 9. Behavioural must still win
-
-```
-Tell me about a time you had to manage conflict between stakeholders.
-Tell me about a time you had to prioritise competing requests.
-```
-
-Expected:
-
-```
-primary == .behavioural
-```
-
-## 10. GapBridge must still win
-
-```
-Have you used SAP?
-How would you manage SAP if you have not used it directly?
-```
-
-For the first prompt, expected primary remains `.gapBridge`.
-
-For the second prompt, preserve current documented Router precedence/semantics; do not force a new expectation merely for this task. Add it only if the current Router has a stable existing expectation.
-
----
-
-# PART E — Factual/adversarial guards
-
-## 11. Do not over-route technical/factual questions
-
-These must NOT become `.personalExperience` solely due to the new `how would you` support:
-
-```
-How would inventory turnover be calculated?
-How would forecast accuracy be measured?
-How would an ERP system normally process a purchase order?
-What does WMS stand for?
-```
-
-Preserve the appropriate current factual route.
-
-The new signal must remain:
-
-```
-self-directed
-+
-work-method framing
-+
-generic work-method action
-```
-
-not merely:
-
-```
-"how would you"
-```
-
----
-
-# PART F — Router → Retriever integration
-
-## 12. Production-path integration tests
-
-At minimum, exercise:
-
-```
-How would you manage stakeholders?
-How do you manage conflict between team members?
-```
-
-through:
+The current working-style signal contains:
 
 ```swift
-let route = router.classify(text)
-let retrieved = retriever.retrieve(
-    question: question,
-    route: route
-)
+containsWord("risk")
+```
+
+as a direct exclusion.
+
+That is topic-specific and violates the structural design goal.
+
+It also means the Router is treating the word `risk` itself as an intent signal.
+
+Remove this literal `risk` exclusion.
+
+Do NOT replace it with another topic word such as:
+
+```
+hazard
+safety
+fatigue
+compliance
+WHS
+```
+
+## 8. Preserve the rail-fatigue question safely using STRUCTURE
+
+The existing question:
+
+```
+How would you manage fatigue risk in a rail environment?
+```
+
+should remain a general future/conditional approach question rather than being treated as a claim of specific prior rail experience.
+
+Use a generic contextual-setting structure, not the word `risk`.
+
+Preferred concept:
+
+```
+How would you ...
++
+explicit contextual setting such as "in a/an/the ... environment/setting/context"
+-> hypothetical/contextual approach
+```
+
+Implement this as a compact compositional helper if needed, for example conceptually:
+
+```
+hasHowWouldContextualSetting
+```
+
+It should be based on grammar/context framing, not domain nouns.
+
+Examples that should be treated as contextual hypothetical questions:
+
+```
+How would you manage fatigue risk in a rail environment?
+How would you coordinate teams in a distributed environment?
+How would you organise priorities in a new operational setting?
+```
+
+Expected primary:
+
+```
+.hypothetical
+```
+
+Do not hard-code `rail`, `fatigue`, `risk`, or `distributed`.
+
+## 9. Preserve habitual present-tense working style
+
+The structural contextual hypothetical rule must not swallow normal present-tense method questions.
+
+For example:
+
+```
+How do you manage stakeholders in a matrix environment?
+How do you coordinate teams in different regions?
 ```
 
 Expected:
 
 ```
-route.primary == .personalExperience
-retrieved.exampleCandidates.isEmpty == false
-retrieved.itemIDs does not contain only profile.core
-retrieved.exampleCandidates.count <= 6
-all candidates are non-boundary personalExperience items
-ordering deterministic
+.personalExperience
 ```
 
-Do NOT manually construct `.personalExperience`.
-
-Retriever production code must remain unchanged.
+The key distinction is the future/conditional `How would you...` contextual-setting framing, not the domain topic.
 
 ---
 
-# PART G — Preserve prior working-style coverage
+# PART F — Remove unnecessary resolve vocabulary
 
-## 13. Existing positive cases must remain green
+## 10. Current issue
 
-Keep all prior working-style cases passing, including:
+The prior commit added:
+
+```
+resolve
+resolves
+resolving
+resolution
+```
+
+to `workMethodWords`.
+
+This is broader than necessary and can turn technical problem-resolution questions into generic personal working-style questions.
+
+Remove those four words from `workMethodWords`.
+
+The existing positive case:
+
+```
+What is your approach to resolving conflict between stakeholders?
+```
+
+must still classify `.personalExperience`.
+
+It should pass because of the existing self-directed `your approach to` structure, not because `resolving` is globally treated as a generic work-method verb.
+
+Add an adversarial case such as:
+
+```
+How would you resolve an API authentication error?
+```
+
+This must NOT become `.personalExperience` solely because of `resolve`.
+
+Preserve the appropriate current factual/hypothetical classification.
+
+---
+
+# PART G — Preserve existing working-style coverage
+
+## 11. All prior cases must remain green
+
+Keep these existing cases:
 
 ```
 How do you normally work across different teams?
@@ -345,43 +372,267 @@ How do you prioritize competing tasks?
 How do you prioritise competing tasks?
 What's your approach to working with different teams?
 How would you describe your working style?
+How would you manage stakeholders?
+How would you coordinate with different teams?
+How would you organise your workload?
+How would you communicate with different functions?
+How would you prioritise competing tasks?
 ```
 
-Do not weaken or replace these tests.
+Expected:
+
+```
+.personalExperience
+```
+
+unless an explicit contextual setting / disruption / role-entry premise changes the intent.
+
+Do not replace or remove these tests.
 
 ---
 
-# PART H — Implementation discipline
+# PART H — Preserve precedence
 
-## 14. Keep the change minimal
+## 12. Precedence remains exactly
 
-Preferred implementation:
+```
+scenario
+>
+behavioural
+>
+gapBridge
+>
+hypothetical
+>
+personalExperience
+>
+openEnded
+>
+factualBackground
+```
 
-1. remove `"conflict between"` from `hasOperationalDisruption`;
-2. extend the existing working-style framing to include generic `how would you` while still requiring `hasWorkMethodAction`;
-3. add focused regression tests.
+Do not reorder it.
 
-Do not add a second working-style classifier.
-Do not duplicate the work-method vocabulary.
-Do not grow the signal into a large competency taxonomy.
-Do not change Router precedence.
+Required guards:
 
-If a cleaner tiny refactor reduces duplication, keep it local to `QuestionIntentSignals`.
+### Scenario
+
+```
+Two managers give you conflicting priorities. How would you handle that?
+How would you handle a conflict between two urgent stakeholder requests?
+How would you coordinate the response if a carrier strike delayed urgent shipments?
+```
+
+-> `.scenario`
+
+### Behavioural
+
+```
+Tell me about a time you had to manage conflict between stakeholders.
+Tell me about a time you handled conflicting priorities.
+```
+
+-> `.behavioural`
+
+### GapBridge
+
+```
+Have you used SAP?
+```
+
+-> `.gapBridge`
+
+### Hypothetical
+
+```
+How would you handle conflicting priorities?
+How would you approach your first 90 days in this role?
+How would you manage fatigue risk in a rail environment?
+```
+
+-> `.hypothetical`
+
+### PersonalExperience
+
+```
+How do you manage different stakeholders?
+How would you manage stakeholders?
+What ERP systems have you used?
+```
+
+-> `.personalExperience`
 
 ---
 
-# PART I — Test/build procedure
+# PART I — Router -> Retriever production-path tests
 
-## 15. Focused tests
+## 13. Real integration cases
+
+At minimum exercise these through:
+
+```swift
+let route = router.classify(text)
+let retrieved = retriever.retrieve(
+    question: question,
+    route: route
+)
+```
+
+Cases:
+
+```
+How do you manage different stakeholders?
+How do you communicate with different stakeholders?
+How would you manage stakeholders?
+```
+
+Expected:
+
+```
+route.primary == .personalExperience
+retrieved.exampleCandidates.isEmpty == false
+retrieved.itemIDs does not contain only profile.core
+retrieved.exampleCandidates.count <= 6
+all candidates are non-boundary .personalExperience items
+ordering deterministic
+```
+
+Do NOT manually construct routes.
+
+Retriever production code must remain unchanged.
+
+---
+
+# PART J — Unknown contextual-domain safety test
+
+## 14. Preserve safe handling of rail-fatigue approach
+
+For:
+
+```
+How would you manage fatigue risk in a rail environment?
+```
+
+Expected Router:
+
+```
+primary == .hypothetical
+```
+
+With no active Interview Profile context in the existing unit test, Retriever should continue to produce a safe compact verified fallback rather than fabricate rail-specific experience.
+
+Preserve the semantic safety invariant:
+
+- no invented rail-specific item;
+- no claim of verified rail-fatigue experience;
+- non-empty verified grounding;
+- future/conditional answer path.
+
+If an existing test name says "Scenario" but the expected route is now explicitly `.hypothetical`, rename the TEST NAME/comment for accuracy, but do not weaken the assertions.
+
+Do not modify Retriever production logic.
+
+---
+
+# PART K — AppCoordinator regression fixture
+
+## 15. Preserve stale-context state-machine coverage
+
+The existing AppCoordinator regression uses:
+
+```
+How would you manage fatigue risk in a rail environment?
+```
+
+as a profile-core-only successful turn.
+
+If the new structural hypothetical route with no active profile still returns only `profile.core`, keep the fixture unchanged.
+
+If test setup causes a different safe retrieval shape, replace ONLY the fixture question with another deterministic profile-core-only unknown factual question while preserving exactly the same state-machine assertions:
+
+```
+previous context remains during streaming
+failed Q2 preserves previous context
+successful fallback-only Q2 clears previous context
+Q3 cannot resurrect stale Q1 context
+```
+
+Do not weaken those assertions.
+
+Do not modify AppCoordinator production code.
+
+---
+
+# PART L — Adversarial Router tests
+
+## 16. Required contrast set
+
+Add direct Router tests for all of these contrasts:
+
+```
+How do you manage different stakeholders?
+-> personalExperience
+
+How do you communicate with different stakeholders?
+-> personalExperience
+
+Two managers give you conflicting priorities. How would you handle that?
+-> scenario
+
+How would you handle conflicting priorities?
+-> hypothetical
+
+How would you manage fatigue risk in a rail environment?
+-> hypothetical
+
+How do you manage stakeholders in a matrix environment?
+-> personalExperience
+
+What is your approach to resolving conflict between stakeholders?
+-> personalExperience
+
+How would you resolve an API authentication error?
+-> must not be personalExperience
+```
+
+Also retain existing factual/adversarial cases.
+
+---
+
+# PART M — Implementation discipline
+
+## 17. Keep this structural and small
+
+Preferred shape:
+
+1. separate neutral multi-party actor cues from disruption;
+2. combine multi-party cues with actual conflict/pressure to create disruption;
+3. remove literal `risk` exclusion;
+4. add one compact modal contextual-setting helper for `How would you ... in a/an/the ... environment/setting/context`;
+5. remove `resolve*` from workMethodWords;
+6. add contrast tests.
+
+Do not add more competency/topic words.
+
+Do not add more story phrases.
+
+Do not grow `hasOperationalDisruption` with a new long list.
+
+Do not introduce a general NLP/parser subsystem.
+
+---
+
+# PART N — Focused tests and build
+
+## 18. Run focused tests
 
 Run:
 
 - QuestionRouterTests
 - KnowledgeRetrieverTests
+- AppCoordinatorRegressionTests if touched or affected
 
 Then run the safe suite.
-
-Run AppCoordinatorRegressionTests independently using the existing test procedure even though AppCoordinator production code must be unchanged.
 
 Run Debug and Release builds with:
 
@@ -393,46 +644,53 @@ Do NOT run:
 
 - `./run.sh`
 - installed app
-- live OpenAI calls
+- live OpenAI requests
 
 ---
 
-# PART J — Pre-commit audit
+# PART O — Pre-commit audit
 
-## 16. Verify all of the following
+## 19. Verify all of the following
 
-1. `"conflict between"` removed from generic operational-disruption cues.
-2. specific urgent-stakeholder scenario remains scenario.
-3. generic `How would you <work method>` working-style variants become personalExperience.
-4. generic conflict-management working-style question becomes personalExperience.
-5. factual `how would...` questions do not over-route.
-6. scenario precedence unchanged.
-7. behavioural precedence unchanged.
-8. hypothetical precedence unchanged.
-9. gapBridge precedence unchanged.
-10. prior 10 working-style cases remain green.
-11. Router→Retriever integration uses `router.classify(text)`.
-12. Retriever production unchanged.
-13. PromptBuilder production unchanged.
-14. AppCoordinator production unchanged.
-15. Assembler unchanged.
-16. Matrix.md unchanged.
-17. knowledge.json unchanged.
-18. Overlay/UI unchanged.
-19. Info.plist unchanged.
-20. no embeddings / second LLM / external classifier.
-21. no unrelated changes.
+1. `two managers` is not a direct disruption cue by itself.
+2. `two stakeholders` is not a direct disruption cue by itself.
+3. `different managers` is not a direct disruption cue by itself.
+4. `different stakeholders` is not a direct disruption cue by itself.
+5. genuine multi-party conflict scenario still routes scenario.
+6. `How do you manage different stakeholders?` routes personalExperience.
+7. `How do you communicate with different stakeholders?` routes personalExperience.
+8. `How would you handle conflicting priorities?` remains hypothetical.
+9. literal `risk` working-style exclusion removed.
+10. rail-fatigue contextual question routes hypothetical structurally.
+11. no rail/fatigue/risk topic hard-code added elsewhere.
+12. `resolve/resolving/resolution` removed from workMethodWords.
+13. approach-to-resolving-conflict still routes personalExperience.
+14. technical API resolve question does not route personalExperience.
+15. prior working-style corpus remains green.
+16. Router precedence unchanged.
+17. Router->Retriever integration uses real router.classify.
+18. Retriever production unchanged.
+19. PromptBuilder production unchanged.
+20. AppCoordinator production unchanged.
+21. Assembler unchanged.
+22. Matrix.md unchanged.
+23. knowledge.json unchanged.
+24. UI/Overlay unchanged.
+25. Info.plist unchanged.
+26. no embeddings / second LLM / external classifier.
+27. no question->story mapping.
+28. no unrelated changes.
 
 ---
 
-# PART K — Commit
+# PART P — Commit
 
-## 17. Commit and push
+## 20. Commit and push
 
 Commit message:
 
 ```
-Finalize working-style router coverage
+Clean up router intent composition
 ```
 
 Push to `main`.
@@ -441,46 +699,62 @@ Do not squash or rewrite prior commits.
 
 ---
 
-# PART L — Completion report
+# PART Q — Completion report
 
-## 18. Report exactly
+## 21. Report exactly
 
 Provide:
 
 1. commit SHA;
 2. changed files;
-3. exact Router code change;
-4. confirmation `"conflict between"` was removed from generic disruption matching;
-5. confirmation urgent-stakeholder scenario still routes scenario;
-6. exact `How would you...` working-style prompts tested;
-7. exact conflict-management working-style prompts tested;
-8. exact factual/adversarial prompts tested;
-9. result for `How would you manage stakeholders?`;
-10. result for `How do you manage conflict between team members?`;
-11. result for `How would you handle a conflict between two urgent stakeholder requests?`;
-12. Router→Retriever integration results;
-13. proof Retriever production unchanged;
-14. proof PromptBuilder/AppCoordinator production unchanged;
-15. proof Matrix/knowledge unchanged;
-16. proof UI/Overlay unchanged;
-17. focused test results;
-18. QuestionRouterTests count/result;
-19. KnowledgeRetrieverTests count/result;
-20. safe-suite XCTest count/result;
-21. AppCoordinatorRegressionTests result;
-22. Debug build result;
-23. Release build result;
-24. HEAD/origin-main sync;
-25. working-tree status;
-26. deviations from this prompt.
+3. exact multi-party actor/disruption composition rule;
+4. proof actor plurality no longer independently implies scenario;
+5. exact contextual-setting hypothetical rule;
+6. proof literal `risk` exclusion removed;
+7. proof no replacement rail/fatigue/risk topic hard-code;
+8. proof `resolve*` removed from workMethodWords;
+9. result for `How do you manage different stakeholders?`;
+10. result for `How do you communicate with different stakeholders?`;
+11. result for `Two managers give you conflicting priorities. How would you handle that?`;
+12. result for `How would you handle conflicting priorities?`;
+13. result for `How would you manage fatigue risk in a rail environment?`;
+14. result for `How do you manage stakeholders in a matrix environment?`;
+15. result for `What is your approach to resolving conflict between stakeholders?`;
+16. result for `How would you resolve an API authentication error?`;
+17. Router->Retriever integration results;
+18. proof Retriever production unchanged;
+19. proof PromptBuilder/AppCoordinator production unchanged;
+20. proof Matrix/knowledge unchanged;
+21. proof UI/Overlay unchanged;
+22. exact tests added/changed;
+23. focused test results;
+24. QuestionRouterTests count/result;
+25. KnowledgeRetrieverTests count/result;
+26. AppCoordinatorRegressionTests result;
+27. safe-suite XCTest count/result;
+28. Debug build result;
+29. Release build result;
+30. HEAD/origin-main sync;
+31. working-tree status;
+32. deviations.
 
 ---
 
-# PART M — Stop condition
+# PART R — STOP CONDITION
 
 After this commit:
 
-- do NOT add more theoretical Router phrase coverage;
-- do NOT continue static classification expansion unless live testing reveals a real systematic failure;
-- proceed to live validation of Router + Retriever v2;
-- only after live validation passes should the separate adaptive-overlay UI task begin.
+DO NOT continue adding theoretical Router phrase coverage.
+
+DO NOT add more static synonyms unless live testing demonstrates a systematic failure.
+
+The next step is:
+
+```
+./run.sh
+-> live Router + Retriever validation
+-> freeze Router/Retriever if live tests pass
+-> then begin the separate adaptive-overlay UI task
+```
+
+Any future Router change must be justified by an observed live systematic failure, not by speculative phrase enumeration.
