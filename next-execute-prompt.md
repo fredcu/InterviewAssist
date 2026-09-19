@@ -1,28 +1,38 @@
-# Next Execute Prompt — Retriever v2 Final Micro-Hardening
+# Next Execute Prompt — Router Working-Style Integration Hardening
 
 ## Objective
 
-Perform one final focused hardening pass on Retriever v2, starting from:
+Perform a focused Router integration hardening pass starting from:
 
-`a7c4266daec4f38dc5b3fadf4ce2e5ed230d0cd0`
-`Harden follow-up evidence continuity`
+`caa347bc03908c27837075043f154daca25a123f`
+`Finalize retriever fallback confidence`
 
-The architecture is now correct and must NOT be redesigned.
+Retriever v2 itself is now functionally hardened. The remaining issue is at the Router → Retriever integration boundary:
 
-This task fixes only four remaining issues found in post-implementation review:
+generic working-style / operating-method questions that should reach the `.personalExperience` grouped fallback are not reliably classified as `.personalExperience` by the real QuestionRouter.
 
-1. A successful profile.core-only turn can leave stale previous retrieval context alive.
-2. A weak generic lexical score of 8 can incorrectly suppress broad behavioural/personal fallback.
-3. Two existing regression prompts were weakened/replaced instead of preserving the original coverage.
-4. PromptBuilder policy wording for hypothetical/scenario/future-role questions was changed unnecessarily and must be restored.
+Existing Retriever tests partially hid this because they manually constructed:
 
-After this pass, Retriever v2 should be ready for live validation and then freeze.
+```swift
+QuestionRoute(primary: .personalExperience)
+```
+
+instead of exercising the real production path:
+
+```swift
+router.classify(text)
+    -> retriever.retrieve(...)
+```
+
+This task fixes that integration gap without redesigning either Router or Retriever.
+
+After this pass, Router + Retriever v2 should be ready for live validation and freeze.
 
 ---
 
-# 1. Architecture to preserve
+# 1. Fixed architecture
 
-Keep the current production flow exactly:
+Preserve the production flow:
 
 ```
 Transcript
@@ -31,7 +41,6 @@ Transcript
   -> KnowledgeRetriever
   -> PromptBuilder
   -> ONE gpt-realtime-2.1 answer call
-  -> streamed answer
 ```
 
 Ownership remains:
@@ -49,287 +58,442 @@ Do NOT add:
 
 - a second LLM call;
 - embeddings;
-- vector DB/search;
-- external semantic search;
+- vector search;
+- external semantic classification;
 - competency-to-story mappings;
+- topic-specific story rules;
 - new Matrix aliases;
-- new personal facts;
-- new boundary facts.
+- new personal facts.
 
-Do NOT modify:
+---
 
-- QuestionRouter.swift
-- QuestionAssembler.swift
-- Matrix.md
-- knowledge.json
-- JDProfileAnalyzer.swift
+# PART A — Scope
+
+## 2. Expected production files
+
+Expected production change:
+
+- `StealthApp/Sources/Stealth/Interview/QuestionRouter.swift`
+
+Expected tests:
+
+- `StealthApp/Tests/StealthTests/QuestionRouterTests.swift`
+- `StealthApp/Tests/StealthTests/KnowledgeRetrieverTests.swift`
+- optionally a new small Router→Retriever integration test file if that is cleaner
+
+Do NOT modify production code in:
+
+- `KnowledgeRetriever.swift`
+- `KnowledgeItem.swift`
+- `PromptBuilder.swift`
+- `AppCoordinator.swift`
+- `QuestionAssembler.swift`
+- `Matrix.md`
+- `knowledge.json`
+- `JDProfileAnalyzer.swift`
+- Interview Profile code
 - Overlay/UI files
-- RealtimeClient.swift unless absolutely unavoidable
+- RealtimeClient.swift
 - audio code
-- signing/Keychain/TCC
+- Info.plist
 - run.sh
+- signing / Keychain / TCC
 
-Adaptive Overlay remains a separate later task.
+Retriever v2 production code is frozen for this task.
 
----
-
-# PART A — Fix stale previous context after profile.core-only success
-
-## 2. Current bug
-
-Current AppCoordinator creates pendingRetrievalContext only when:
-
-```swift
-let substantiveIDs = retrieved.itemIDs.filter {
-    $0 != knowledgeRetriever.profileFallbackItemID
-}
-
-if !substantiveIDs.isEmpty {
-    pendingRetrievalContext = ...
-} else {
-    pendingRetrievalContext = nil
-}
-```
-
-This causes a stale-context leak.
-
-Example:
-
-```
-Q1:
-Tell me about a system issue you resolved.
-
--> committed previous context = erp.serial-truncation
-```
-
-Then:
-
-```
-Q2:
-Have you used Tableau?
-
--> retrieval may be only profile.core
--> pendingRetrievalContext = nil
--> answer succeeds
-```
-
-Because no pending context exists, the old Q1 context remains committed.
-
-Then:
-
-```
-Q3:
-How did you use it?
-```
-
-may be classified as a generic follow-up and incorrectly reuse the old serial-truncation context.
-
-That is wrong.
-
-## 3. Required state semantics
-
-Every successful .reply turn must update follow-up state.
-
-A successful turn must result in exactly one of:
-
-```
-A. commit new previousRetrievalContext
-B. explicitly clear previousRetrievalContext
-```
-
-Never leave an older context alive merely because the new retrieval was fallback-only.
-
-Implement a pending action/state model or equivalent.
-
-Conceptually:
-
-```swift
-enum PendingRetrievalDisposition {
-    case commit(PreviousRetrievalContext)
-    case clearPreviousOnSuccess
-}
-```
-
-Exact type/name may differ.
-
-Required lifecycle:
-
-```
-requestSuggestion()
-    -> determine pending disposition
-
-response.done
-    -> if commit(context):
-           attach completed answer text
-           previousRetrievalContext = context
-       if clearPreviousOnSuccess:
-           previousRetrievalContext = nil
-    -> clear pending disposition
-```
-
-On error/failure/cancellation:
-
-```
-pending disposition cleared
-previous successful context unchanged
-```
-
-This preserves the prior hardening rule that failed requests must not corrupt valid previous context.
-
-## 4. What counts as clear-on-success
-
-At minimum, a reply whose retrieval contains no substantive verified item beyond profile.core must clear previousRetrievalContext on successful completion.
-
-Do not treat profile.core as a specific topic anchor for future pronoun/follow-up resolution.
-
-Do not clear previous context before successful response completion.
+If a production Retriever change appears necessary, STOP and report why instead of widening scope.
 
 ---
 
-# PART B — Separate weak lexical eligibility from true precise-match confidence
+# PART B — The real integration failure
 
-## 5. Current false-positive
+## 3. Current problem
 
-Normal lexical candidacy was correctly restored to 8.
-
-However an item scoring exactly 8 from one generic shared word can currently be treated as a specific precise match and prevent broad route-aware fallback.
-
-Example:
+These questions express Fred's normal working style / operating method:
 
 ```
-Describe a situation where you had to make a difficult decision.
+How do you normally work across different teams?
+How do you manage stakeholders?
+How do you organise your work when several areas need attention?
+How would you describe the way you support operations?
+How do you coordinate with different functions and teams?
 ```
 
-Current scoring can produce:
+They should be routed as:
 
 ```
-automation.replenishment-app = 8
+primary = personalExperience
 ```
 
-because "decision" appears in:
+because they ask how Fred personally works in practice.
+
+That matters because Retriever v2 has a route-aware grouped fallback:
 
 ```
-Replenishment Decision-Support Application
+route.primary == .personalExperience
+AND no precise lexical match
+-> bounded grouped verified responsibility candidates
 ```
 
-and its evidence.
+If Router instead emits `.factualBackground`, the production app cannot reach that fallback.
 
-This does NOT mean the question is specifically about the replenishment app.
+Tests must therefore validate the real chain:
 
-Likewise:
+```
+router.classify(text)
+-> retriever.retrieve(question:route:)
+```
+
+Do not continue using a manually constructed route for these regression cases.
+
+---
+
+# PART C — Add a compositional working-style signal
+
+## 4. Design requirement
+
+Extend QuestionRouter with a small, generic, compositional signal for working-style / operating-method personal-experience questions.
+
+Do NOT solve this with a giant phrase whitelist.
+
+Do NOT add topic nouns such as:
+
+```
+stakeholders
+operations
+teams
+priorities
+reporting
+warehouse
+procurement
+```
+
+as direct route mappings.
+
+The signal should describe the grammar/intent of the question, not the domain.
+
+Preferred conceptual form:
+
+```
+self-directed question
++
+habitual / operating-method framing
++
+work-method verb or "approach/way/style" framing
+```
+
+Examples of useful structural cues:
+
+- `how do you ...`
+- `how do you normally ...`
+- `how do you usually ...`
+- `how do you typically ...`
+- `how would you describe the way you ...`
+- `what is your approach to ...`
+- `what's your approach to ...`
+- `how would you describe your approach/style ...`
+
+Use a small reusable set of generic work-method verbs if needed, such as concepts equivalent to:
+
+- work
+- manage
+- organise / organize
+- prioritise / prioritize
+- coordinate
+- communicate
+- support
+- collaborate
+- engage
+- balance
+- plan
+
+Do not grow this into a competency taxonomy.
+
+The goal is not to classify every conceivable question. The goal is to capture generic "how do YOU normally work?" questions.
+
+---
+
+# PART D — Preserve Router precedence
+
+## 5. Existing precedence must remain
+
+Keep:
+
+```
+scenario
+  >
+behavioural
+  >
+gapBridge
+  >
+hypothetical
+  >
+personalExperience
+  >
+openEnded
+  >
+factualBackground
+```
+
+Do not reorder precedence.
+
+This is important because the new working-style signal may also be present in questions that are more specifically scenario/hypothetical.
+
+Examples:
+
+```
+How would you handle a supplier delay?
+```
+
+Expected:
+
+```
+scenario
+```
+
+not personalExperience.
+
+```
+How would you approach your first 90 days in this role?
+```
+
+Expected:
+
+```
+hypothetical
+```
+
+not personalExperience.
+
+```
+Tell me about a time you had to manage competing priorities.
+```
+
+Expected:
+
+```
+behavioural
+```
+
+not personalExperience.
+
+```
+Have you used SAP?
+```
+
+Expected:
+
+```
+gapBridge
+```
+
+not personalExperience.
+
+It is acceptable for the new personalExperience signal to be present as a secondary match when a higher-precedence intent clearly applies, but primary must remain correct.
+
+---
+
+# PART E — Avoid over-routing factual questions
+
+## 6. Negative boundary
+
+Do not convert generic factual/knowledge questions into personalExperience merely because they start with "how".
+
+Examples that should NOT become personalExperience solely because of the new rule:
+
+```
+What is forecast accuracy?
+What does ATP mean?
+How is inventory turnover calculated?
+What is an ERP system?
+```
+
+The new signal must remain self-directed and work-method oriented.
+
+Likewise, do not make every `how do you` question automatically personalExperience if it is clearly:
+
+- scenario;
+- hypothetical;
+- gapBridge;
+- behavioural;
+- a technical/factual calculation question.
+
+Use the existing compositional signal framework rather than raw substring fallbacks.
+
+---
+
+# PART F — Exact Router regression cases
+
+## 7. Required positive Router tests
+
+Add direct `QuestionRouter.classify` tests for all of these exact prompts:
+
+```
+How do you normally work across different teams?
+How do you manage stakeholders?
+How do you organise your work when several areas need attention?
+How would you describe the way you support operations?
+How do you coordinate with different functions and teams?
+```
+
+Expected for each:
+
+```
+primary == .personalExperience
+```
+
+Also add spelling/wording variants where valuable:
+
+```
+How do you organize your workload?
+How do you prioritize competing tasks?
+How do you prioritise competing tasks?
+What's your approach to working with different teams?
+How would you describe your working style?
+```
+
+Do not use company-specific wording.
+
+---
+
+# PART G — Required precedence regression cases
+
+## 8. Higher-precedence intents must remain primary
+
+Add/retain tests proving:
+
+### Scenario
+
+```
+How would you handle a supplier delay affecting a critical customer order?
+```
+
+Expected:
+
+```
+primary == .scenario
+```
+
+### Hypothetical / future-role
+
+```
+How would you approach your first 90 days in this role?
+```
+
+Expected:
+
+```
+primary == .hypothetical
+```
+
+### Behavioural
+
+```
+Tell me about a time you had to manage competing priorities.
+```
+
+Expected:
+
+```
+primary == .behavioural
+```
+
+### Gap bridge
+
+```
+Have you used SAP?
+```
+
+Expected:
+
+```
+primary == .gapBridge
+```
+
+### Existing direct experience
+
+```
+What ERP systems have you used?
+```
+
+Expected:
+
+```
+primary == .personalExperience
+```
+
+Do not weaken any existing Router corpus cases.
+
+---
+
+# PART H — Real Router → Retriever integration tests
+
+## 9. Replace forced-route coverage with production-path coverage
+
+For the working-style regression cases, tests must use:
+
+```swift
+let route = router.classify(text)
+let retrieved = retriever.retrieve(
+    question: question(text),
+    route: route
+)
+```
+
+Do NOT use:
+
+```swift
+QuestionRoute(primary: .personalExperience)
+```
+
+for these exact integration tests.
+
+At minimum test the full production path for:
+
+```
+How do you manage stakeholders?
+How would you describe the way you support operations?
+How do you normally work across different teams?
+```
+
+Expected:
+
+```
+route.primary == .personalExperience
+retrieved.exampleCandidates is not empty
+retrieved.itemIDs does not contain only profile.core
+candidate count <= 6
+all grouped candidates are non-boundary items
+all grouped candidates support .personalExperience
+ordering is deterministic
+```
+
+This is the critical acceptance criterion.
+
+---
+
+# PART I — Preserve Retriever v2 precise-vs-broad behavior
+
+## 10. Do not regress weak lexical handling
+
+The following must still use grouped personalExperience fallback through the real Router path:
 
 ```
 How would you describe the way you support operations?
 ```
 
-can produce weak 8-point overlaps with unrelated items such as:
+Even though weak lexical scoring can produce score-8 items such as:
 
 - automation.replenishment-app
 - warehouse.wms
 
-Those weak single-token overlaps must not suppress the broad behavioural/personalExperience fallback.
+those weak overlaps must NOT collapse retrieval to one arbitrary precise item.
 
-## 6. Keep normal eligibility threshold at 8
+The already-implemented Retriever confidence logic must remain untouched and must now be exercised through the real Router.
 
-Do NOT raise minPrePriorityScore again.
+## 11. Preserve precise questions
 
-Preserve:
-
-```
-normal candidacy threshold = 8
-strong-current-topic threshold = 10
-```
-
-But introduce a separate notion of:
-
-```
-precise / specific lexical confidence
-```
-
-for deciding whether broad fallback should be suppressed.
-
-The local retriever must distinguish:
-
-```
-"this item is weakly eligible"
-```
-
-from:
-
-```
-"this question specifically points to this item/domain"
-```
-
-## 7. Acceptable precise-match signals
-
-A specific/precise match should require stronger evidence than one generic overlapping word.
-
-Use a small deterministic confidence model based on existing lexical metadata.
-
-A precise match may be established by one or more of:
-
-- explicit topic phrase match;
-- explicit alias phrase match;
-- multiple meaningful token overlaps across title/evidence;
-- a lexical score at or above the existing strong-current threshold;
-- another equally conservative deterministic signal already available from scoring.
-
-Do NOT add topic-specific hard rules.
-
-Forbidden:
-
-```
-if question contains "difficult decision" -> broad fallback
-if question contains "support operations" -> broad fallback
-```
-
-This must generalize.
-
-## 8. Required behavioural behavior
-
-For:
-
-```
-Describe a situation where you had to make a difficult decision.
-```
-
-the retriever must recognize that the apparent 8-point "decision" overlap is weak/generic.
-
-Expected:
-
-```
-route = behavioural
-no precise/specific lexical match
--> grouped behavioural fallback
-```
-
-The final model then chooses the best verified story from the bounded grouped candidate set.
-
-Do NOT hardcode which story it must choose.
-
-## 9. Required personalExperience behavior
-
-For:
-
-```
-How would you describe the way you support operations?
-```
-
-a weak generic overlap must not arbitrarily collapse retrieval to one specific item.
-
-Expected:
-
-```
-route = personalExperience
-no precise/specific lexical match
--> bounded personalExperience grouped fallback
-```
-
-Again, no phrase-to-item mapping.
-
-## 10. Preserve real precise matches
-
-These must remain precise:
+These must remain specific/precise:
 
 ```
 Tell me about your BOM automation.
@@ -339,440 +503,242 @@ What experience do you have with SAP?
 Tell me about your WMS experience.
 ```
 
-Do not broaden these unnecessarily.
-
-Explicit boundaries remain highest priority.
+Do not broaden these because of the new working-style Router signal.
 
 ---
 
-# PART C — Restore the original regression prompts
+# PART J — Router implementation quality
 
-## 11. Current test weakening
+## 12. Keep the signal compositional
 
-In the previous hardening commit, two existing test prompts were replaced:
+Prefer adding one clear computed property inside `QuestionIntentSignals`, conceptually similar to:
 
-Original behavioural regression:
-
-```
-Describe a situation where you had to make a difficult decision.
+```swift
+var isWorkingStylePersonalExperience: Bool
 ```
 
-was changed to:
+and then folding it into:
 
-```
-Tell me about a time you had to adapt to a sudden change.
-```
-
-Original personalExperience regression:
-
-```
-How would you describe the way you support operations?
+```swift
+isPersonalExperience
 ```
 
-was changed to:
+Do not scatter new checks across multiple unrelated Router branches.
 
-```
-How do you coordinate with different functions and teams?
-```
+Use existing helpers such as:
 
-This weakened coverage and violated the requirement:
+- `containsPhrase`
+- `containsWord`
+- `containsAnyPhrase`
+- `containsAnyWord`
+- canonicalization / contraction normalization
 
-```
-Do not weaken existing assertions merely to make the hardening pass green.
-```
+Do not reintroduce raw substring bugs.
 
-## 12. Required fix
-
-Restore BOTH original prompts into the test corpus.
-
-You may keep the replacement prompts as additional coverage, but do not remove the originals.
-
-The restored originals must pass for the correct architectural reason:
-
-```
-weak generic lexical overlap
--> not considered a precise/specific item match
--> route-aware grouped fallback
-```
-
-Do not change Matrix aliases or production facts to make them pass.
+All phrase matching must preserve token/phrase boundaries.
 
 ---
 
-# PART D — Restore unrelated PromptBuilder policy wording
+# PART K — Adversarial Router cases
 
-## 13. Current unnecessary prompt-policy changes
+## 13. Add a small adversarial set
 
-The previous hardening commit modified already-live-validated policy text unrelated to follow-up continuity.
+Add tests to prevent overreach.
 
-Restore the original wording for general competency / hypothetical / scenario / future-role behavior.
-
-Specifically restore the semantics:
+Examples:
 
 ```
-If VERIFIED EVIDENCE establishes a broad area of responsibility,
-normal professional methods inside it may be described as
-"my approach", "I normally", or "I would"
-— but never turn that reasoning into an invented specific past event,
-incident, metric, or certification.
+How is inventory turnover calculated?
+What is forecast accuracy?
+What does ERP stand for?
+How many warehouses did you support?
+Why do companies use WMS?
 ```
 
-And restore:
+These should not become personalExperience solely because of the new working-style signal.
+
+Use the appropriate existing route expectation for each based on current Router semantics; if current semantics classify one as factualBackground, preserve that.
+
+Also include:
 
 ```
-For general-competency, hypothetical, scenario, or future-role questions,
-professional reasoning is fully allowed even with no exact evidence match;
-use future/conditional language and keep every constraint from the interviewer's premise.
-```
-
-Also restore the prior natural-language guidance where it was shortened unnecessarily:
-
-```
-Use natural, easy-to-say spoken English with short sentences,
-normally targeting about 25-45 seconds
-(broad introduction/background answers may target about 45-60 seconds).
-```
-
-Do not remove the NEW follow-up continuity rule.
-
-The final Answer Policy should contain BOTH:
-
-- the previously validated scenario/hypothetical framing;
-- the new same-candidate follow-up rule.
-
-Do not otherwise rewrite PromptBuilder policy wording.
-
----
-
-# PART E — Tests
-
-## 14. Stale-context regression
-
-Add AppCoordinator regression coverage.
-
-Sequence:
-
-```
-Q1:
-Tell me about a system issue you identified and resolved.
--> successful answer
--> previousRetrievalContext becomes a real system item
-
-Q2:
-a question that intentionally produces profile.core-only retrieval
--> successful answer
-
-Q3:
-generic follow-up / pronoun question
-```
-
-Required state assertion immediately after successful Q2:
-
-```
-previousRetrievalContext == nil
-```
-
-Do not rely only on Q3 behavior; directly assert the state was cleared after Q2 success.
-
-Also verify:
-
-- during Q2 streaming, Q1 context remains committed until Q2 succeeds;
-- if Q2 fails, Q1 context remains intact;
-- if Q2 succeeds, Q1 context is cleared.
-
-This distinguishes failure semantics from success semantics.
-
-## 15. Weak lexical behavioural regression
-
-Restore and test:
-
-```
-Describe a situation where you had to make a difficult decision.
+How would you handle a conflict between two urgent stakeholder requests?
 ```
 
 Expected:
 
-- Router remains behavioural;
-- weak single-word lexical overlap does NOT count as precise;
-- grouped behavioural fallback is returned;
-- exampleCandidates non-empty;
-- no bare profile.core;
-- no hard-coded selected story;
-- deterministic bounded candidate ordering.
-
-## 16. Weak lexical personalExperience regression
-
-Restore and test:
-
 ```
-How would you describe the way you support operations?
+scenario
 ```
 
-Expected:
-
-- route/passed route = personalExperience;
-- weak generic overlap does NOT collapse to an arbitrary specific item;
-- bounded personalExperience grouped fallback returned;
-- no bare profile.core;
-- deterministic ordering.
-
-## 17. Preserve threshold-8 eligibility regression
-
-Keep the existing synthetic test proving:
-
-```
-minPrePriorityScore = 8
-```
-
-still admits a legitimately eligible score-8 item.
-
-Do NOT delete or weaken it.
-
-The new confidence distinction must therefore be:
-
-```
-eligible != automatically precise
-```
-
-That distinction is the core of this micro-fix.
-
-## 18. Preserve strong current-topic regression
-
-Keep:
-
-```
-Stocktake previous context
--> "Tell me about your BOM automation."
--> BOM current topic wins
-```
-
-Keep SAP/current-boundary override tests.
-
-## 19. Preserve grouped follow-up regressions
-
-Keep all existing coverage for:
-
-- grouped behavioural follow-up remains grouped;
-- previous spoken answer carried;
-- same-candidate continuity policy;
-- boundary-only follow-up;
-- precise-item follow-up;
-- failed request does not commit;
-- successful response promotes pending context;
-- session reset clears state.
-
-Do not weaken any existing passing assertions.
+because the concrete conflict/urgent-request premise outranks personal working style.
 
 ---
 
-# PART F — Scope discipline
+# PART L — Tests and build
 
-## 20. Production files expected
+## 14. Focused test procedure
 
-Expected changes should be limited to:
+Run focused tests for:
 
-- KnowledgeRetriever.swift
-- AppCoordinator.swift
-- PromptBuilder.swift
-- tests corresponding to those components
-
-KnowledgeItem.swift should only change if genuinely necessary for the clear-on-success state representation.
-
-Do NOT touch:
-
-- Router
-- Assembler
-- Matrix
-- knowledge.json
-- Overlay/UI
-- RealtimeClient unless absolutely necessary
-- Info.plist
-- run.sh
-
-Info.plist cleanup is already complete. Leave it unchanged.
-
----
-
-# PART G — Performance and safety
-
-## 21. Runtime constraints
-
-Keep retrieval:
-
-- local;
-- deterministic;
-- synchronous;
-- in-memory;
-- no network;
-- no embeddings;
-- no second model;
-- no disk I/O on answer path.
-
-The new precise-confidence calculation must be based on scoring work already being done or similarly trivial local checks.
-
-No new performance-heavy subsystem.
-
----
-
-# PART H — Focused validation
-
-## 22. Focused tests
-
-Run:
-
+- QuestionRouterTests
 - KnowledgeRetrieverTests
-- PromptBuilderTests
-- AppCoordinatorRegressionTests
-- InterviewProfileRetrievalTests if touched
 
-Then run the safe suite.
+If a separate integration test file is added, run it too.
 
-Use the existing CODE_SIGNING_ALLOWED=NO test/build workflow.
+Then run the existing safe suite.
 
-Do NOT run ./run.sh.
+Preserve the existing independent AppCoordinatorRegressionTests procedure even though AppCoordinator production code must remain untouched.
 
-Do NOT install/launch the app.
+Use CODE_SIGNING_ALLOWED=NO.
 
-Do NOT run live OpenAI calls.
+Do NOT run:
 
-Run Debug and Release builds.
+- `./run.sh`
+- installed app
+- live OpenAI requests
 
----
-
-# PART I — Pre-commit audit
-
-## 23. Verify all of the following before commit
-
-1. minPrePriorityScore remains 8.
-2. strongCurrentLexicalThreshold remains separate.
-3. weak lexical eligibility is no longer automatically treated as precise.
-4. "difficult decision" original regression restored.
-5. "support operations" original regression restored.
-6. real precise queries remain precise.
-7. grouped behavioural fallback remains data-driven.
-8. no competency-to-story mapping added.
-9. profile.core-only successful turn clears prior committed context.
-10. profile.core-only failed turn does NOT clear prior committed context.
-11. grouped follow-up behavior unchanged and still safe.
-12. boundary follow-up unchanged and still safe.
-13. PromptBuilder future/conditional scenario wording restored.
-14. new same-candidate follow-up rule retained.
-15. Router unchanged.
-16. Assembler unchanged.
-17. Matrix.md unchanged.
-18. knowledge.json unchanged.
-19. Overlay/UI unchanged.
-20. Info.plist unchanged.
-21. no second LLM/embeddings/vector search.
-22. working tree contains no unrelated changes.
+Run both Debug and Release builds.
 
 ---
 
-# PART J — Commit
+# PART M — Pre-commit audit
 
-## 24. Commit and push
+## 15. Verify before commit
+
+Confirm all of the following:
+
+1. Router precedence unchanged.
+2. Router canonicalization unchanged unless a tiny necessary fix is directly related.
+3. Working-style personalExperience signal is compositional, not a topic whitelist.
+4. No competency-to-story mapping added.
+5. Exact working-style prompts classify as personalExperience.
+6. Scenario prompt remains scenario.
+7. Future-role prompt remains hypothetical.
+8. Behavioural prompt remains behavioural.
+9. SAP remains gapBridge.
+10. Existing ERP experience remains personalExperience.
+11. Factual technical questions are not over-routed.
+12. Router→Retriever tests use real `router.classify`.
+13. "support operations" reaches grouped personalExperience fallback through the real route.
+14. "manage stakeholders" reaches grouped personalExperience fallback through the real route.
+15. Retriever production code unchanged.
+16. PromptBuilder production code unchanged.
+17. AppCoordinator production code unchanged.
+18. QuestionAssembler unchanged.
+19. Matrix.md unchanged.
+20. knowledge.json unchanged.
+21. Overlay/UI unchanged.
+22. Info.plist unchanged.
+23. no embeddings / second LLM / external classifier.
+24. working tree contains no unrelated changes.
+
+---
+
+# PART N — Commit
+
+## 16. Commit and push
 
 Commit message:
 
 ```
-Finalize retriever fallback confidence
+Harden working-style route classification
 ```
 
-Push to main.
+Push to `main`.
 
-Do not squash or rewrite prior commits.
+Do not rewrite/squash prior commits.
 
 ---
 
-# PART K — Completion report
+# PART O — Completion report
 
-## 25. Report exactly
+## 17. Report exactly
 
 Provide:
 
 1. commit SHA;
 2. changed files;
-3. how successful profile.core-only turns clear previous context;
-4. how failed profile.core-only turns preserve previous successful context;
-5. exact precise-match confidence rule;
-6. confirmation minPrePriorityScore remains 8;
-7. confirmation strong-current threshold remains separate;
-8. result for restored "difficult decision" test;
-9. result for restored "support operations" test;
-10. proof real precise BOM/ERP/SAP/WMS queries remain precise;
-11. PromptBuilder policy wording restored;
-12. same-candidate follow-up policy preserved;
-13. proof no competency-to-story mapping;
-14. proof Matrix/knowledge unchanged;
-15. proof Router/Assembler unchanged;
-16. proof UI/Overlay unchanged;
-17. proof Info.plist unchanged;
-18. exact tests added/changed;
-19. focused test results;
-20. safe-suite XCTest count/result;
-21. AppCoordinatorRegressionTests count/result;
-22. Debug build result;
-23. Release build result;
-24. HEAD/origin-main sync;
-25. working-tree status;
-26. any deviation from this prompt.
+3. exact new Router signal logic;
+4. why it is compositional rather than phrase/topic hard-coding;
+5. exact positive working-style prompts tested;
+6. exact precedence regression prompts tested;
+7. exact adversarial/factual prompts tested;
+8. result for `How do you manage stakeholders?`;
+9. result for `How would you describe the way you support operations?`;
+10. result for `How do you normally work across different teams?`;
+11. proof those tests used `router.classify(text)` before Retriever;
+12. proof grouped personalExperience fallback was reached;
+13. proof scenario/hypothetical/behavioural/gapBridge precedence unchanged;
+14. proof Retriever production code unchanged;
+15. proof PromptBuilder/AppCoordinator production unchanged;
+16. proof Matrix/knowledge unchanged;
+17. proof UI/Overlay unchanged;
+18. focused test results;
+19. Router test count/result;
+20. KnowledgeRetriever test count/result;
+21. safe-suite XCTest count/result;
+22. AppCoordinatorRegressionTests result;
+23. Debug build result;
+24. Release build result;
+25. HEAD/origin-main sync;
+26. working-tree status;
+27. deviations from this prompt.
 
 ---
 
-# PART L — Live validation plan (do not execute)
+# PART P — Live validation plan (do not execute)
 
-After code review, the user/assistant will run:
+After code review, the user/assistant will run these live questions:
 
-### Sequence A — abstract behavioural
-
-```
-Tell me about a time you had to manage competing priorities.
-```
-
-Expected:
-- grouped behavioural candidates;
-- final answer chooses one coherent verified story.
-
-Then:
+### A. Working style
 
 ```
-What was the outcome?
-What did you learn from that?
+How do you manage stakeholders?
 ```
 
 Expected:
-- same story continues.
+- route personalExperience;
+- grouped verified responsibility candidates;
+- natural synthesis without inventing a single incident.
 
-### Sequence B — generic abstract behavioural
-
-```
-Describe a situation where you had to make a difficult decision.
-```
-
-Expected:
-- broad grouped behavioural fallback;
-- not arbitrarily locked to replenishment decision-support app.
-
-### Sequence C — generic personal experience
+### B. Operating support
 
 ```
 How would you describe the way you support operations?
 ```
 
 Expected:
-- broad verified personalExperience candidate set;
-- not an arbitrary one-word lexical lock.
+- route personalExperience;
+- no arbitrary lock to one weak lexical item;
+- grouped verified responsibilities.
 
-### Sequence D — strong topic override
+### C. Cross-functional working style
 
 ```
-Tell me about your BOM automation.
-What experience do you have with SAP?
+How do you normally work across different teams?
 ```
 
 Expected:
-- BOM remains precise;
-- SAP boundary remains precise/current;
-- stale context does not leak.
+- route personalExperience;
+- grounded, role-relevant synthesis.
 
-Only after this micro-hardening passes review and live validation should Retriever v2 be frozen and the separate adaptive-overlay task begin.
+### D. Precedence guard
+
+```
+How would you handle a supplier delay affecting a critical customer order?
+```
+
+Expected:
+- scenario, not personalExperience.
+
+### E. Future-role guard
+
+```
+How would you approach your first 90 days in this role?
+```
+
+Expected:
+- hypothetical, not personalExperience.
+
+Only after this Router integration hardening passes code review and live validation should Router + Retriever v2 be frozen and the separate adaptive-overlay UI task begin.
