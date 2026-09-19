@@ -58,26 +58,86 @@ final class QuestionAssemblerTests: XCTestCase {
         XCTAssertTrue(assembled.text.contains("What about SAP?"))
     }
 
-    func testStopsOnExcessiveTimeGap() {
+    func testPreservesInterviewerTurnAcrossLargeTimeGaps() {
         let now = Date()
         let lines: [TranscriptLine] = [
-            TranscriptLine(speaker: .them, at: now.addingTimeInterval(-20), content: "Old question that was asked long ago."),
+            TranscriptLine(speaker: .them, at: now.addingTimeInterval(-20), content: "First part of the interviewer statement."),
             // Gap > 8 seconds between -20 and -5 (15 seconds)
-            TranscriptLine(speaker: .them, at: now.addingTimeInterval(-5), content: "Current question here."),
-            TranscriptLine(speaker: .them, at: now, content: "Follow-up detail.")
+            TranscriptLine(speaker: .them, at: now.addingTimeInterval(-5), content: "Second part after a pause."),
+            TranscriptLine(speaker: .them, at: now, content: "Follow-up question.")
         ]
 
         let assembled = assembler.assemble(from: lines)
 
-        XCTAssertEqual(assembled.lineCount, 2)
-        XCTAssertFalse(assembled.text.contains("Old question"))
-        XCTAssertTrue(assembled.text.contains("Current question"))
-        XCTAssertTrue(assembled.text.contains("Follow-up detail"))
+        XCTAssertEqual(assembled.lineCount, 3)
+        XCTAssertTrue(assembled.text.contains("First part of the interviewer statement."))
+        XCTAssertTrue(assembled.text.contains("Second part after a pause."))
+        XCTAssertTrue(assembled.text.contains("Follow-up question."))
     }
 
     func testEmptyTranscriptReturnsEmpty() {
         let assembled = assembler.assemble(from: [])
         XCTAssertEqual(assembled, AssembledQuestion.empty)
+    }
+
+    // MARK: - Long-Scenario & Long-Question Regression Tests
+
+    func testLongScenarioWithLargePausesPreserved() {
+        let t0 = Date()
+        // Spans roughly 80 seconds with multiple adjacent pauses > 8s (18s, 20s, 20s, 22s)
+        let lines: [TranscriptLine] = [
+            TranscriptLine(speaker: .them, at: t0, content: "You are responsible for two urgent requests from different managers."),
+            TranscriptLine(speaker: .them, at: t0.addingTimeInterval(18), content: "One affects a customer commitment."),
+            TranscriptLine(speaker: .them, at: t0.addingTimeInterval(38), content: "The other affects an internal reporting deadline."),
+            TranscriptLine(speaker: .them, at: t0.addingTimeInterval(58), content: "There are dependencies on Finance and warehouse operations."),
+            TranscriptLine(speaker: .them, at: t0.addingTimeInterval(80), content: "How do you choose which to tackle first?")
+        ]
+
+        let assembled = assembler.assemble(from: lines)
+
+        XCTAssertEqual(assembled.lineCount, 5)
+        XCTAssertTrue(assembled.text.contains("You are responsible for two urgent requests from different managers."))
+        XCTAssertTrue(assembled.text.contains("One affects a customer commitment."))
+        XCTAssertTrue(assembled.text.contains("The other affects an internal reporting deadline."))
+        XCTAssertTrue(assembled.text.contains("There are dependencies on Finance and warehouse operations."))
+        XCTAssertTrue(assembled.text.contains("How do you choose which to tackle first?"))
+        XCTAssertEqual(assembled.startedAt, t0)
+        XCTAssertEqual(assembled.endedAt, t0.addingTimeInterval(80))
+    }
+
+    func testLongOrdinaryMultiPartQuestionPreservedWithoutScenarioCues() {
+        let t0 = Date()
+        // Spans 55 seconds (> 45s normal lookback) without any scenario cues
+        let lines: [TranscriptLine] = [
+            TranscriptLine(speaker: .them, at: t0, content: "I'd like to understand your background."),
+            TranscriptLine(speaker: .them, at: t0.addingTimeInterval(15), content: "First, talk me through the ERP systems you have used."),
+            TranscriptLine(speaker: .them, at: t0.addingTimeInterval(35), content: "Then explain your role in UAT."),
+            TranscriptLine(speaker: .them, at: t0.addingTimeInterval(55), content: "Finally, what was your involvement after go-live?")
+        ]
+
+        let assembled = assembler.assemble(from: lines)
+
+        XCTAssertEqual(assembled.lineCount, 4)
+        XCTAssertTrue(assembled.text.contains("I'd like to understand your background."))
+        XCTAssertTrue(assembled.text.contains("First, talk me through the ERP systems you have used."))
+        XCTAssertTrue(assembled.text.contains("Then explain your role in UAT."))
+        XCTAssertTrue(assembled.text.contains("Finally, what was your involvement after go-live?"))
+    }
+
+    func testMaxCharacterLimitEnforcesSafetyCap() {
+        let now = Date()
+        // Create an excessively long turn (> 4000 characters)
+        let longPreamble = String(repeating: "Detailed background context on operational workflows. ", count: 85) // ~4675 chars
+        let finalQuestion = "Given all this, what is your first step?"
+        let lines: [TranscriptLine] = [
+            TranscriptLine(speaker: .them, at: now.addingTimeInterval(-10), content: longPreamble),
+            TranscriptLine(speaker: .them, at: now, content: finalQuestion)
+        ]
+
+        let assembled = assembler.assemble(from: lines)
+
+        XCTAssertEqual(assembled.text.count, QuestionAssembler.maxCharacterLimit)
+        XCTAssertTrue(assembled.text.contains(finalQuestion))
     }
 
     // MARK: - Consumed Marker Regression Tests
@@ -88,7 +148,7 @@ final class QuestionAssemblerTests: XCTestCase {
         let q2 = TranscriptLine(speaker: .them, at: t0.addingTimeInterval(5), content: "Tell me about your inventory management experience.")
         let lines = [q1, q2]
 
-        // Without marker, <8s gap would merge both lines
+        // Without marker, contiguous unconsumed them lines are merged as current turn
         let merged = assembler.assemble(from: lines)
         XCTAssertEqual(merged.lineCount, 2)
 

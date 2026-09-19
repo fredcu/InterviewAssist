@@ -31,13 +31,18 @@ public struct AssembledQuestion: Equatable, Sendable {
     )
 }
 
-/// Assembles consecutive interviewer chunks into a coherent conversational turn or scenario.
+/// Assembles interviewer chunks belonging to the current unconsumed conversational turn or scenario.
 public final class QuestionAssembler: Sendable {
+    /// Legacy lookback constants preserved for API compatibility; no longer used to truncate turns.
     public static let maxAdjacentGapSeconds: TimeInterval = 8.0
     public static let normalLookbackSeconds: TimeInterval = 45.0
     public static let scenarioLookbackSeconds: TimeInterval = 60.0
+
+    /// Maximum character safety limit for an assembled interviewer turn.
     public static let maxCharacterLimit: Int = 4000
 
+    /// Legacy scenario cues preserved for diagnostic and metadata compatibility.
+    /// Note: Scenario cues no longer govern transcript retention or lookback windows.
     public static let scenarioCues: [String] = [
         "imagine",
         "suppose",
@@ -81,8 +86,11 @@ public final class QuestionAssembler: Sendable {
         }
     }
 
-    /// Assembles the current interviewer question from transcript lines, optionally
-    /// constraining to lines strictly after a consumed marker.
+    /// Assembles the current interviewer question from unconsumed transcript lines.
+    /// Walks backwards from the latest interviewer (.them) chunk, including all interviewer
+    /// lines belonging to the current unconsumed turn, stopping defensively on any candidate (.you)
+    /// line. Turn boundaries are governed by the consumed marker and candidate speech, not by
+    /// arbitrary inter-chunk pause durations or lookback time windows.
     func assemble(
         from lines: [TranscriptLine],
         afterConsumedID: UUID? = nil,
@@ -102,52 +110,30 @@ public final class QuestionAssembler: Sendable {
 
         let latestLine = lines[latestThemIndex]
         var candidateLines: [TranscriptLine] = [latestLine]
-        var lastIncludedTime = latestLine.at
 
-        // Step 1: Collect contiguous .them lines walking backwards within max scenario lookback
+        // Collect contiguous .them lines walking backwards until a candidate (.you) boundary
         if latestThemIndex > 0 {
             for idx in stride(from: latestThemIndex - 1, through: 0, by: -1) {
                 let candidate = lines[idx]
 
-                // Stop immediately on a "You" line
+                // Stop immediately on a "You" line as a defensive turn boundary
                 guard candidate.speaker == .them else {
                     break
                 }
 
-                // Stop when time gap between adjacent lines exceeds 8 seconds
-                let gap = abs(lastIncludedTime.timeIntervalSince(candidate.at))
-                if gap > Self.maxAdjacentGapSeconds {
-                    break
-                }
-
-                // Stop if outside maximum scenario lookback (60s from latest line)
-                let totalSpan = abs(latestLine.at.timeIntervalSince(candidate.at))
-                if totalSpan > Self.scenarioLookbackSeconds {
-                    break
-                }
-
                 candidateLines.append(candidate)
-                lastIncludedTime = candidate.at
             }
         }
 
         // candidateLines has lines from newest to oldest. Reverse to get chronological order.
-        var chronologicalLines = Array(candidateLines.reversed())
+        let chronologicalLines = Array(candidateLines.reversed())
+        guard !chronologicalLines.isEmpty else { return .empty }
 
-        // Check if candidate lines contain scenario cues
+        // Compute scenario cues for diagnostic/metadata compatibility
         let fullCandidateText = chronologicalLines.map { $0.content }.joined(separator: " ").lowercased()
         let hasScenarioCue = Self.scenarioCues.contains { cue in
             fullCandidateText.contains(cue)
         }
-
-        // If no scenario cue exists, enforce the normal 45-second lookback
-        if !hasScenarioCue {
-            chronologicalLines = chronologicalLines.filter { line in
-                abs(latestLine.at.timeIntervalSince(line.at)) <= Self.normalLookbackSeconds
-            }
-        }
-
-        guard !chronologicalLines.isEmpty else { return .empty }
 
         // Join lines with newline
         var joinedText = chronologicalLines.map { $0.content }.joined(separator: "\n")
