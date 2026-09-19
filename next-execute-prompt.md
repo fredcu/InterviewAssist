@@ -1,1033 +1,442 @@
-# Next Execute Prompt — Implement In-App Knowledge Manager
+# Next Execute Prompt — Answer Policy, Model/Transcription Upgrade, and Knowledge Manager Hardening
 
 ## Objective
 
-Implement the in-app **Knowledge Manager** for InterviewAssist exactly as specified in:
+Implement the next InterviewAssist runtime upgrade exactly as specified in:
 
-- `docs/MATRIX_GENERATOR_DESIGN.md`
-
-This task replaces the earlier CLI/Python Matrix-generator idea.
-
-Do **not** redesign the architecture. Do **not** implement a terminal-only workflow.
-
-The user must be able to maintain interview facts entirely inside the macOS app.
-
----
-
-## Required User Flow
-
-From the menu-bar app:
-
-```text
-InterviewAssist
-  -> Knowledge Manager…
-  -> Add Fact
-  -> enter exact verified fact
-  -> choose payload type:
-       Evidence
-       Boundary
-       Outcome
-       Bridge
-  -> choose one OR multiple runtime items using checkboxes
-  -> Generate JSON
-  -> app validates and writes local knowledge
-  -> KnowledgeStore hot reloads
-  -> next Option+Space answer can use the new fact
-```
-
-Normal use must require **no Terminal, Python, Xcode, Git, rebuild, or app restart**.
-
----
-
-## Current Baseline
+- `docs/ANSWER_POLICY_AND_MODEL_UPGRADE.md`
+- keep `docs/MATRIX_GENERATOR_DESIGN.md` as the Knowledge Manager architecture baseline
 
 Work from current `main`.
 
-Before editing:
+Do not redesign the product. Do not introduce a second LLM call. Do not replace the working Realtime/WebSocket architecture.
 
-1. Pull/read current main.
-2. Read `docs/MATRIX_GENERATOR_DESIGN.md` completely.
-3. Inspect the existing:
-   - `KnowledgeItem.swift`
-   - `KnowledgeStore.swift`
-   - `KnowledgeRetriever.swift`
-   - `AppCoordinator.swift`
-   - `StealthApp.swift`
-   - current bundled `Resources/Knowledge/knowledge.json`
-   - current tests
-4. Preserve all currently validated runtime behavior.
+The priority order is:
 
-Do not overwrite or weaken the recent consumed-question fix or hard-boundary retrieval behavior.
+```text
+reliability
+> factual/boundary compliance
+> live usability
+> first-token latency
+> cost
+```
+
+Cost is not an optimisation target.
 
 ---
 
-## 1. User-Facing App Name
+## Required outcomes
 
-Visible product name:
+### 1. Compact generic Answer Policy
+
+Refactor the current answer-generation instructions so they no longer depend on adding topic-specific rules for WHS, stakeholders, 90-day plans, leadership, conflict, etc.
+
+Preserve these semantics:
+
+- personal past/present claims require VERIFIED EVIDENCE;
+- explicit BOUNDARIES override everything;
+- absence of retrieved evidence does NOT mean Fred has never done something;
+- never say “I haven’t done X” merely because retrieval returned nothing;
+- broad verified responsibilities may be expanded using normal professional methods as “my approach”, “I normally”, or “I would”;
+- do not turn professional reasoning into an invented past event;
+- general competency, hypothetical, scenario, and future-role questions may use professional reasoning without an exact Matrix match;
+- specific past examples must come from verified evidence only;
+- never invent employers, systems, incidents, metrics, authority, certifications, achievements, or employer-specific/current facts;
+- output natural, easy-to-say spoken English only.
+
+Keep the system instructions compact.
+
+Do not add a separate rule for every possible interview topic.
+
+### 2. No-retrieval profile fallback
+
+When normal retrieval has no useful match, deterministically inject a very small verified profile/core fallback rather than sending zero personal context.
+
+Do not inject the entire knowledge base.
+
+Do not add another model call for classification/retrieval.
+
+Preserve all existing explicit boundary-trigger behaviour.
+
+### 3. Upgrade answer model
+
+Change the primary Realtime answer model from:
 
 ```text
-InterviewAssist
+gpt-realtime
 ```
 
-Keep these internal compatibility identifiers unchanged:
+to:
 
-- Xcode target/module: `Stealth`
-- executable: `Stealth`
-- bundle identifier: `com.stealth.app`
-- Keychain service: `com.stealth.app`
-- signing identity: `Stealth Local Signing`
-- current install/signing model
+```text
+gpt-realtime-2.1
+```
 
-Do not rename bundle ID, target, module, Keychain service, or signing identity.
+Initial reasoning effort:
 
-This is intentional to preserve Screen Recording/TCC, API-key Keychain access, signing, and the proven install path.
+```text
+low
+```
 
-Verify user-facing text says:
+Before coding the reasoning field, verify the exact current OpenAI Realtime API schema from official docs. Do not guess request-field names.
 
-- InterviewAssist
-- InterviewAssist Settings
-- InterviewAssist — History
-- Quit InterviewAssist
+Keep text-only output.
+
+Preserve:
+
+- long-lived WebSocket;
+- manual Option+Space response generation;
+- create_response=false;
+- transcript flow;
+- overlay streaming;
+- consumed-question protection.
+
+### 4. Upgrade transcription model
+
+Change input-audio transcription from:
+
+```text
+gpt-4o-transcribe
+```
+
+to:
+
+```text
+gpt-transcribe
+```
+
+Verify the exact current OpenAI Realtime transcription schema before coding.
+
+Where supported by the current official schema, add a compact domain context / keyword-hint set containing terms such as:
+
+```text
+Sydney Trains
+Transport for NSW
+TfNSW
+WHS
+hazard
+Pronto
+IFS
+Salesforce
+WMS
+SKU
+UAT
+S&OP
+IBP
+SAP
+RFP
+RFT
+BOM
+Power BI
+Power Query
+```
+
+Do not add hundreds of hints.
+
+Do not switch the default to gpt-live-transcribe in this task.
+
+### 5. Do not change audio/VAD behaviour
+
+Keep unchanged:
+
+- PCM16 mono 24 kHz;
+- VAD silence 700 ms;
+- current per-speaker VAD thresholds;
+- prefix padding 500 ms;
+- create_response=false;
+- current audio capture;
+- microphone capture.
 
 ---
 
-## 2. Add Menu Entry
+## Knowledge Manager review fixes
 
-Add:
-
-```text
-Knowledge Manager…
-```
-
-Recommended menu order:
+The previous Knowledge Manager implementation commit is:
 
 ```text
-Idle
-
-Start Listening
-Suggest Reply (⌥Space)
-Unmute Mic (You)
-Show / Hide Overlay (⌥H)
-────────────────────────
-History…
-Knowledge Manager…
-Settings…
-Quit InterviewAssist
-────────────────────────
-v0.1.0 (...)
+13372c83946af9fc534b7f7e549aec53b5493b17
 ```
 
-Clicking it opens a reusable NSWindow.
+The overall architecture is acceptable, but fix the following review findings.
 
-Window title:
+### A. Delete persistence bug — REQUIRED
+
+Current flow is broken:
 
 ```text
-InterviewAssist — Knowledge Manager
+select fact
+-> Delete
+-> deleteFact calls addFact
+-> draft becomes empty
+-> canGenerate == false
+-> Generate JSON disabled
 ```
 
-Recommended initial size:
+Therefore deletion cannot be directly persisted.
+
+Fix so a user can:
 
 ```text
-860 x 600
+select fact -> Delete -> confirm -> persist/generate
 ```
 
-Use the same reusable-window pattern as Settings / History.
+without creating or editing another fact.
+
+Use either:
+
+- a Matrix-level dirty state that allows Generate with no current draft; or
+- an immediate validated compile/persist/reload transaction on deletion.
+
+Add a regression test proving:
+
+```text
+delete
+-> persisted matrix
+-> generated knowledge
+-> KnowledgeStore reload
+-> deleted fact no longer retrievable
+```
+
+### B. Validate EditableMatrixDocument schemaVersion — REQUIRED
+
+`MatrixCompiler.compile` currently accepts any Matrix schema version.
+
+Add an explicit unsupported-schema compiler error and unit test.
+
+### C. Two-file persistence consistency — REQUIRED
+
+Current Generate sequence:
+
+```text
+save matrix.json
+write knowledge.json
+reload KnowledgeStore
+```
+
+is only individually atomic, not transaction-safe as a pair.
+
+Fix so a reported successful generation guarantees:
+
+```text
+matrix.json
+knowledge.json
+in-memory Matrix
+active KnowledgeStore
+```
+
+all describe the same generation.
+
+Minimum requirements:
+
+- encode and validate both outputs before replacing live files;
+- stage both outputs;
+- preserve previous valid runtime knowledge if replacement fails;
+- never leave corrupt/half-written knowledge.json;
+- add failure-injection coverage for failure between file replacements.
+
+If full filesystem multi-file atomicity is impossible, implement explicit rollback/recovery and test it.
+
+### D. Bootstrap ordering invariant
+
+Current bootstrap content is preserved, but boundary-array order changes in three items.
+
+Do not introduce regressions in payloads that PromptBuilder truncates.
+
+Tests must verify exact source order is preserved for:
+
+- evidence
+- outcomes
+- bridges
+
+Boundaries must remain complete.
+
+### E. Settings window title
+
+Change visible Settings window title to:
+
+```text
+InterviewAssist Settings
+```
+
+Do not alter internal compatibility identifiers.
 
 ---
 
-## 3. Knowledge Manager UI
-
-Implement a native SwiftUI Knowledge Manager.
-
-Suggested folder:
-
-```text
-StealthApp/Sources/Stealth/KnowledgeManager/
-```
-
-Suggested files:
-
-```text
-KnowledgeManagerView.swift
-FactEditorView.swift
-RuntimeItemSelectorView.swift
-```
-
-A different decomposition is acceptable only if it remains focused and clean.
-
-### Left side — Fact Library
-
-Must provide:
-
-- search field
-- Add Fact
-- list of existing facts
-- compact type badge:
-  - EVIDENCE
-  - BOUNDARY
-  - OUTCOME
-  - BRIDGE
-- fact preview
-- select fact to edit
-
-Required actions:
-
-- Add
-- Search
-- Select
-- Edit
-- Delete
-
-### Right side — Fact Editor
-
-#### Fact text
-
-Use multiline `TextEditor`.
-
-Rules:
-
-- required
-- trim leading/trailing whitespace
-- preserve exact user wording
-- do not paraphrase
-- do not strengthen verbs
-- do not invent metrics
-- do not call an LLM
-
-#### Payload type
-
-Required:
-
-```text
-Evidence | Boundary | Outcome | Bridge
-```
-
-Default for a new fact:
-
-```text
-Evidence
-```
-
-Mapping:
-
-- Evidence -> `evidence[]`
-- Boundary -> `boundaries[]`
-- Outcome -> `outcomes[]`
-- Bridge -> `bridges[]`
-
-#### Runtime item selection
-
-This is mandatory.
-
-Use checkboxes so the user can select:
-
-- exactly one runtime item
-- multiple runtime items
-
-Do not require Command-click.
-
-Each row should show:
-
-```text
-[x] planning.forecast-core
-    Demand Forecasting and Forecast Accuracy
-    planning
-```
-
-Search must match:
-
-- runtime item ID
-- title
-- category
-- topics
-- aliases
-
-The runtime-item list must come from editable Matrix metadata, not a hard-coded Swift list.
-
-Persist selected IDs in runtime-item order, never Set iteration order.
-
-#### Actions
-
-Must include:
-
-- Delete
-- Generate JSON
-
-Primary action:
-
-```text
-Generate JSON
-```
-
-Disable Generate when:
-
-- text is empty
-- no runtime item is selected
-- payload type invalid
-- current Matrix has a structural validation error
-
----
-
-## 4. Editable Matrix Model
-
-Implement native Swift editable Matrix types.
-
-Follow `docs/MATRIX_GENERATOR_DESIGN.md`.
-
-Conceptually:
-
-```swift
-enum KnowledgePayloadKind: String, Codable, CaseIterable {
-    case evidence
-    case boundary
-    case outcome
-    case bridge
-}
-
-struct MatrixRuntimeItem: Codable, Identifiable, Equatable {
-    let id: String
-    var title: String
-    var category: String
-    var questionTypes: [QuestionType]
-    var topics: [String]
-    var aliases: [String]
-    var priority: Int
-}
-
-struct MatrixFact: Codable, Identifiable, Equatable {
-    let id: UUID
-    var text: String
-    var kind: KnowledgePayloadKind
-    var itemIDs: [String]
-    var isEnabled: Bool
-    let createdAt: Date
-    var updatedAt: Date
-}
-
-struct EditableMatrixDocument: Codable, Equatable {
-    var schemaVersion: Int
-    var runtimeItems: [MatrixRuntimeItem]
-    var facts: [MatrixFact]
-}
-```
-
-Refine naming only if necessary.
-
-Keep this separation:
-
-```text
-EditableMatrixDocument != KnowledgeDocument
-```
-
-Editable Matrix is the maintenance source.
-
-KnowledgeDocument remains the runtime retrieval structure.
-
----
-
-## 5. Storage
-
-Do not modify files inside the signed app bundle.
-
-Do not depend on a Git checkout at runtime.
-
-Use Application Support.
-
-Editable Matrix:
-
-```text
-~/Library/Application Support/InterviewAssist/Knowledge/matrix.json
-```
-
-Generated runtime knowledge:
-
-```text
-~/Library/Application Support/InterviewAssist/Knowledge/knowledge.json
-```
-
-Bundled fallback remains:
-
-```text
-StealthApp/Resources/Knowledge/knowledge.json
-```
-
-Use FileManager's applicationSupportDirectory.
-
-Create directories as needed.
-
-All persistent writes must be atomic.
-
----
-
-## 6. First-Run Bootstrap
-
-If local `matrix.json` does not exist:
-
-1. Load the bundled `knowledge.json`.
-2. Convert each KnowledgeItem metadata section to one MatrixRuntimeItem.
-3. Convert:
-   - evidence[]
-   - outcomes[]
-   - boundaries[]
-   - bridges[]
-   into MatrixFact records.
-4. Merge facts only when:
-   - exact normalized text matches
-   - payload kind matches
-5. If the same exact text/kind exists under multiple runtime items:
-   create one MatrixFact with multiple `itemIDs`.
-6. Preserve stable runtime-item ordering.
-7. Save `matrix.json` atomically.
-8. Compile it back into a KnowledgeDocument.
-9. Verify the compiled result is structurally equivalent to the bundled source.
-
-No semantic similarity.
-
-No embeddings.
-
-No LLM.
-
-No fuzzy merge.
-
-Exact-text merge only.
-
----
-
-## 7. Native Matrix Compiler
-
-Implement a deterministic Swift compiler.
-
-Suggested API:
-
-```swift
-struct MatrixCompiler {
-    func compile(_ matrix: EditableMatrixDocument) throws -> KnowledgeDocument
-}
-```
-
-Rules:
-
-- validate schema
-- runtime item IDs unique
-- each enabled fact has non-empty trimmed text
-- each enabled fact targets at least one runtime item
-- all referenced item IDs exist
-- priority valid
-- preserve runtime item ordering
-- preserve fact ordering
-- disabled facts omitted
-- reject exact duplicate:
-  - same runtime item
-  - same payload kind
-  - same normalized fact text
-- never rewrite fact wording
-- never infer facts
-
-Every generated KnowledgeItem must preserve:
-
-- id
-- title
-- category
-- questionTypes
-- topics
-- aliases
-- priority
-
-Always regenerate a complete KnowledgeDocument.
-
-Do not patch arrays in the existing runtime JSON.
-
----
-
-## 8. Persistence Layer
-
-Implement a dedicated persistence service.
-
-Suggested responsibilities:
-
-```swift
-final class MatrixPersistence {
-    func loadOrBootstrapMatrix() throws -> EditableMatrixDocument
-    func saveMatrix(_ matrix: EditableMatrixDocument) throws
-    func writeRuntimeKnowledge(_ document: KnowledgeDocument) throws
-}
-```
-
-Persistence must be testable with an injected temporary base directory.
-
-Use stable JSON encoding.
-
-Recommended:
-
-- prettyPrinted
-- sortedKeys where safe
-- consistent ISO8601 date handling
-
-Do not depend on dictionary iteration order.
-
----
-
-## 9. Generate JSON Flow
-
-When the user clicks Generate JSON:
-
-1. validate current editor state
-2. apply current editor changes to EditableMatrixDocument
-3. compile the entire Matrix
-4. validate the generated KnowledgeDocument
-5. prepare Matrix persistence
-6. prepare runtime knowledge persistence
-7. atomically write valid files
-8. hot reload KnowledgeStore
-9. show success
-
-Success example:
-
-```text
-Generated successfully · 25 runtime items · 86 facts · knowledge reloaded
-```
-
-Failure requirements:
-
-- old runtime knowledge stays active
-- old valid local knowledge.json is not destroyed
-- do not clear KnowledgeStore
-- show useful error
-- keep user editor contents
-
----
-
-## 10. KnowledgeStore Local Precedence
-
-Change load precedence to:
-
-```text
-1. Application Support / InterviewAssist / Knowledge / knowledge.json
-2. bundled Resources / knowledge.json
-3. current safe failure mode
-```
-
-A local file must pass the same structural validation as bundled knowledge.
-
-If local is invalid:
-
-- log reason
-- fall back to bundle
-- do not crash
-
-Suggested diagnostics:
-
-```text
-KNOWLEDGE source=local loaded items=25 duration_ms=...
-KNOWLEDGE local_invalid fallback=bundle reason="..."
-KNOWLEDGE source=bundle loaded items=25 duration_ms=...
-```
-
-Keep logs concise.
-
----
-
-## 11. KnowledgeStore Hot Reload
-
-New knowledge must become active immediately after Generate.
-
-Add a safe reload path, for example:
-
-```swift
-func reload(from document: KnowledgeDocument) throws
-```
-
-or equivalent.
-
-Reload must rebuild all current retrieval indexes:
-
-- byID
-- topicToIDs
-- categoryToIDs
-- tokenToIDs
-
-Build/validate replacement state before swapping active state.
-
-The next Option+Space request must use the new knowledge.
-
-Do not:
-
-- reconnect Realtime
-- reset transcript
-- restart audio
-- restart app
-
----
-
-## 12. MatrixStore / View Model
-
-Create a focused observable store.
-
-Suggested shape:
-
-```swift
-@MainActor
-final class MatrixStore: ObservableObject {
-    @Published private(set) var matrix: EditableMatrixDocument
-    @Published var selectedFactID: UUID?
-    @Published var statusMessage: String
-    @Published var lastError: String?
-
-    func addFact()
-    func selectFact(...)
-    func updateFact(...)
-    func deleteFact(...)
-    func generate()
-    func reloadFromDisk()
-}
-```
-
-It must not own:
-
-- audio
-- mic
-- transcript
-- RealtimeClient
-- hotkeys
-
----
-
-## 13. Add / Edit / Delete
-
-### Add
-
-New draft defaults:
-
-```text
-kind = Evidence
-itemIDs = []
-text = ""
-```
-
-### Edit
-
-Selecting a fact loads:
-
-- exact text
-- current type
-- all selected runtime item IDs
-
-Generating after edit updates that existing fact.
-
-Do not create a duplicate copy during edit.
-
-### Delete
-
-Require confirmation.
-
-Suggested message:
-
-```text
-Delete this fact?
-
-This will remove it from the generated runtime knowledge after generation.
-```
-
-Implementation may stage deletion or mutate the editable Matrix immediately, but behavior must be explicit and testable.
-
----
-
-## 14. Duplicate Protection
-
-Duplicate definition:
-
-```text
-same normalized fact text
-+ same payload kind
-+ overlapping same runtime item
-```
-
-Normalization may:
-
-- trim surrounding whitespace
-- normalize line endings
-
-Do not semantic-normalize.
-
-If duplicate conflict exists:
-
-- block Generate
-- show useful error
-- identify the existing fact if practical
-
-Do not silently deduplicate user-entered corrections.
-
----
-
-## 15. Preserve Existing High-Risk Facts and Boundaries
-
-Bootstrap/compiler must preserve current validated grounding.
-
-### Systems
-
-- no hands-on SAP
-- no Oracle ERP
-- no Microsoft Dynamics
-- no SAP IBP/APO
-- no technical ERP migration/data-load ownership
-- no coding ERP fixes
-- no DBA ownership
-
-### Planning
-
-- no formal S&OP/IBP ownership
-- do not claim leading/running/coordinating the monthly forecast review
-- Fred participated/contributed to the monthly review
-- Head of Sales confirmed revised demand/forecast
-- no factory/production scheduling ownership
-- Forecast Accuracy must not be called MAPE/WAPE/Bias unless formula confirmed
-
-### Procurement
-
-- no strategic sourcing/category ownership
-- no formal tender/RFP/RFT leadership
-- no contract award authority
-- AUD10k is PO approval authority only
-- not blanket air freight/corrective-expenditure authority
-
-### WMS
-
-- IFS and Pronto are confirmed hands-on WMS/warehouse environments
-- handheld/scanner use confirmed
-- receiving
-- put-away
-- bin/location control
-- transfers
-- picking
-- packing
-- dispatch
-- returns
-- stocktake/reconciliation
-- serial/inventory traceability
-- no WMS admin ownership
-- no WMS configuration ownership
-- no technical WMS implementation ownership
-- no technical ERP/WMS integration-build ownership
-
-### Technical ownership
-
-- developers performed technical data load
-- developers coded application fixes
-- Fred owned business preparation, validation, defect clarification, retesting
-- no DBA ownership
-- no enterprise backend-development ownership
-
-Do not weaken these boundaries.
-
----
-
-## 16. Preserve Existing Runtime Behavior
+## Existing runtime behaviour that must remain green
 
 Do not break:
 
-- ERP/SAP grounding
-- supplier-delay scenario
-- behavioural serial-number defect
-- production scheduling boundary
-- WMS boundary
-- tender/RFP boundary
-- S&OP/IBP boundary
-- MAPE/WAPE/Bias boundary
-- consumed-through marker
-- duplicate Option+Space prevention
-- <8 sec question isolation
-- current transcription
-- current overlay screen-sharing exclusion
+- ERP/SAP grounding;
+- supplier-delay scenario;
+- behavioural serial-defect example;
+- production-scheduling boundary;
+- WMS boundary;
+- tender/RFP boundary;
+- S&OP/IBP boundary;
+- MAPE/WAPE/Bias boundary;
+- consumed interviewer-turn marker;
+- duplicate Option+Space prevention;
+- question isolation;
+- local KnowledgeStore hot reload;
+- overlay sharing exclusion.
 
-All current regression tests must remain green.
+Internal compatibility must remain:
+
+```text
+target/module = Stealth
+executable = Stealth
+bundle ID = com.stealth.app
+Keychain service = com.stealth.app
+signing identity = Stealth Local Signing
+```
+
+Do not change `run.sh`, signing setup, entitlements, or overlay screen-sharing behaviour.
 
 ---
 
-## 17. Expected Files
+## Expected files to inspect/change
 
-Likely new files:
-
-```text
-StealthApp/Sources/Stealth/Knowledge/
-    EditableMatrixDocument.swift
-    MatrixCompiler.swift
-    MatrixPersistence.swift
-    MatrixStore.swift
-
-StealthApp/Sources/Stealth/KnowledgeManager/
-    KnowledgeManagerView.swift
-    FactEditorView.swift
-    RuntimeItemSelectorView.swift
-
-StealthApp/Tests/StealthTests/
-    MatrixCompilerTests.swift
-    MatrixPersistenceTests.swift
-    MatrixStoreTests.swift
-```
-
-Likely small modifications:
+Likely:
 
 ```text
+StealthApp/Sources/Stealth/Support/Config.swift
+StealthApp/Sources/Stealth/Realtime/RealtimeClient.swift
+StealthApp/Sources/Stealth/Interview/PromptBuilder.swift
+StealthApp/Sources/Stealth/Knowledge/KnowledgeRetriever.swift
+StealthApp/Sources/Stealth/Knowledge/MatrixCompiler.swift
+StealthApp/Sources/Stealth/Knowledge/MatrixPersistence.swift
+StealthApp/Sources/Stealth/Knowledge/MatrixStore.swift
 StealthApp/Sources/Stealth/StealthApp.swift
-StealthApp/Sources/Stealth/Knowledge/KnowledgeStore.swift
-StealthApp/Sources/Stealth/Stores/AppCoordinator.swift
-StealthApp/project.yml
+StealthApp/Tests/StealthTests/*
 README.md
 docs/ARCHITECTURE.md
 ```
 
-Keep scope focused.
+Keep changes focused.
+
+Do not modify audio capture files unless required only to compile, and if so explain exactly why.
 
 ---
 
-## 18. Protected Runtime Files
+## Tests to add
 
-Do not modify unless unavoidable for a compile-only reason:
+At minimum add tests for:
+
+### Answer policy / retrieval
+
+- empty retrieval receives compact profile fallback;
+- explicit boundary retrieval still wins;
+- unknown topic does not generate an automatic negative-experience instruction;
+- behavioural/specific-past-example path still requires evidence;
+- hypothetical/scenario path allows professional reasoning;
+- prompt remains compact and does not embed large topic-specific rule blocks.
+
+### Knowledge Manager
+
+- unsupported Matrix schema rejected;
+- delete can be persisted directly;
+- deletion hot reload removes fact from retrieval;
+- pair-persistence failure preserves previous valid runtime knowledge;
+- failure between staged replacements recovers consistently;
+- exact evidence/outcome/bridge ordering survives bootstrap/compile;
+- boundaries remain complete.
+
+### Regression
+
+Run the complete existing Swift test suite.
+
+Do not weaken/delete existing tests.
+
+---
+
+## Model/transcription verification
+
+Before claiming completion:
+
+1. confirm a Realtime session successfully connects using `gpt-realtime-2.1`;
+2. confirm the accepted session configuration reports the intended model/config;
+3. confirm `gpt-transcribe` produces completed interviewer transcripts;
+4. verify configured domain hints do not cause API schema errors;
+5. verify Option+Space still streams text answers;
+6. record first-token latency for at least several representative questions;
+7. do not access/modify/clear the macOS Keychain except normal existing app API-key use;
+8. if a live API/manual step requires user interaction, report it instead of silently changing security settings.
+
+---
+
+## Benchmark set
+
+Use a compact representative set including:
 
 ```text
-StealthApp/Sources/Stealth/Audio/AudioCaptureManager.swift
-StealthApp/Sources/Stealth/Audio/MicCaptureManager.swift
-StealthApp/Sources/Stealth/Realtime/RealtimeClient.swift
-StealthApp/Sources/Stealth/Interview/QuestionAssembler.swift
-StealthApp/Sources/Stealth/Interview/QuestionRouter.swift
-StealthApp/Sources/Stealth/Interview/PromptBuilder.swift
-StealthApp/Sources/Stealth/Overlay/OverlayWindow.swift
-StealthApp/run.sh
-StealthApp/setup-signing.sh
-StealthApp/Resources/Stealth.entitlements
+ERP / SAP
+MAPE / WAPE / Bias
+WMS
+formal tender / RFP
+specific behavioural example
+WHS / hazards
+stakeholder management
+conflict / competing priorities
+first 90 days
+first six months
+unknown rail-domain scenario
+unknown general competency
+specific past-example request without matching evidence
+multi-part interviewer question
 ```
 
-Also do not change:
-
-- `gpt-realtime`
-- `gpt-4o-transcribe`
-- 24 kHz PCM16
-- VAD silence/threshold settings
-- Option+Space manual fallback
-- `sharingType = .none`
-- bundle ID
-- Keychain service
-- signing identity
+Do not fabricate benchmark facts.
 
 ---
 
-## 19. Tests
+## Build validation
 
-### MatrixCompiler tests
+Run:
 
-Required:
-
-- evidence -> one item
-- evidence -> multiple items
-- boundary -> one item
-- boundary -> multiple items
-- outcome mapping
-- bridge mapping
-- stable runtime-item ordering
-- stable fact ordering
-- disabled fact omitted
-- empty fact rejected
-- no item selected rejected
-- unknown item rejected
-- duplicate runtime item ID rejected
-- duplicate same item/type/text rejected
-
-### Bootstrap tests
-
-Required:
-
-- bundled knowledge -> EditableMatrixDocument
-- identical text + same type across multiple items merges to one MatrixFact
-- multi-item mapping preserved
-- compile(bootstrap(bundle)) structurally equivalent to source
-- existing high-risk boundaries survive conversion
-
-### Persistence tests
-
-Use temp directories.
-
-Required:
-
-- first-run bootstrap
-- matrix.json write
-- knowledge.json write
-- persistence across reload
-- atomic success
-- failed generation keeps old valid runtime knowledge
-- malformed local knowledge falls back to bundled source
-
-### Hot-reload integration
-
-Required path:
-
-1. bootstrap Matrix
-2. add new fact
-3. select runtime item
-4. compile
-5. save
-6. reload KnowledgeStore
-7. KnowledgeRetriever sees new fact
-8. no app restart
-
-### Existing suite
-
-Run the complete current Swift test suite.
-
-Do not delete or loosen existing tests.
-
----
-
-## 20. Manual Smoke Test
-
-After automated tests pass, run the app and verify:
-
-1. menu shows Knowledge Manager…
-2. window opens and reuses
-3. existing facts appear
-4. Add Fact works
-5. Evidence/Boundary/Outcome/Bridge works
-6. one runtime item selection works
-7. multi-selection works
-8. item search works
-9. Generate JSON succeeds
-10. Application Support files are written
-11. app remains running
-12. KnowledgeStore reloads local knowledge
-13. a newly entered fact is retrievable without restart
-
-Use only a temporary/reversible test fact.
-
-Remove the temporary test fact before the final commit.
-
----
-
-## 21. Build Validation
-
-Run full tests.
-
-Then run:
-
-- Debug build
-- Release build
+- complete Swift tests;
+- Debug build;
+- Release build.
 
 Do not modify `run.sh`.
 
-Ensure the current signing/install workflow still works.
-
 ---
 
-## 22. Documentation
+## Commit
 
-Update README / architecture documentation enough to explain:
-
-- Knowledge Manager menu
-- Application Support storage
-- matrix.json as editable local source
-- local generated knowledge.json
-- deterministic native Swift compilation
-- KnowledgeStore hot reload
-- bundled fallback
-
-Do not leave instructions that say the user must run a Python Matrix generator.
-
----
-
-## 23. Implementation Order
-
-Implement in this order:
-
-### Phase A
-Editable Matrix model + MatrixCompiler + unit tests
-
-### Phase B
-Bootstrap conversion + persistence + tests
-
-### Phase C
-KnowledgeStore local precedence + hot reload + tests
-
-### Phase D
-Knowledge Manager UI + menu/window wiring
-
-### Phase E
-Full regression + builds + manual smoke test
-
-Do not begin by modifying audio/realtime code.
-
----
-
-## 24. Acceptance Criteria
-
-Do not claim completion unless all are true:
-
-1. visible app name = InterviewAssist
-2. menu contains Knowledge Manager…
-3. reusable Knowledge Manager window opens
-4. Add Fact works
-5. edit works
-6. delete works
-7. Evidence/Boundary/Outcome/Bridge works
-8. single runtime-item selection works
-9. multi-item selection works
-10. runtime-item search works
-11. Generate JSON works
-12. local matrix.json persists
-13. local knowledge.json persists
-14. writes are atomic
-15. invalid generation keeps previous valid runtime knowledge
-16. KnowledgeStore hot reload works
-17. next retrieval sees newly added fact
-18. app restart preserves Matrix
-19. malformed local knowledge falls back safely
-20. bootstrap preserves current knowledge semantics
-21. high-risk hard boundaries remain intact
-22. existing interview tests pass
-23. consumed-question regressions pass
-24. Debug build passes
-25. Release build passes
-26. audio/VAD/Realtime protected files unchanged
-27. bundle/signing/Keychain identifiers unchanged
-
----
-
-## 25. Commit
-
-After all validation passes:
+After all code/tests/builds that can be completed non-interactively pass:
 
 ```text
-Add in-app Matrix knowledge manager
+Upgrade answer policy and realtime models
 ```
 
 Push to `main`.
 
-Prefer one focused final implementation commit after local iteration.
-
 ---
 
-## 26. Completion Report
+## Completion report
 
-Report:
+Report exactly:
 
-1. commit SHA
-2. files added
-3. files modified
-4. Knowledge Manager UI status
-5. Application Support paths
-6. runtime items bootstrapped
-7. Matrix facts bootstrapped
-8. multi-item facts after exact-text merge
-9. MatrixCompiler test results
-10. persistence/bootstrap test results
-11. hot-reload integration test result
-12. total Swift tests / failures
-13. Debug build result
-14. Release build result
-15. manual menu/window smoke test
-16. manual Generate JSON smoke test
-17. whether new knowledge became retrievable without restart
-18. protected runtime file status
-19. bundle/signing/Keychain identifier status
-20. HEAD/origin-main synchronization status
+1. commit SHA;
+2. changed files;
+3. Answer Policy changes;
+4. no-retrieval fallback behaviour;
+5. answer model and reasoning configuration;
+6. transcription model and hint configuration;
+7. delete-persistence fix;
+8. Matrix schema validation fix;
+9. two-file persistence/rollback strategy;
+10. ordering invariant tests;
+11. total tests / failures;
+12. Debug build result;
+13. Release build result;
+14. Realtime connection result;
+15. transcription live result;
+16. Option+Space live result;
+17. first-token latency observations;
+18. any manual/live verification still requiring the user;
+19. protected file status;
+20. bundle/Keychain/signing identifier status;
+21. HEAD/origin-main sync status.
 
-If anything fails, report the exact issue.
-
-Do not weaken runtime safety, grounding boundaries, or existing tests just to make the task pass.
+If anything fails, report it clearly. Do not weaken grounding or existing runtime safety to get green.
