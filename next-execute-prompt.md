@@ -1,85 +1,33 @@
-# Next Execute Prompt — Router Working-Style Integration Hardening
+# Next Execute Prompt — Router Final Micro-Fix
 
 ## Objective
 
-Perform a focused Router integration hardening pass starting from:
+Perform one final Router-only micro-fix starting from:
 
-`caa347bc03908c27837075043f154daca25a123f`
-`Finalize retriever fallback confidence`
+`42d3aa2e695381f0a133f4002a315256e02a0880`
+`Harden working-style route classification`
 
-Retriever v2 itself is now functionally hardened. The remaining issue is at the Router → Retriever integration boundary:
+The Router → Retriever integration is now correct. Do NOT redesign it.
 
-generic working-style / operating-method questions that should reach the `.personalExperience` grouped fallback are not reliably classified as `.personalExperience` by the real QuestionRouter.
+Fix only these two remaining Router issues:
 
-Existing Retriever tests partially hid this because they manually constructed:
+1. `"conflict between"` is currently too broad as an operational-disruption trigger and can over-route normal working-style questions to `.scenario`.
+2. Generic `"How would you <work-method verb> ...?"` working-style questions are still under-classified because the working-style signal mainly covers `how do you` and descriptive variants.
 
-```swift
-QuestionRoute(primary: .personalExperience)
-```
-
-instead of exercising the real production path:
-
-```swift
-router.classify(text)
-    -> retriever.retrieve(...)
-```
-
-This task fixes that integration gap without redesigning either Router or Retriever.
-
-After this pass, Router + Retriever v2 should be ready for live validation and freeze.
+After this pass, stop static Router expansion and move to live validation.
 
 ---
 
-# 1. Fixed architecture
+## 1. Scope
 
-Preserve the production flow:
-
-```
-Transcript
-  -> QuestionAssembler
-  -> QuestionRouter
-  -> KnowledgeRetriever
-  -> PromptBuilder
-  -> ONE gpt-realtime-2.1 answer call
-```
-
-Ownership remains:
-
-```
-Matrix / knowledge.json = verified truth
-Interview Profile        = relevance / emphasis
-QuestionRouter           = intent
-KnowledgeRetriever       = safe evidence candidate selection
-PromptBuilder            = grounded packaging
-gpt-realtime-2.1         = semantic selection + spoken formulation
-```
-
-Do NOT add:
-
-- a second LLM call;
-- embeddings;
-- vector search;
-- external semantic classification;
-- competency-to-story mappings;
-- topic-specific story rules;
-- new Matrix aliases;
-- new personal facts.
-
----
-
-# PART A — Scope
-
-## 2. Expected production files
-
-Expected production change:
+Expected production file:
 
 - `StealthApp/Sources/Stealth/Interview/QuestionRouter.swift`
 
 Expected tests:
 
 - `StealthApp/Tests/StealthTests/QuestionRouterTests.swift`
-- `StealthApp/Tests/StealthTests/KnowledgeRetrieverTests.swift`
-- optionally a new small Router→Retriever integration test file if that is cleaner
+- `StealthApp/Tests/StealthTests/KnowledgeRetrieverTests.swift` only for production-path Router → Retriever integration regression
 
 Do NOT modify production code in:
 
@@ -90,282 +38,176 @@ Do NOT modify production code in:
 - `QuestionAssembler.swift`
 - `Matrix.md`
 - `knowledge.json`
-- `JDProfileAnalyzer.swift`
 - Interview Profile code
 - Overlay/UI files
 - RealtimeClient.swift
-- audio code
 - Info.plist
 - run.sh
-- signing / Keychain / TCC
+- signing / Keychain / audio code
 
-Retriever v2 production code is frozen for this task.
-
-If a production Retriever change appears necessary, STOP and report why instead of widening scope.
+Do NOT add embeddings, external classification, a second LLM, or topic-to-story mappings.
 
 ---
 
-# PART B — The real integration failure
+# PART A — Remove over-broad "conflict between" disruption trigger
 
-## 3. Current problem
+## 2. Current issue
 
-These questions express Fred's normal working style / operating method:
+The previous Router hardening added:
+
+```swift
+"conflict between"
+```
+
+to `hasOperationalDisruption`.
+
+That phrase is too broad.
+
+Example:
 
 ```
-How do you normally work across different teams?
+How do you manage conflict between team members?
+```
+
+This is a normal working-style / management-method question, not a concrete operational incident scenario.
+
+Likewise:
+
+```
+What is your approach to resolving conflict between stakeholders?
+```
+
+should not be excluded from working-style routing merely because the phrase contains `conflict between`.
+
+## 3. Required fix
+
+Remove the generic `"conflict between"` phrase from `hasOperationalDisruption`.
+
+Keep the more specific useful disruption cues already added:
+
+```
+urgent stakeholder request
+urgent stakeholder requests
+```
+
+Do not replace `conflict between` with another equally broad conflict word.
+
+The original precedence test must still pass:
+
+```
+How would you handle a conflict between two urgent stakeholder requests?
+→ primary == .scenario
+```
+
+because the concrete `urgent stakeholder requests` premise plus action inquiry is sufficient.
+
+---
+
+# PART B — Support generic "How would you <work method> ...?"
+
+## 4. Current gap
+
+The working-style signal currently handles forms such as:
+
+```
 How do you manage stakeholders?
-How do you organise your work when several areas need attention?
+How do you coordinate with different functions?
 How would you describe the way you support operations?
-How do you coordinate with different functions and teams?
+What's your approach to working with different teams?
 ```
 
-They should be routed as:
+But common interview variants can still miss:
 
 ```
-primary = personalExperience
+How would you manage stakeholders?
+How would you coordinate with different teams?
+How would you organise your workload?
+How would you organize your workload?
+How would you communicate with different functions?
+How would you prioritise competing tasks?
+How would you prioritize competing tasks?
 ```
 
-because they ask how Fred personally works in practice.
+These are generic personal working-method questions when no concrete disruption, role-entry premise, or future time horizon is present.
 
-That matters because Retriever v2 has a route-aware grouped fallback:
+## 5. Required implementation
 
-```
-route.primary == .personalExperience
-AND no precise lexical match
--> bounded grouped verified responsibility candidates
-```
-
-If Router instead emits `.factualBackground`, the production app cannot reach that fallback.
-
-Tests must therefore validate the real chain:
+Extend the existing compositional `isWorkingStylePersonalExperience` signal to recognize:
 
 ```
-router.classify(text)
--> retriever.retrieve(question:route:)
+how would you + existing generic work-method action
 ```
 
-Do not continue using a manually constructed route for these regression cases.
+Do not create a new topic whitelist.
+
+Reuse the existing `workMethodWords` and existing exclusions.
+
+Conceptually, the working-style self-directed framing should include both:
+
+```
+how do you ...
+how would you ...
+```
+
+while still requiring a generic work-method action/style signal.
+
+Do not make every `how would you` question personalExperience.
+
+The existing higher-precedence and exclusion logic must continue to protect:
+
+- concrete scenario premises;
+- operational disruptions;
+- role-entry questions;
+- future tenure/time-horizon questions;
+- gapBridge questions;
+- behavioural questions.
 
 ---
 
-# PART C — Add a compositional working-style signal
+# PART C — Required positive regression cases
 
-## 4. Design requirement
+## 6. Add direct Router tests
 
-Extend QuestionRouter with a small, generic, compositional signal for working-style / operating-method personal-experience questions.
-
-Do NOT solve this with a giant phrase whitelist.
-
-Do NOT add topic nouns such as:
+These exact prompts must classify:
 
 ```
-stakeholders
-operations
-teams
-priorities
-reporting
-warehouse
-procurement
-```
-
-as direct route mappings.
-
-The signal should describe the grammar/intent of the question, not the domain.
-
-Preferred conceptual form:
-
-```
-self-directed question
-+
-habitual / operating-method framing
-+
-work-method verb or "approach/way/style" framing
-```
-
-Examples of useful structural cues:
-
-- `how do you ...`
-- `how do you normally ...`
-- `how do you usually ...`
-- `how do you typically ...`
-- `how would you describe the way you ...`
-- `what is your approach to ...`
-- `what's your approach to ...`
-- `how would you describe your approach/style ...`
-
-Use a small reusable set of generic work-method verbs if needed, such as concepts equivalent to:
-
-- work
-- manage
-- organise / organize
-- prioritise / prioritize
-- coordinate
-- communicate
-- support
-- collaborate
-- engage
-- balance
-- plan
-
-Do not grow this into a competency taxonomy.
-
-The goal is not to classify every conceivable question. The goal is to capture generic "how do YOU normally work?" questions.
-
----
-
-# PART D — Preserve Router precedence
-
-## 5. Existing precedence must remain
-
-Keep:
-
-```
-scenario
-  >
-behavioural
-  >
-gapBridge
-  >
-hypothetical
-  >
-personalExperience
-  >
-openEnded
-  >
-factualBackground
-```
-
-Do not reorder precedence.
-
-This is important because the new working-style signal may also be present in questions that are more specifically scenario/hypothetical.
-
-Examples:
-
-```
-How would you handle a supplier delay?
+How would you manage stakeholders?
+How would you coordinate with different teams?
+How would you organise your workload?
+How would you organize your workload?
+How would you communicate with different functions?
+How would you prioritise competing tasks?
+How would you prioritize competing tasks?
+How do you manage conflict between team members?
+What is your approach to resolving conflict between stakeholders?
 ```
 
 Expected:
-
-```
-scenario
-```
-
-not personalExperience.
-
-```
-How would you approach your first 90 days in this role?
-```
-
-Expected:
-
-```
-hypothetical
-```
-
-not personalExperience.
-
-```
-Tell me about a time you had to manage competing priorities.
-```
-
-Expected:
-
-```
-behavioural
-```
-
-not personalExperience.
-
-```
-Have you used SAP?
-```
-
-Expected:
-
-```
-gapBridge
-```
-
-not personalExperience.
-
-It is acceptable for the new personalExperience signal to be present as a secondary match when a higher-precedence intent clearly applies, but primary must remain correct.
-
----
-
-# PART E — Avoid over-routing factual questions
-
-## 6. Negative boundary
-
-Do not convert generic factual/knowledge questions into personalExperience merely because they start with "how".
-
-Examples that should NOT become personalExperience solely because of the new rule:
-
-```
-What is forecast accuracy?
-What does ATP mean?
-How is inventory turnover calculated?
-What is an ERP system?
-```
-
-The new signal must remain self-directed and work-method oriented.
-
-Likewise, do not make every `how do you` question automatically personalExperience if it is clearly:
-
-- scenario;
-- hypothetical;
-- gapBridge;
-- behavioural;
-- a technical/factual calculation question.
-
-Use the existing compositional signal framework rather than raw substring fallbacks.
-
----
-
-# PART F — Exact Router regression cases
-
-## 7. Required positive Router tests
-
-Add direct `QuestionRouter.classify` tests for all of these exact prompts:
-
-```
-How do you normally work across different teams?
-How do you manage stakeholders?
-How do you organise your work when several areas need attention?
-How would you describe the way you support operations?
-How do you coordinate with different functions and teams?
-```
-
-Expected for each:
 
 ```
 primary == .personalExperience
 ```
 
-Also add spelling/wording variants where valuable:
+For each, use the real:
 
-```
-How do you organize your workload?
-How do you prioritize competing tasks?
-How do you prioritise competing tasks?
-What's your approach to working with different teams?
-How would you describe your working style?
+```swift
+router.classify(text)
 ```
 
-Do not use company-specific wording.
+Do not manually construct routes.
 
 ---
 
-# PART G — Required precedence regression cases
+# PART D — Required precedence / overreach guards
 
-## 8. Higher-precedence intents must remain primary
+## 7. Scenario must still win
 
-Add/retain tests proving:
-
-### Scenario
+These exact prompts must remain `.scenario`:
 
 ```
-How would you handle a supplier delay affecting a critical customer order?
+How would you handle a conflict between two urgent stakeholder requests?
+How would you manage a supplier delay affecting a critical customer order?
+How would you coordinate the response if a carrier strike delayed urgent shipments?
 ```
 
 Expected:
@@ -374,10 +216,13 @@ Expected:
 primary == .scenario
 ```
 
-### Hypothetical / future-role
+The fix must NOT weaken genuine scenario detection.
+
+## 8. Hypothetical must still win
 
 ```
 How would you approach your first 90 days in this role?
+How would you organise your priorities in your first three months?
 ```
 
 Expected:
@@ -386,10 +231,11 @@ Expected:
 primary == .hypothetical
 ```
 
-### Behavioural
+## 9. Behavioural must still win
 
 ```
-Tell me about a time you had to manage competing priorities.
+Tell me about a time you had to manage conflict between stakeholders.
+Tell me about a time you had to prioritise competing requests.
 ```
 
 Expected:
@@ -398,347 +244,243 @@ Expected:
 primary == .behavioural
 ```
 
-### Gap bridge
+## 10. GapBridge must still win
 
 ```
 Have you used SAP?
+How would you manage SAP if you have not used it directly?
 ```
 
-Expected:
+For the first prompt, expected primary remains `.gapBridge`.
 
-```
-primary == .gapBridge
-```
-
-### Existing direct experience
-
-```
-What ERP systems have you used?
-```
-
-Expected:
-
-```
-primary == .personalExperience
-```
-
-Do not weaken any existing Router corpus cases.
+For the second prompt, preserve current documented Router precedence/semantics; do not force a new expectation merely for this task. Add it only if the current Router has a stable existing expectation.
 
 ---
 
-# PART H — Real Router → Retriever integration tests
+# PART E — Factual/adversarial guards
 
-## 9. Replace forced-route coverage with production-path coverage
+## 11. Do not over-route technical/factual questions
 
-For the working-style regression cases, tests must use:
+These must NOT become `.personalExperience` solely due to the new `how would you` support:
+
+```
+How would inventory turnover be calculated?
+How would forecast accuracy be measured?
+How would an ERP system normally process a purchase order?
+What does WMS stand for?
+```
+
+Preserve the appropriate current factual route.
+
+The new signal must remain:
+
+```
+self-directed
++
+work-method framing
++
+generic work-method action
+```
+
+not merely:
+
+```
+"how would you"
+```
+
+---
+
+# PART F — Router → Retriever integration
+
+## 12. Production-path integration tests
+
+At minimum, exercise:
+
+```
+How would you manage stakeholders?
+How do you manage conflict between team members?
+```
+
+through:
 
 ```swift
 let route = router.classify(text)
 let retrieved = retriever.retrieve(
-    question: question(text),
+    question: question,
     route: route
 )
-```
-
-Do NOT use:
-
-```swift
-QuestionRoute(primary: .personalExperience)
-```
-
-for these exact integration tests.
-
-At minimum test the full production path for:
-
-```
-How do you manage stakeholders?
-How would you describe the way you support operations?
-How do you normally work across different teams?
 ```
 
 Expected:
 
 ```
 route.primary == .personalExperience
-retrieved.exampleCandidates is not empty
+retrieved.exampleCandidates.isEmpty == false
 retrieved.itemIDs does not contain only profile.core
-candidate count <= 6
-all grouped candidates are non-boundary items
-all grouped candidates support .personalExperience
-ordering is deterministic
+retrieved.exampleCandidates.count <= 6
+all candidates are non-boundary personalExperience items
+ordering deterministic
 ```
 
-This is the critical acceptance criterion.
+Do NOT manually construct `.personalExperience`.
+
+Retriever production code must remain unchanged.
 
 ---
 
-# PART I — Preserve Retriever v2 precise-vs-broad behavior
+# PART G — Preserve prior working-style coverage
 
-## 10. Do not regress weak lexical handling
+## 13. Existing positive cases must remain green
 
-The following must still use grouped personalExperience fallback through the real Router path:
+Keep all prior working-style cases passing, including:
 
 ```
+How do you normally work across different teams?
+How do you manage stakeholders?
+How do you organise your work when several areas need attention?
 How would you describe the way you support operations?
+How do you coordinate with different functions and teams?
+How do you organize your workload?
+How do you prioritize competing tasks?
+How do you prioritise competing tasks?
+What's your approach to working with different teams?
+How would you describe your working style?
 ```
 
-Even though weak lexical scoring can produce score-8 items such as:
-
-- automation.replenishment-app
-- warehouse.wms
-
-those weak overlaps must NOT collapse retrieval to one arbitrary precise item.
-
-The already-implemented Retriever confidence logic must remain untouched and must now be exercised through the real Router.
-
-## 11. Preserve precise questions
-
-These must remain specific/precise:
-
-```
-Tell me about your BOM automation.
-What ERP systems have you used?
-Tell me about the serial truncation issue.
-What experience do you have with SAP?
-Tell me about your WMS experience.
-```
-
-Do not broaden these because of the new working-style Router signal.
+Do not weaken or replace these tests.
 
 ---
 
-# PART J — Router implementation quality
+# PART H — Implementation discipline
 
-## 12. Keep the signal compositional
+## 14. Keep the change minimal
 
-Prefer adding one clear computed property inside `QuestionIntentSignals`, conceptually similar to:
+Preferred implementation:
 
-```swift
-var isWorkingStylePersonalExperience: Bool
-```
+1. remove `"conflict between"` from `hasOperationalDisruption`;
+2. extend the existing working-style framing to include generic `how would you` while still requiring `hasWorkMethodAction`;
+3. add focused regression tests.
 
-and then folding it into:
+Do not add a second working-style classifier.
+Do not duplicate the work-method vocabulary.
+Do not grow the signal into a large competency taxonomy.
+Do not change Router precedence.
 
-```swift
-isPersonalExperience
-```
-
-Do not scatter new checks across multiple unrelated Router branches.
-
-Use existing helpers such as:
-
-- `containsPhrase`
-- `containsWord`
-- `containsAnyPhrase`
-- `containsAnyWord`
-- canonicalization / contraction normalization
-
-Do not reintroduce raw substring bugs.
-
-All phrase matching must preserve token/phrase boundaries.
+If a cleaner tiny refactor reduces duplication, keep it local to `QuestionIntentSignals`.
 
 ---
 
-# PART K — Adversarial Router cases
+# PART I — Test/build procedure
 
-## 13. Add a small adversarial set
+## 15. Focused tests
 
-Add tests to prevent overreach.
-
-Examples:
-
-```
-How is inventory turnover calculated?
-What is forecast accuracy?
-What does ERP stand for?
-How many warehouses did you support?
-Why do companies use WMS?
-```
-
-These should not become personalExperience solely because of the new working-style signal.
-
-Use the appropriate existing route expectation for each based on current Router semantics; if current semantics classify one as factualBackground, preserve that.
-
-Also include:
-
-```
-How would you handle a conflict between two urgent stakeholder requests?
-```
-
-Expected:
-
-```
-scenario
-```
-
-because the concrete conflict/urgent-request premise outranks personal working style.
-
----
-
-# PART L — Tests and build
-
-## 14. Focused test procedure
-
-Run focused tests for:
+Run:
 
 - QuestionRouterTests
 - KnowledgeRetrieverTests
 
-If a separate integration test file is added, run it too.
+Then run the safe suite.
 
-Then run the existing safe suite.
+Run AppCoordinatorRegressionTests independently using the existing test procedure even though AppCoordinator production code must be unchanged.
 
-Preserve the existing independent AppCoordinatorRegressionTests procedure even though AppCoordinator production code must remain untouched.
+Run Debug and Release builds with:
 
-Use CODE_SIGNING_ALLOWED=NO.
+```
+CODE_SIGNING_ALLOWED=NO
+```
 
 Do NOT run:
 
 - `./run.sh`
 - installed app
-- live OpenAI requests
-
-Run both Debug and Release builds.
+- live OpenAI calls
 
 ---
 
-# PART M — Pre-commit audit
+# PART J — Pre-commit audit
 
-## 15. Verify before commit
+## 16. Verify all of the following
 
-Confirm all of the following:
-
-1. Router precedence unchanged.
-2. Router canonicalization unchanged unless a tiny necessary fix is directly related.
-3. Working-style personalExperience signal is compositional, not a topic whitelist.
-4. No competency-to-story mapping added.
-5. Exact working-style prompts classify as personalExperience.
-6. Scenario prompt remains scenario.
-7. Future-role prompt remains hypothetical.
-8. Behavioural prompt remains behavioural.
-9. SAP remains gapBridge.
-10. Existing ERP experience remains personalExperience.
-11. Factual technical questions are not over-routed.
-12. Router→Retriever tests use real `router.classify`.
-13. "support operations" reaches grouped personalExperience fallback through the real route.
-14. "manage stakeholders" reaches grouped personalExperience fallback through the real route.
-15. Retriever production code unchanged.
-16. PromptBuilder production code unchanged.
-17. AppCoordinator production code unchanged.
-18. QuestionAssembler unchanged.
-19. Matrix.md unchanged.
-20. knowledge.json unchanged.
-21. Overlay/UI unchanged.
-22. Info.plist unchanged.
-23. no embeddings / second LLM / external classifier.
-24. working tree contains no unrelated changes.
+1. `"conflict between"` removed from generic operational-disruption cues.
+2. specific urgent-stakeholder scenario remains scenario.
+3. generic `How would you <work method>` working-style variants become personalExperience.
+4. generic conflict-management working-style question becomes personalExperience.
+5. factual `how would...` questions do not over-route.
+6. scenario precedence unchanged.
+7. behavioural precedence unchanged.
+8. hypothetical precedence unchanged.
+9. gapBridge precedence unchanged.
+10. prior 10 working-style cases remain green.
+11. Router→Retriever integration uses `router.classify(text)`.
+12. Retriever production unchanged.
+13. PromptBuilder production unchanged.
+14. AppCoordinator production unchanged.
+15. Assembler unchanged.
+16. Matrix.md unchanged.
+17. knowledge.json unchanged.
+18. Overlay/UI unchanged.
+19. Info.plist unchanged.
+20. no embeddings / second LLM / external classifier.
+21. no unrelated changes.
 
 ---
 
-# PART N — Commit
+# PART K — Commit
 
-## 16. Commit and push
+## 17. Commit and push
 
 Commit message:
 
 ```
-Harden working-style route classification
+Finalize working-style router coverage
 ```
 
 Push to `main`.
 
-Do not rewrite/squash prior commits.
+Do not squash or rewrite prior commits.
 
 ---
 
-# PART O — Completion report
+# PART L — Completion report
 
-## 17. Report exactly
+## 18. Report exactly
 
 Provide:
 
 1. commit SHA;
 2. changed files;
-3. exact new Router signal logic;
-4. why it is compositional rather than phrase/topic hard-coding;
-5. exact positive working-style prompts tested;
-6. exact precedence regression prompts tested;
-7. exact adversarial/factual prompts tested;
-8. result for `How do you manage stakeholders?`;
-9. result for `How would you describe the way you support operations?`;
-10. result for `How do you normally work across different teams?`;
-11. proof those tests used `router.classify(text)` before Retriever;
-12. proof grouped personalExperience fallback was reached;
-13. proof scenario/hypothetical/behavioural/gapBridge precedence unchanged;
-14. proof Retriever production code unchanged;
-15. proof PromptBuilder/AppCoordinator production unchanged;
-16. proof Matrix/knowledge unchanged;
-17. proof UI/Overlay unchanged;
-18. focused test results;
-19. Router test count/result;
-20. KnowledgeRetriever test count/result;
-21. safe-suite XCTest count/result;
-22. AppCoordinatorRegressionTests result;
-23. Debug build result;
-24. Release build result;
-25. HEAD/origin-main sync;
-26. working-tree status;
-27. deviations from this prompt.
+3. exact Router code change;
+4. confirmation `"conflict between"` was removed from generic disruption matching;
+5. confirmation urgent-stakeholder scenario still routes scenario;
+6. exact `How would you...` working-style prompts tested;
+7. exact conflict-management working-style prompts tested;
+8. exact factual/adversarial prompts tested;
+9. result for `How would you manage stakeholders?`;
+10. result for `How do you manage conflict between team members?`;
+11. result for `How would you handle a conflict between two urgent stakeholder requests?`;
+12. Router→Retriever integration results;
+13. proof Retriever production unchanged;
+14. proof PromptBuilder/AppCoordinator production unchanged;
+15. proof Matrix/knowledge unchanged;
+16. proof UI/Overlay unchanged;
+17. focused test results;
+18. QuestionRouterTests count/result;
+19. KnowledgeRetrieverTests count/result;
+20. safe-suite XCTest count/result;
+21. AppCoordinatorRegressionTests result;
+22. Debug build result;
+23. Release build result;
+24. HEAD/origin-main sync;
+25. working-tree status;
+26. deviations from this prompt.
 
 ---
 
-# PART P — Live validation plan (do not execute)
+# PART M — Stop condition
 
-After code review, the user/assistant will run these live questions:
+After this commit:
 
-### A. Working style
-
-```
-How do you manage stakeholders?
-```
-
-Expected:
-- route personalExperience;
-- grouped verified responsibility candidates;
-- natural synthesis without inventing a single incident.
-
-### B. Operating support
-
-```
-How would you describe the way you support operations?
-```
-
-Expected:
-- route personalExperience;
-- no arbitrary lock to one weak lexical item;
-- grouped verified responsibilities.
-
-### C. Cross-functional working style
-
-```
-How do you normally work across different teams?
-```
-
-Expected:
-- route personalExperience;
-- grounded, role-relevant synthesis.
-
-### D. Precedence guard
-
-```
-How would you handle a supplier delay affecting a critical customer order?
-```
-
-Expected:
-- scenario, not personalExperience.
-
-### E. Future-role guard
-
-```
-How would you approach your first 90 days in this role?
-```
-
-Expected:
-- hypothetical, not personalExperience.
-
-Only after this Router integration hardening passes code review and live validation should Router + Retriever v2 be frozen and the separate adaptive-overlay UI task begin.
+- do NOT add more theoretical Router phrase coverage;
+- do NOT continue static classification expansion unless live testing reveals a real systematic failure;
+- proceed to live validation of Router + Retriever v2;
+- only after live validation passes should the separate adaptive-overlay UI task begin.
