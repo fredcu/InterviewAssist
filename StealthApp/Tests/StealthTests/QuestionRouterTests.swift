@@ -171,14 +171,14 @@ final class QuestionRouterTests: XCTestCase {
 
     private struct ParaphraseCase {
         let question: String
-        let expectedPrimary: QuestionType
+        let expectedPrimary: QuestionType?
         let expectedSecondary: Set<QuestionType>
         let forbiddenPrimary: Set<QuestionType>
         let category: String
 
         init(
             _ question: String,
-            primary: QuestionType,
+            primary: QuestionType? = nil,
             secondary: Set<QuestionType> = [],
             forbidden: Set<QuestionType> = [],
             category: String
@@ -188,6 +188,32 @@ final class QuestionRouterTests: XCTestCase {
             self.expectedSecondary = secondary
             self.forbiddenPrimary = forbidden
             self.category = category
+        }
+    }
+
+    private func assertParaphraseCases(_ cases: [ParaphraseCase]) {
+        for testCase in cases {
+            let route = router.classify(testCase.question)
+            if let expectedPrimary = testCase.expectedPrimary {
+                XCTAssertEqual(
+                    route.primary,
+                    expectedPrimary,
+                    "[\(testCase.category)] '\(testCase.question)' expected primary \(expectedPrimary), got \(route.primary)"
+                )
+            }
+            for sec in testCase.expectedSecondary {
+                XCTAssertTrue(
+                    route.secondary.contains(sec),
+                    "[\(testCase.category)] '\(testCase.question)' expected secondary to contain \(sec), got \(route.secondary)"
+                )
+            }
+            for fbd in testCase.forbiddenPrimary {
+                XCTAssertNotEqual(
+                    route.primary,
+                    fbd,
+                    "[\(testCase.category)] '\(testCase.question)' forbidden primary \(fbd)"
+                )
+            }
         }
     }
 
@@ -643,26 +669,105 @@ final class QuestionRouterTests: XCTestCase {
             )
         ]
 
-        for testCase in corpus {
-            let route = router.classify(testCase.question)
-            XCTAssertEqual(
-                route.primary,
-                testCase.expectedPrimary,
-                "[\(testCase.category)] '\(testCase.question)' expected primary \(testCase.expectedPrimary), got \(route.primary)"
+        assertParaphraseCases(corpus)
+    }
+
+    // MARK: - Out-of-Corpus Generalization Follow-up (16 Extension Cases)
+
+    func testGeneralizationFollowUpCorpus() {
+        let extensionCorpus: [ParaphraseCase] = [
+            // ── 1. Contraction / Normalization ───────────────────────────
+            ParaphraseCase(
+                "Let's say priorities change unexpectedly. How would you respond?",
+                primary: .scenario,
+                category: "contraction-scenario"
+            ),
+            ParaphraseCase(
+                "You’re faced with two urgent requests. How do you choose which to tackle first?",
+                primary: .scenario,
+                category: "curly-apostrophe-scenario"
+            ),
+            ParaphraseCase(
+                "If you join us, what are the first things you'd want to understand?",
+                primary: .hypothetical,
+                category: "contraction-hypothetical"
+            ),
+            ParaphraseCase(
+                "If you join us, what are the first things you’d want to understand?",
+                primary: .hypothetical,
+                category: "curly-apostrophe-hypothetical"
+            ),
+
+            // ── 2. Future-Role Generalization ────────────────────────────
+            ParaphraseCase(
+                "If you joined us tomorrow, what would you learn first?",
+                primary: .hypothetical,
+                category: "future-role"
+            ),
+            ParaphraseCase(
+                "When you start in this role, what would you want to understand first?",
+                primary: .hypothetical,
+                category: "future-role"
+            ),
+            ParaphraseCase(
+                "What would you want to map out during your first few weeks?",
+                primary: .hypothetical,
+                category: "future-role"
+            ),
+            ParaphraseCase(
+                "How would you decide where to make an early impact here?",
+                primary: .hypothetical,
+                category: "future-role"
+            ),
+
+            // ── 3. Scenario Generalization ───────────────────────────────
+            ParaphraseCase(
+                "You're faced with two urgent requests from different managers. How do you choose which to tackle first?",
+                primary: .scenario,
+                category: "scenario-generalization"
+            ),
+            ParaphraseCase(
+                "Let's say your manager changes your priorities at the last minute. How do you choose what to do first?",
+                primary: .scenario,
+                category: "scenario-generalization"
+            ),
+            ParaphraseCase(
+                "You receive two conflicting urgent requests. Which would you tackle first and why?",
+                primary: .scenario,
+                category: "scenario-generalization"
+            ),
+            ParaphraseCase(
+                "An unexpected issue appears just before a deadline. What is your first step?",
+                primary: .scenario,
+                category: "scenario-generalization"
+            ),
+
+            // ── 4. Negative / Contrast Cases ─────────────────────────────
+            ParaphraseCase(
+                "What do you understand about inventory accuracy?",
+                forbidden: [.hypothetical],
+                category: "negative-not-hypothetical"
+            ),
+            ParaphraseCase(
+                "Would you tell me what you understand about WMS?",
+                primary: .personalExperience,
+                forbidden: [.hypothetical],
+                category: "negative-polite-modal"
+            ),
+            ParaphraseCase(
+                "How did you decide what to expedite in your previous role?",
+                primary: .personalExperience,
+                forbidden: [.hypothetical],
+                category: "negative-past-decision"
+            ),
+            ParaphraseCase(
+                "If you joined us, what ERP experience would you bring?",
+                primary: .hypothetical,
+                secondary: [.personalExperience],
+                category: "contrast-role-and-experience"
             )
-            for sec in testCase.expectedSecondary {
-                XCTAssertTrue(
-                    route.secondary.contains(sec),
-                    "[\(testCase.category)] '\(testCase.question)' expected secondary to contain \(sec), got \(route.secondary)"
-                )
-            }
-            for fbd in testCase.forbiddenPrimary {
-                XCTAssertNotEqual(
-                    route.primary,
-                    fbd,
-                    "[\(testCase.category)] '\(testCase.question)' forbidden primary \(fbd)"
-                )
-            }
-        }
+        ]
+
+        assertParaphraseCases(extensionCorpus)
     }
 }

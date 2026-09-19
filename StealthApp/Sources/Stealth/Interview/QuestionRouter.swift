@@ -49,10 +49,58 @@ public final class QuestionRouter: Sendable {
         )
     }()
 
+    // Precompiled contraction rules for canonical routing normalization
+    private static let contractionRules: [(NSRegularExpression, String)] = [
+        (try! NSRegularExpression(pattern: #"\b(?:let's|lets)\b"#, options: .caseInsensitive), "let us"),
+        (try! NSRegularExpression(pattern: #"\b(?:you're|youre)\b"#, options: .caseInsensitive), "you are"),
+        (try! NSRegularExpression(pattern: #"\b(?:you'd|youd)\b"#, options: .caseInsensitive), "you would"),
+        (try! NSRegularExpression(pattern: #"\b(?:you'll|youll)\b"#, options: .caseInsensitive), "you will"),
+        (try! NSRegularExpression(pattern: #"\b(?:you've|youve)\b"#, options: .caseInsensitive), "you have"),
+        (try! NSRegularExpression(pattern: #"\b(?:can't|cant)\b"#, options: .caseInsensitive), "cannot"),
+        (try! NSRegularExpression(pattern: #"\b(?:couldn't|couldnt)\b"#, options: .caseInsensitive), "could not"),
+        (try! NSRegularExpression(pattern: #"\b(?:wouldn't|wouldnt)\b"#, options: .caseInsensitive), "would not"),
+        (try! NSRegularExpression(pattern: #"\b(?:shouldn't|shouldnt)\b"#, options: .caseInsensitive), "should not"),
+        (try! NSRegularExpression(pattern: #"\b(?:won't|wont)\b"#, options: .caseInsensitive), "will not"),
+        (try! NSRegularExpression(pattern: #"\b(?:what's|whats)\b"#, options: .caseInsensitive), "what is"),
+        (try! NSRegularExpression(pattern: #"\bwhat'd\b"#, options: .caseInsensitive), "what would"),
+        (try! NSRegularExpression(pattern: #"\bwhere'd\b"#, options: .caseInsensitive), "where would"),
+        (try! NSRegularExpression(pattern: #"\bhow'd\b"#, options: .caseInsensitive), "how would"),
+        (try! NSRegularExpression(pattern: #"\bi'd\b"#, options: .caseInsensitive), "i would"),
+        (try! NSRegularExpression(pattern: #"\bi've\b"#, options: .caseInsensitive), "i have"),
+        (try! NSRegularExpression(pattern: #"\bwe're\b"#, options: .caseInsensitive), "we are"),
+        (try! NSRegularExpression(pattern: #"\bwe've\b"#, options: .caseInsensitive), "we have"),
+        (try! NSRegularExpression(pattern: #"\bwe'd\b"#, options: .caseInsensitive), "we would"),
+        (try! NSRegularExpression(pattern: #"\bthey're\b"#, options: .caseInsensitive), "they are"),
+        (try! NSRegularExpression(pattern: #"\bthey've\b"#, options: .caseInsensitive), "they have")
+    ]
+
+    /// Canonicalizes text for routing: unifies curly/straight apostrophes, expands common interviewer
+    /// contractions, and passes through TextNormalizer.normalize so interviewer questions and internal
+    /// rule phrase literals reside in the exact same normalized space.
+    public static func canonicalize(_ text: String) -> String {
+        guard !text.isEmpty else { return "" }
+        var uncurlied = text
+            .replacingOccurrences(of: "’", with: "'")
+            .replacingOccurrences(of: "‘", with: "'")
+            .replacingOccurrences(of: "ʼ", with: "'")
+            .replacingOccurrences(of: "ʻ", with: "'")
+
+        for (regex, replacement) in contractionRules {
+            let range = NSRange(location: 0, length: (uncurlied as NSString).length)
+            uncurlied = regex.stringByReplacingMatches(
+                in: uncurlied,
+                options: [],
+                range: range,
+                withTemplate: replacement
+            )
+        }
+        return TextNormalizer.normalize(uncurlied)
+    }
+
     public func classify(_ questionText: String) -> QuestionRoute {
-        let norm = TextNormalizer.normalize(questionText)
+        let canonical = Self.canonicalize(questionText)
         let signals = QuestionIntentSignals(
-            normalizedText: norm,
+            canonicalText: canonical,
             timeHorizonRegex: Self.timeHorizonRegex,
             politePrefixRegex: Self.politeRequestPrefixRegex,
             shortWhyRegex: Self.shortWhyCompanyRegex
@@ -105,19 +153,19 @@ private struct QuestionIntentSignals {
     private let shortWhyRegex: NSRegularExpression
 
     init(
-        normalizedText: String,
+        canonicalText: String,
         timeHorizonRegex: NSRegularExpression,
         politePrefixRegex: NSRegularExpression,
         shortWhyRegex: NSRegularExpression
     ) {
-        self.norm = normalizedText
-        self.padded = " \(normalizedText) "
+        self.norm = canonicalText
+        self.padded = " \(canonicalText) "
         self.timeHorizonRegex = timeHorizonRegex
         self.shortWhyRegex = shortWhyRegex
 
-        let nsString = normalizedText as NSString
+        let nsString = canonicalText as NSString
         let match = politePrefixRegex.firstMatch(
-            in: normalizedText,
+            in: canonicalText,
             range: NSRange(location: 0, length: nsString.length)
         )
         if let match = match {
@@ -126,12 +174,13 @@ private struct QuestionIntentSignals {
             self.strippedBody = nsString.substring(from: prefixEnd).trimmingCharacters(in: .whitespaces)
         } else {
             self.hasPolitePrefix = false
-            self.strippedBody = normalizedText
+            self.strippedBody = canonicalText
         }
     }
 
     func containsWord(_ word: String) -> Bool {
-        padded.contains(" \(word) ")
+        let canonicalWord = QuestionRouter.canonicalize(word)
+        return padded.contains(" \(canonicalWord) ")
     }
 
     func containsAnyWord(_ words: [String]) -> Bool {
@@ -139,81 +188,133 @@ private struct QuestionIntentSignals {
     }
 
     func containsPhrase(_ phrase: String) -> Bool {
-        padded.contains(" \(phrase) ") || norm.contains(phrase)
+        let canonicalPhrase = QuestionRouter.canonicalize(phrase)
+        return padded.contains(" \(canonicalPhrase) ") || norm.contains(canonicalPhrase)
     }
 
     func containsAnyPhrase(_ phrases: [String]) -> Bool {
         phrases.contains { containsPhrase($0) }
     }
 
-    // MARK: - Scenario Signals
+    // MARK: - Role-Entry & Future Tenure Premises (Protected from Scenario Overreach)
 
-    /// Future role tenure questions (e.g. "Imagine you've been here for six months... what would you have accomplished?")
-    /// ask about career/tenure trajectory, not an operational incident scenario.
+    /// Role-entry premises such as "If you joined us tomorrow...", "When you start in this role...",
+    /// "If selected..." describe career onboarding/tenure, NOT an operational incident scenario.
+    var isRoleEntryPremise: Bool {
+        containsAnyPhrase([
+            "if you joined", "if you join", "when you join", "once you join",
+            "if selected", "if successful", "if hired", "if we hired you", "if you were hired", "if you get the role",
+            "when you start", "starting here", "getting started in this", "first things you would want to understand",
+            "if i handed you this role"
+        ])
+    }
+
+    /// Questions asking what candidate would have accomplished after tenure (e.g. "been here for six months")
     var isFutureRoleTenureProjection: Bool {
         let hasTenure = norm.contains("been here") || norm.contains("in this role for") || norm.contains("in the role for")
         let hasAccomplishment = norm.contains("accomplished") || norm.contains("achieved") || norm.contains("delivered") || norm.contains("success")
         return hasTenure && hasAccomplishment
     }
 
+    /// Concrete operational disruption / incident indicators
+    var hasOperationalDisruption: Bool {
+        containsAnyPhrase([
+            "urgent request", "urgent requests", "conflicting request", "conflicting requests",
+            "competing request", "competing requests", "two managers", "two stakeholders",
+            "different managers", "different stakeholders",
+            "supplier misses", "delayed", "delay", "stock issue", "carrier strike", "carrier goes on strike",
+            "missing stock", "discrepancy", "incomplete", "halted", "shortage", "raw material shortage",
+            "last minute", "unexpected issue", "unexpected problem", "unexpected operational change", "unexpected change",
+            "changes your priorities", "priorities change", "changes unexpectedly", "change unexpectedly",
+            "customer demands", "before a deadline", "just before"
+        ])
+    }
+
+    // MARK: - Scenario Signals
+
     var isScenario: Bool {
+        // Protect role-entry planning and future tenure questions from being classified as incidents
         if isFutureRoleTenureProjection {
             return false
         }
+        if isRoleEntryPremise && !hasOperationalDisruption {
+            return false
+        }
 
-        // Explicit premise markers
+        // Explicit scenario premise starters
         let hasExplicitStarter = containsAnyPhrase([
             "imagine",
             "suppose",
+            "let us say",
             "let's say",
-            "lets say",
             "scenario",
             "given that",
             "assume",
             "hypothetically"
         ])
 
-        // Concrete problem observation / premise
+        // Concrete problem observation / incident premise
         let hasObservationPremise = containsAnyPhrase([
             "you notice",
             "you discover",
             "you find that",
             "you find out",
-            "you're given",
             "you are given",
-            "two managers give you",
-            "two stakeholders disagree",
-            "reports an urgent stock issue",
-            "carrier goes on strike"
-        ])
+            "you're given",
+            "faced with",
+            "you encounter",
+            "you receive"
+        ]) || hasOperationalDisruption
 
-        // Action request
-        let hasActionRequest = containsAnyPhrase([
+        // Generic decision, action, or prioritization inquiry
+        let hasActionOrDecisionInquiry = containsAnyPhrase([
             "what would you do",
             "what do you do",
             "how would you handle",
+            "how do you handle",
             "how would you respond",
+            "how do you respond",
             "how would you approach",
+            "how do you approach",
             "how would you manage",
+            "how do you manage",
             "how would you deal with",
+            "how do you deal with",
             "what steps would you take",
+            "what steps do you take",
             "how would you decide",
+            "how do you decide",
+            "how would you choose",
+            "how do you choose",
+            "which would you tackle",
+            "which do you tackle",
+            "which to tackle",
+            "how would you prioritise",
+            "how would you prioritize",
+            "how do you prioritise",
+            "how do you prioritize",
+            "what is your first step",
+            "what would be your first step",
+            "what is your next step",
+            "what do you do first",
+            "what would you do first",
             "how would you resolve",
+            "how do you resolve",
             "where would you start",
             "what do you do next",
             "what action would you take"
         ])
 
-        // Conditional premise: "if [something happens]" combined with an action request
-        let hasConditionalPremise = (containsPhrase("if ") || containsPhrase("what if ")) &&
-            (containsAnyPhrase(["delay", "delayed", "missing", "incomplete", "discrepancy", "strike", "urgent", "supplier", "halted", "shortage", "disagree", "customer demands", "exceeds", "error", "fails", "failed"]) || hasObservationPremise)
+        // Conditional premise: "if [disruption]" combined with an action request
+        let hasConditionalDisruption = (containsPhrase("if ") || containsPhrase("what if ")) &&
+            (containsAnyPhrase(["delay", "delayed", "missing", "incomplete", "discrepancy", "strike", "urgent", "supplier", "halted", "shortage", "disagree", "customer demands", "exceeds", "error", "fails", "failed", "last minute", "changes your", "unexpected", "issue"]) || hasObservationPremise)
 
-        if hasExplicitStarter || (hasObservationPremise && hasActionRequest) || (hasConditionalPremise && hasActionRequest) {
+        if hasExplicitStarter || (hasObservationPremise && hasActionOrDecisionInquiry) || (hasConditionalDisruption && hasActionOrDecisionInquiry) {
             return true
         }
 
         // Domain-word fallback to ensure backward compatibility
-        if hasActionRequest && (norm.contains("supplier") || norm.contains("customer order") || norm.contains("inventory") || norm.contains("shortage") || norm.contains("delay") || norm.contains("due next week")) {
+        if hasActionOrDecisionInquiry && (norm.contains("supplier") || norm.contains("customer order") || norm.contains("inventory") || norm.contains("shortage") || norm.contains("delay") || norm.contains("due next week")) {
             return true
         }
 
@@ -223,7 +324,6 @@ private struct QuestionIntentSignals {
     // MARK: - Behavioural Signals
 
     var isBehavioural: Bool {
-        // Explicit behavioural framing phrases
         let behaviouralFramingPhrases = [
             "tell me about a time",
             "give me an example",
@@ -271,7 +371,6 @@ private struct QuestionIntentSignals {
             return true
         }
 
-        // Compositional: recall verb + event noun + past action/conflict
         let hasEventNoun = containsAnyWord(["time", "occasion", "situation", "instance", "example"])
         let hasRecallVerb = containsAnyPhrase([
             "tell me about",
@@ -368,10 +467,11 @@ private struct QuestionIntentSignals {
             paddedBody.contains(" intend ") || paddedBody.contains(" expect ") ||
             bodyToInspect.contains("do you see yourself") || bodyToInspect.contains("can you bring")
 
-        let hasRoleContext = containsAnyPhrase([
+        let hasRoleContext = isRoleEntryPremise || containsAnyPhrase([
             "this role", "the role", "this position", "the position", "this job", "this opportunity",
+            "the team", "this team", "our team", "to the team",
             "if you joined", "when you join", "once you join", "join us", "joined us", "joining us", "joining the team", "if you join",
-            "with us", "at this company", "our team",
+            "with us", "at this company",
             "if selected", "if successful", "if hired", "if you were hired", "if we hired you", "if you get the role", "handed you this role",
             "when you start", "starting here", "getting started", "in your new role",
             "add value here", "contribute here", "priorities here", "bring to this", "bring to the team",
@@ -390,8 +490,16 @@ private struct QuestionIntentSignals {
             "deliver", "achieve", "accomplish", "accomplished",
             "contribute", "contributing", "contribution", "add value", "bring to",
             "measure success", "success look like", "success would look like",
-            "make an impact", "earliest contribution", "30 60 90",
-            "leverage", "apply"
+            "make an impact", "early impact", "earliest contribution", "30 60 90",
+            "leverage", "apply",
+            "learn",
+            "understand",
+            "identify",
+            "decide",
+            "familiarize", "familiarise",
+            "evaluate",
+            "map out", "map",
+            "get to know"
         ])
 
         let hasProspectiveActionInquiry = containsAnyPhrase([
@@ -420,7 +528,7 @@ private struct QuestionIntentSignals {
             return true
         }
 
-        if hasRoleContext && (containsPhrase("use") || containsPhrase("leverage") || containsPhrase("apply")) && (containsPhrase("experience") || containsPhrase("background")) {
+        if hasRoleContext && (containsPhrase("use") || containsPhrase("leverage") || containsPhrase("apply") || containsPhrase("bring")) && (containsPhrase("experience") || containsPhrase("background")) {
             return true
         }
 
@@ -457,7 +565,9 @@ private struct QuestionIntentSignals {
             containsWord("used") || containsPhrase("hands on") || containsPhrase("exposure to") ||
             containsPhrase("background in") || containsPhrase("have you managed") || containsPhrase("have you owned") ||
             containsPhrase("have you led") || containsPhrase("have you done") || containsPhrase("have you configured") ||
-            containsPhrase("demand planning") || containsPhrase("forecasting background") ||
+            containsPhrase("demand planning") || containsPhrase("forecasting background") || containsPhrase("previous role") ||
+            containsPhrase("previous experience") ||
+            ((containsWord("wms") || containsWord("erp") || containsWord("systems") || containsWord("tools")) && (containsPhrase("understand about") || containsPhrase("know about"))) ||
             (containsPhrase("tell me about your") && (containsPhrase("approach") || containsPhrase("background") || containsPhrase("experience")))
 
         if hasExperienceKeyword {
@@ -499,6 +609,7 @@ private struct QuestionIntentSignals {
             "why do you want to work here",
             "why do you want this role",
             "why do you want this position",
+            "why komatsu",
             "what attracted you",
             "what appealed to you",
             "what makes this opportunity interesting",
@@ -521,7 +632,6 @@ private struct QuestionIntentSignals {
             return true
         }
 
-        // Short motivation questions such as "Why Komatsu?", "Why Acme Corp?"
         let isShortWhyCompany = shortWhyRegex.firstMatch(
             in: norm,
             range: NSRange(location: 0, length: (norm as NSString).length)
