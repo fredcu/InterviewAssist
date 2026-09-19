@@ -6,6 +6,8 @@ public final class KnowledgeRetriever: Sendable {
     public let maxCoreItems: Int
     public let maxSupportingItems: Int
     public let minPrePriorityScore: Int
+    public let maxBehaviouralFallbackItems: Int
+    public let maxPersonalExperienceFallbackItems: Int
 
     /// Deterministic fallback item used when normal retrieval finds no useful match, so
     /// the answer model still gets a small verified personal-background anchor instead of
@@ -53,14 +55,139 @@ public final class KnowledgeRetriever: Sendable {
         store: KnowledgeStore,
         maxCoreItems: Int = 4,
         maxSupportingItems: Int = 2,
-        minPrePriorityScore: Int = 8,
+        minPrePriorityScore: Int = 10,
+        maxBehaviouralFallbackItems: Int = 8,
+        maxPersonalExperienceFallbackItems: Int = 6,
         profileFallbackItemID: String = "profile.core"
     ) {
         self.store = store
         self.maxCoreItems = maxCoreItems
         self.maxSupportingItems = maxSupportingItems
         self.minPrePriorityScore = minPrePriorityScore
+        self.maxBehaviouralFallbackItems = maxBehaviouralFallbackItems
+        self.maxPersonalExperienceFallbackItems = maxPersonalExperienceFallbackItems
         self.profileFallbackItemID = profileFallbackItemID
+    }
+
+    /// Splits an assembled question into subqueries based on lines, sentences, and major clause delimiters.
+    public static func extractSubqueries(from text: String) -> [String] {
+        let lines = text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        var subqueries: [String] = []
+
+        for line in lines {
+            let sentenceDelimiters = CharacterSet(charactersIn: ".!?;")
+            let sentences = line.components(separatedBy: sentenceDelimiters)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+
+            for sentence in sentences {
+                let commaClauses = sentence.components(separatedBy: ",")
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { $0.count >= 3 }
+
+                if commaClauses.count > 1 {
+                    for clause in commaClauses {
+                        var cleaned = clause
+                        for conj in ["and ", "or ", "but ", "so ", "also "] {
+                            if cleaned.lowercased().hasPrefix(conj) {
+                                cleaned = String(cleaned.dropFirst(conj.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                                break
+                            }
+                        }
+                        if cleaned.count >= 3 && !subqueries.contains(cleaned) {
+                            subqueries.append(cleaned)
+                        }
+                    }
+                } else if !subqueries.contains(sentence) {
+                    subqueries.append(sentence)
+                }
+            }
+        }
+
+        return subqueries
+    }
+
+    /// Checks whether the question represents a generic follow-up continuation of a prior topic.
+    public static func isGenericFollowUp(questionText: String) -> Bool {
+        let norm = TextNormalizer.normalize(questionText)
+        let tokens = TextNormalizer.tokenize(questionText)
+
+        // Standalone introductory narrative prompts are NOT follow-ups
+        let standaloneNarrativeStarters = [
+            "tell me about a time",
+            "tell me about an occasion",
+            "tell me about your",
+            "describe a situation",
+            "describe a time",
+            "describe your",
+            "give me an example",
+            "give an example",
+            "recall an occasion",
+            "can you share an example",
+            "walk me through a time",
+            "walk me through your",
+            "how do you normally",
+            "how do you work",
+            "how do you manage",
+            "how would you describe",
+            "what is your approach"
+        ]
+        for starter in standaloneNarrativeStarters {
+            if norm.contains(starter) {
+                return false
+            }
+        }
+
+        // Generic follow-up cues
+        let followUpPhrases = [
+            "what was the outcome",
+            "what was the result",
+            "what happened next",
+            "what did you learn",
+            "what was your role",
+            "your specific role",
+            "what was your specific role",
+            "what was your contribution",
+            "how did that turn out",
+            "how did that go",
+            "how did it turn out",
+            "how did it go",
+            "tell me more about that",
+            "tell me more about it",
+            "can you elaborate on that",
+            "can you elaborate",
+            "what was the impact",
+            "what was the biggest challenge",
+            "what challenges did you face",
+            "why did you choose that",
+            "why did you do that",
+            "what happened after that",
+            "and then what happened"
+        ]
+        for phrase in followUpPhrases {
+            if norm.contains(phrase) {
+                return true
+            }
+        }
+
+        // Anaphoric / demonstrative reference to previous topic in short turns
+        let hasDemonstrative = tokens.contains("that") || tokens.contains("this") || tokens.contains("it")
+        let hasFollowUpTerm = tokens.contains("outcome") || tokens.contains("result") || tokens.contains("learn") ||
+            tokens.contains("learned") || tokens.contains("role") || tokens.contains("next") ||
+            tokens.contains("impact") || tokens.contains("challenge") || tokens.contains("challenges")
+
+        if hasDemonstrative && (hasFollowUpTerm || tokens.count <= 10) {
+            return true
+        }
+
+        if tokens.count <= 5 && hasFollowUpTerm {
+            return true
+        }
+
+        return false
     }
 
     /// Small, deterministic, non-empty fallback used when no useful match is found.
@@ -112,7 +239,8 @@ public final class KnowledgeRetriever: Sendable {
     public func retrieve(
         question: AssembledQuestion,
         route: QuestionRoute,
-        interviewContext: ActiveInterviewContext? = nil
+        interviewContext: ActiveInterviewContext? = nil,
+        previousContext: PreviousRetrievalContext? = nil
     ) -> RetrievedKnowledge {
         let startTime = DispatchTime.now()
 
@@ -234,12 +362,25 @@ public final class KnowledgeRetriever: Sendable {
             return buildRetrievedKnowledge(from: items)
         }
 
+        let subqueries = Self.extractSubqueries(from: question.text)
+        let subqueryData: [(norm: String, tokens: Set<String>)] = subqueries.map { sub in
+            (norm: TextNormalizer.normalize(sub), tokens: Set(TextNormalizer.tokenize(sub)))
+        }
+
         // Step 1: Detect explicit boundary triggers
         var forceIncludedIDs = Set<String>()
         for entry in Self.boundaryTriggers {
             if TextNormalizer.phraseMatches(phrase: entry.trigger, in: normQuestion) {
                 for id in entry.itemIDs {
                     forceIncludedIDs.insert(id)
+                }
+            } else {
+                for sub in subqueryData {
+                    if TextNormalizer.phraseMatches(phrase: entry.trigger, in: sub.norm) {
+                        for id in entry.itemIDs {
+                            forceIncludedIDs.insert(id)
+                        }
+                    }
                 }
             }
         }
@@ -253,39 +394,37 @@ public final class KnowledgeRetriever: Sendable {
             let profileBoost: Int
         }
 
-        var scoredItems = [ScoredItem]()
-
-        for item in store.items {
-            var lexicalScore = 0
+        func computeLexical(item: KnowledgeItem, norm: String, tokens: Set<String>) -> Int {
+            var score = 0
 
             // Exact topic phrase match: +12 each
             for topic in item.topics {
-                if TextNormalizer.phraseMatches(phrase: topic, in: normQuestion) {
+                if TextNormalizer.phraseMatches(phrase: topic, in: norm) {
                     // WMS-domain relevance guard: generic "systems" in erp.systems.core does not score
                     // as a domain topic match for WMS-only questions.
                     if item.id == "erp.systems.core" && (topic == "systems" || topic == "business systems") && isWMSOnlyQuestion {
                         continue
                     }
-                    lexicalScore += 12
+                    score += 12
                 }
             }
 
             // Exact alias phrase match: +10 each
             for alias in item.aliases {
-                if TextNormalizer.phraseMatches(phrase: alias, in: normQuestion) {
-                    lexicalScore += 10
+                if TextNormalizer.phraseMatches(phrase: alias, in: norm) {
+                    score += 10
                 }
             }
 
             // Title token overlap: +6 per distinct token
             let titleTokens = Set(TextNormalizer.tokenize(item.title))
-            let titleOverlap = titleTokens.intersection(questionTokens).count
-            lexicalScore += titleOverlap * 6
+            let titleOverlap = titleTokens.intersection(tokens).count
+            score += titleOverlap * 6
 
             // Category token match: +5
             let catNorm = TextNormalizer.normalize(item.category)
-            if TextNormalizer.phraseMatches(phrase: catNorm, in: normQuestion) || questionTokens.contains(catNorm) {
-                lexicalScore += 5
+            if TextNormalizer.phraseMatches(phrase: catNorm, in: norm) || tokens.contains(catNorm) {
+                score += 5
             }
 
             // Evidence token overlap: +2 per distinct token, cap +12
@@ -295,8 +434,22 @@ public final class KnowledgeRetriever: Sendable {
                     itemEvidenceTokens.insert(tok)
                 }
             }
-            let evOverlap = itemEvidenceTokens.intersection(questionTokens).count
-            lexicalScore += min(evOverlap * 2, 12)
+            let evOverlap = itemEvidenceTokens.intersection(tokens).count
+            score += min(evOverlap * 2, 12)
+
+            return score
+        }
+
+        var scoredItems = [ScoredItem]()
+
+        for item in store.items {
+            var lexicalScore = computeLexical(item: item, norm: normQuestion, tokens: questionTokens)
+            for sub in subqueryData {
+                let subScore = computeLexical(item: item, norm: sub.norm, tokens: sub.tokens)
+                if subScore > lexicalScore {
+                    lexicalScore = subScore
+                }
+            }
 
             // Explicit boundary trigger match: +15
             if forceIncludedIDs.contains(item.id) {
@@ -380,17 +533,111 @@ public final class KnowledgeRetriever: Sendable {
             return a.item.id < b.item.id
         }
 
-        // No useful lexical/route match: fall back to a small verified profile anchor
-        // rather than leaving the answer model with zero personal context. Absence of a
-        // match is not evidence Fred has never done the activity — see profileFallback().
-        // With an active Interview Profile, broad/no-premise routes (openEnded) and
-        // future/scenario routes with genuinely no candidates get a small, bounded
-        // profile-relevant top-up instead of the bare single-item fallback; behavioural/
-        // personalExperience/gapBridge no-match never gets forced role items.
+        // No useful lexical/boundary match: apply fallback hierarchy
+        // 5. Generic follow-up continuity
+        // 6. Route == .behavioural (bounded grouped candidates)
+        // 7. Route == .personalExperience (bounded grouped candidates)
+        // 8. OpenEnded / scenario / hypothetical Profile fallback
+        // 9. Bare profile.core fallback
         if candidates.isEmpty && selectedIDs.isEmpty {
             let endTime = DispatchTime.now()
             let durationMs = Double(endTime.uptimeNanoseconds - startTime.uptimeNanoseconds) / 1_000_000.0
 
+            // Step 5: Follow-up continuity
+            if let previousContext,
+               !previousContext.itemIDs.isEmpty,
+               Self.isGenericFollowUp(questionText: question.text) {
+                let validItems = previousContext.itemIDs.compactMap { store.index.byID[$0] }
+                    .filter { !$0.isBoundary && $0.id != profileFallbackItemID }
+                if !validItems.isEmpty {
+                    let result = buildRetrievedKnowledge(from: validItems)
+                    InterviewDiagnostics.logRetrieval(
+                        itemIDs: result.itemIDs,
+                        evidenceCount: result.evidence.count,
+                        boundariesCount: result.boundaries.count,
+                        durationMs: durationMs
+                    )
+                    return result
+                }
+            }
+
+            // Step 6: Route == .behavioural fallback
+            if route.primary == .behavioural {
+                let behaviouralPool = store.items.filter { item in
+                    item.questionTypes.contains(.behavioural)
+                    && !item.isBoundary
+                    && item.id != profileFallbackItemID
+                }
+                let sorted = behaviouralPool.sorted { a, b in
+                    let aFocus = interviewContext?.focusItemIDs.contains(a.id) ?? false
+                    let bFocus = interviewContext?.focusItemIDs.contains(b.id) ?? false
+                    if aFocus != bFocus { return aFocus }
+
+                    let aSupport = interviewContext?.supportingItemIDs.contains(a.id) ?? false
+                    let bSupport = interviewContext?.supportingItemIDs.contains(b.id) ?? false
+                    if aSupport != bSupport { return aSupport }
+
+                    if a.priority != b.priority { return a.priority > b.priority }
+                    return a.id < b.id
+                }
+                let selected = Array(sorted.prefix(maxBehaviouralFallbackItems))
+                let exampleCandidates = selected.map { RetrievedExampleCandidate(item: $0) }
+                let fallback = RetrievedKnowledge(
+                    itemIDs: selected.map { $0.id },
+                    evidence: [],
+                    outcomes: [],
+                    boundaries: [],
+                    bridges: [],
+                    exampleCandidates: exampleCandidates
+                )
+                InterviewDiagnostics.logRetrieval(
+                    itemIDs: fallback.itemIDs,
+                    evidenceCount: fallback.evidence.count,
+                    boundariesCount: fallback.boundaries.count,
+                    durationMs: durationMs
+                )
+                return fallback
+            }
+
+            // Step 7: Route == .personalExperience fallback
+            if route.primary == .personalExperience {
+                let personalPool = store.items.filter { item in
+                    item.questionTypes.contains(.personalExperience)
+                    && !item.isBoundary
+                    && item.id != profileFallbackItemID
+                }
+                let sorted = personalPool.sorted { a, b in
+                    let aFocus = interviewContext?.focusItemIDs.contains(a.id) ?? false
+                    let bFocus = interviewContext?.focusItemIDs.contains(b.id) ?? false
+                    if aFocus != bFocus { return aFocus }
+
+                    let aSupport = interviewContext?.supportingItemIDs.contains(a.id) ?? false
+                    let bSupport = interviewContext?.supportingItemIDs.contains(b.id) ?? false
+                    if aSupport != bSupport { return aSupport }
+
+                    if a.priority != b.priority { return a.priority > b.priority }
+                    return a.id < b.id
+                }
+                let selected = Array(sorted.prefix(maxPersonalExperienceFallbackItems))
+                let exampleCandidates = selected.map { RetrievedExampleCandidate(item: $0) }
+                let fallback = RetrievedKnowledge(
+                    itemIDs: selected.map { $0.id },
+                    evidence: [],
+                    outcomes: [],
+                    boundaries: [],
+                    bridges: [],
+                    exampleCandidates: exampleCandidates
+                )
+                InterviewDiagnostics.logRetrieval(
+                    itemIDs: fallback.itemIDs,
+                    evidenceCount: fallback.evidence.count,
+                    boundariesCount: fallback.boundaries.count,
+                    durationMs: durationMs
+                )
+                return fallback
+            }
+
+            // Step 8 & 9: Profile fallback / Profile core
             let fallback: RetrievedKnowledge
             if let interviewContext, route.primary == .openEnded {
                 fallback = knowledgeWithProfileAugmentation(context: interviewContext, maxFocusToAdd: 3)

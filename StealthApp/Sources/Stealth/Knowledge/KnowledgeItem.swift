@@ -71,6 +71,45 @@ public struct KnowledgeDocument: Codable, Sendable {
     }
 }
 
+/// A structured candidate item preserving incident/story boundaries for semantic selection.
+public struct RetrievedExampleCandidate: Equatable, Sendable {
+    public let itemID: String
+    public let title: String
+    public let category: String
+    public let evidence: [String]
+    public let outcomes: [String]
+    public let boundaries: [String]
+    public let bridges: [String]
+
+    public init(
+        itemID: String,
+        title: String,
+        category: String,
+        evidence: [String],
+        outcomes: [String],
+        boundaries: [String],
+        bridges: [String]
+    ) {
+        self.itemID = itemID
+        self.title = title
+        self.category = category
+        self.evidence = evidence
+        self.outcomes = outcomes
+        self.boundaries = boundaries
+        self.bridges = bridges
+    }
+
+    public init(item: KnowledgeItem) {
+        self.itemID = item.id
+        self.title = item.title
+        self.category = item.category
+        self.evidence = item.evidence
+        self.outcomes = item.outcomes
+        self.boundaries = item.boundaries
+        self.bridges = item.bridges
+    }
+}
+
 /// Compact evidence package returned by local retrieval.
 public struct RetrievedKnowledge: Equatable, Sendable {
     public let itemIDs: [String]
@@ -78,19 +117,22 @@ public struct RetrievedKnowledge: Equatable, Sendable {
     public let outcomes: [String]
     public let boundaries: [String]
     public let bridges: [String]
+    public let exampleCandidates: [RetrievedExampleCandidate]
 
     public init(
         itemIDs: [String],
         evidence: [String],
         outcomes: [String],
         boundaries: [String],
-        bridges: [String]
+        bridges: [String],
+        exampleCandidates: [RetrievedExampleCandidate] = []
     ) {
         self.itemIDs = itemIDs
         self.evidence = evidence
         self.outcomes = outcomes
         self.boundaries = boundaries
         self.bridges = bridges
+        self.exampleCandidates = exampleCandidates
     }
 
     public static let empty = RetrievedKnowledge(
@@ -98,6 +140,21 @@ public struct RetrievedKnowledge: Equatable, Sendable {
         evidence: [],
         outcomes: [],
         boundaries: [],
-        bridges: []
+        bridges: [],
+        exampleCandidates: []
     )
 }
+
+/// In-memory state retained from the previous retrieval turn for follow-up continuity.
+public struct PreviousRetrievalContext: Equatable, Sendable {
+    public let itemIDs: [String]
+    public let route: QuestionRoute?
+    public let questionText: String
+
+    public init(itemIDs: [String], route: QuestionRoute? = nil, questionText: String = "") {
+        self.itemIDs = itemIDs
+        self.route = route
+        self.questionText = questionText
+    }
+}
+

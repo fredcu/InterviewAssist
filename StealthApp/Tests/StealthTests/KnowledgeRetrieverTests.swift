@@ -376,8 +376,8 @@ final class KnowledgeRetrieverTests: XCTestCase {
             endedAt: Date(),
             containsScenarioCue: false
         )
-        // Route matches questionTypes on multiple items (personalExperience / openEnded)
-        let route = QuestionRoute(primary: .personalExperience, secondary: [.openEnded])
+        // Route matches questionTypes on multiple items (gapBridge)
+        let route = QuestionRoute(primary: .gapBridge, secondary: [])
 
         let retrieved = retriever.retrieve(question: question, route: route)
 
@@ -386,6 +386,31 @@ final class KnowledgeRetrieverTests: XCTestCase {
         // ...but absence of evidence must not leave the answer model with zero personal
         // context: a small verified profile fallback is injected instead of nothing.
         XCTAssertFalse(retrieved.evidence.isEmpty, "Expected non-empty profile fallback evidence")
+    }
+
+    func testPersonalExperienceZeroLexicalMatchProvidesPersonalFallbackCandidates() {
+        let text = "xyzzy qux zebra alpha beta"
+        let question = AssembledQuestion(
+            text: text,
+            lineCount: 1,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = QuestionRoute(primary: .personalExperience, secondary: [])
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        XCTAssertFalse(retrieved.exampleCandidates.isEmpty, "Expected personal fallback candidates on zero lexical match, not empty")
+        XCTAssertFalse(retrieved.itemIDs.contains("profile.core"), "Must not fall back to bare profile.core")
+        for candidate in retrieved.exampleCandidates {
+            guard let item = store.index.byID[candidate.itemID] else {
+                XCTFail("Candidate \(candidate.itemID) not found in store")
+                continue
+            }
+            XCTAssertTrue(item.questionTypes.contains(.personalExperience))
+            XCTAssertFalse(item.isBoundary)
+        }
     }
 
     func testLexicalSeparationExcludesUnrelatedRouteMatchingItems() {
@@ -474,5 +499,224 @@ final class KnowledgeRetrieverTests: XCTestCase {
         // Ensure no unverified claims exist in evidence
         XCTAssertFalse(joinedEvidence.contains("SAP"), "Must not claim SAP in evidence")
         XCTAssertFalse(joinedEvidence.contains("Oracle"), "Must not claim Oracle in evidence")
+    }
+
+    // MARK: - Retriever Generalization v2 Tests
+
+    func testLiveFailureCompetingPrioritiesRetrievesGroupedCandidatesNotOnlyProfileCore() {
+        let text = "Tell me about a time you had to manage competing priorities."
+        let question = AssembledQuestion(text: text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route = router.classify(text)
+
+        XCTAssertEqual(route.primary, .behavioural, "QuestionRouter must classify competing priorities as behavioural")
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        XCTAssertFalse(retrieved.exampleCandidates.isEmpty, "Grouped behavioural candidates must be non-empty")
+        XCTAssertFalse(retrieved.itemIDs.contains("profile.core"), "Must not return only profile.core on behavioural question")
+        XCTAssertLessThanOrEqual(retrieved.exampleCandidates.count, 8, "Must cap candidates to at most 8")
+
+        for candidate in retrieved.exampleCandidates {
+            guard let item = store.index.byID[candidate.itemID] else {
+                XCTFail("Candidate \(candidate.itemID) must exist in store")
+                continue
+            }
+            XCTAssertTrue(item.questionTypes.contains(.behavioural), "Candidate \(item.id) must contain behavioural questionType")
+            XCTAssertFalse(item.isBoundary, "Candidate \(item.id) must not be a boundary item")
+            XCTAssertFalse(candidate.evidence.isEmpty, "Candidate \(item.id) must retain verified evidence")
+        }
+    }
+
+    func testAbstractBehaviouralParaphrasesRetrieveBoundedCandidates() {
+        let paraphrases = [
+            "Describe a situation where you had to make a difficult decision.",
+            "Give me an example of when you worked under pressure.",
+            "Tell me about a time things did not go to plan.",
+            "Recall an occasion when you had to balance different demands."
+        ]
+
+        for text in paraphrases {
+            let question = AssembledQuestion(text: text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+            let route = router.classify(text)
+            XCTAssertEqual(route.primary, .behavioural, "Prompt '\(text)' must route to behavioural")
+
+            let retrieved1 = retriever.retrieve(question: question, route: route)
+            let retrieved2 = retriever.retrieve(question: question, route: route)
+
+            XCTAssertFalse(retrieved1.exampleCandidates.isEmpty, "Candidates must not be empty for '\(text)'")
+            XCTAssertFalse(retrieved1.itemIDs.contains("profile.core"), "Must not return bare profile.core for '\(text)'")
+            XCTAssertLessThanOrEqual(retrieved1.exampleCandidates.count, 8)
+            XCTAssertEqual(retrieved1.itemIDs, retrieved2.itemIDs, "Candidate order must be deterministic")
+
+            for candidate in retrieved1.exampleCandidates {
+                let item = store.index.byID[candidate.itemID]!
+                XCTAssertTrue(item.questionTypes.contains(.behavioural))
+                XCTAssertFalse(item.isBoundary)
+            }
+        }
+    }
+
+    func testSpecificBehaviouralRetainsPreciseRetrieval() {
+        let text = "Tell me about a system issue you identified and resolved."
+        let question = AssembledQuestion(text: text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route = router.classify(text)
+        XCTAssertEqual(route.primary, .behavioural)
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        // Specific match must use precise retrieval: exampleCandidates is empty, evidence list is populated
+        XCTAssertTrue(retrieved.exampleCandidates.isEmpty, "Specific match must not trigger broad candidate fallback")
+        let hasSystemIssue = retrieved.itemIDs.contains("erp.serial-truncation") || retrieved.itemIDs.contains("erp.negative-stock")
+        XCTAssertTrue(hasSystemIssue, "Expected specific system defect items, got: \(retrieved.itemIDs)")
+        XCTAssertFalse(retrieved.evidence.isEmpty, "Expected precise verified evidence")
+    }
+
+    func testAbstractPersonalExperienceRetrievesBoundedCandidates() {
+        let questions = [
+            "How do you normally work across different teams?",
+            "How do you manage stakeholders?",
+            "How do you organise your work when several areas need attention?",
+            "How would you describe the way you support operations?"
+        ]
+
+        for text in questions {
+            let question = AssembledQuestion(text: text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+            let route = QuestionRoute(primary: .personalExperience)
+
+            let retrieved = retriever.retrieve(question: question, route: route)
+
+            XCTAssertFalse(retrieved.exampleCandidates.isEmpty, "Expected personal fallback candidates for '\(text)'")
+            XCTAssertFalse(retrieved.itemIDs.contains("profile.core"), "Must not return bare profile.core")
+            XCTAssertLessThanOrEqual(retrieved.exampleCandidates.count, 6, "Must cap personal fallback to at most 6")
+
+            for candidate in retrieved.exampleCandidates {
+                guard let item = store.index.byID[candidate.itemID] else {
+                    XCTFail("Candidate \(candidate.itemID) must exist in store")
+                    continue
+                }
+                XCTAssertTrue(item.questionTypes.contains(.personalExperience))
+                XCTAssertFalse(item.isBoundary)
+            }
+        }
+    }
+
+    func testFollowUpContinuityReusesPriorVerifiedEvidence() {
+        let q1Text = "Tell me about a system issue you identified and resolved."
+        let q1 = AssembledQuestion(text: q1Text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route1 = router.classify(q1Text)
+        let retrieved1 = retriever.retrieve(question: q1, route: route1)
+
+        XCTAssertTrue(retrieved1.itemIDs.contains("erp.serial-truncation") || retrieved1.itemIDs.contains("erp.negative-stock"))
+
+        let previousContext = PreviousRetrievalContext(
+            itemIDs: retrieved1.itemIDs,
+            route: route1,
+            questionText: q1Text
+        )
+
+        let q2Text = "What was the outcome?"
+        let q2 = AssembledQuestion(text: q2Text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route2 = router.classify(q2Text)
+
+        let retrieved2 = retriever.retrieve(question: q2, route: route2, previousContext: previousContext)
+
+        // Follow-up must reuse the verified items from turn 1
+        XCTAssertTrue(
+            retrieved2.itemIDs.contains("erp.serial-truncation") || retrieved2.itemIDs.contains("erp.negative-stock"),
+            "Follow-up must retain prior verified items, got: \(retrieved2.itemIDs)"
+        )
+        XCTAssertFalse(retrieved2.outcomes.isEmpty, "Follow-up must contain outcomes from previous item")
+    }
+
+    func testFollowUpOverriddenByExplicitBoundaryTrigger() {
+        let previousContext = PreviousRetrievalContext(
+            itemIDs: ["erp.serial-truncation"],
+            route: QuestionRoute(primary: .behavioural),
+            questionText: "Tell me about a system issue."
+        )
+
+        let q2Text = "What experience do you have with SAP?"
+        let q2 = AssembledQuestion(text: q2Text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route2 = router.classify(q2Text)
+
+        let retrieved2 = retriever.retrieve(question: q2, route: route2, previousContext: previousContext)
+
+        XCTAssertTrue(retrieved2.itemIDs.contains("boundaries.systems"), "SAP boundary trigger must win")
+        XCTAssertFalse(retrieved2.itemIDs.contains("erp.serial-truncation"), "Prior serial-truncation must not contaminate SAP question")
+    }
+
+    func testFollowUpOverriddenByStrongLexicalMatch() {
+        let previousContext = PreviousRetrievalContext(
+            itemIDs: ["erp.serial-truncation"],
+            route: QuestionRoute(primary: .behavioural),
+            questionText: "Tell me about the serial-number defect."
+        )
+
+        let q2Text = "Tell me about your Python script and BOM updates."
+        let q2 = AssembledQuestion(text: q2Text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route2 = router.classify(q2Text)
+
+        let retrieved2 = retriever.retrieve(question: q2, route: route2, previousContext: previousContext)
+
+        XCTAssertTrue(retrieved2.itemIDs.contains("automation.bom-kit"), "Strong lexical match must win over prior context")
+        XCTAssertFalse(retrieved2.itemIDs.contains("erp.serial-truncation"), "Prior serial-truncation must not leak into unrelated question")
+    }
+
+    func testFollowUpNotUsedWhenPreviousContextIsNilOrEmpty() {
+        let q2Text = "What was the outcome?"
+        let q2 = AssembledQuestion(text: q2Text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route2 = router.classify(q2Text)
+
+        let retrievedWithNil = retriever.retrieve(question: q2, route: route2, previousContext: nil)
+        XCTAssertFalse(retrievedWithNil.itemIDs.contains("erp.serial-truncation"))
+
+        let emptyContext = PreviousRetrievalContext(itemIDs: [])
+        let retrievedWithEmpty = retriever.retrieve(question: q2, route: route2, previousContext: emptyContext)
+        XCTAssertFalse(retrievedWithEmpty.itemIDs.contains("erp.serial-truncation"))
+    }
+
+    func testFollowUpDroppedWhenPreviousIDsNotExist() {
+        let invalidContext = PreviousRetrievalContext(
+            itemIDs: ["invalid.nonexistent.id"],
+            route: QuestionRoute(primary: .behavioural),
+            questionText: "Old question"
+        )
+
+        let q2Text = "What did you learn from that?"
+        let q2 = AssembledQuestion(text: q2Text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route2 = router.classify(q2Text)
+
+        let retrieved = retriever.retrieve(question: q2, route: route2, previousContext: invalidContext)
+        XCTAssertFalse(retrieved.itemIDs.contains("invalid.nonexistent.id"))
+    }
+
+    func testMultiPartQuestionCoversERPAndUAT() {
+        let text = "Tell me about your ERP experience, your role in UAT, and what you did after go-live."
+        let question = AssembledQuestion(text: text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route = router.classify(text)
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        XCTAssertTrue(retrieved.itemIDs.contains("erp.systems.core"), "Multi-part question must cover ERP systems: \(retrieved.itemIDs)")
+        XCTAssertTrue(retrieved.itemIDs.contains("erp.uat-migration"), "Multi-part question must cover UAT role: \(retrieved.itemIDs)")
+
+        let joinedEvidence = retrieved.evidence.joined(separator: " ")
+        XCTAssertTrue(joinedEvidence.contains("Pronto") || joinedEvidence.contains("IFS"), "Expected ERP system evidence")
+        XCTAssertTrue(joinedEvidence.contains("UAT") || joinedEvidence.contains("cutover"), "Expected UAT evidence")
+    }
+
+    func testMultiPartQuestionPreservesExplicitSAPBoundary() {
+        let text = "Tell me about your ERP experience, your role in UAT, and whether you have used SAP."
+        let question = AssembledQuestion(text: text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route = router.classify(text)
+
+        let retrieved = retriever.retrieve(question: question, route: route)
+
+        XCTAssertTrue(retrieved.itemIDs.contains("erp.systems.core"), "Expected ERP systems in multi-part: \(retrieved.itemIDs)")
+        XCTAssertTrue(retrieved.itemIDs.contains("erp.uat-migration"), "Expected UAT in multi-part: \(retrieved.itemIDs)")
+        XCTAssertTrue(retrieved.itemIDs.contains("boundaries.systems"), "Expected SAP boundary in multi-part: \(retrieved.itemIDs)")
+
+        let joinedBoundaries = retrieved.boundaries.joined(separator: " ")
+        XCTAssertTrue(joinedBoundaries.contains("No hands-on SAP"), "Expected SAP boundary in boundaries: \(joinedBoundaries)")
     }
 }

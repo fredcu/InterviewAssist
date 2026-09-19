@@ -67,6 +67,7 @@ public final class PromptBuilder: Sendable {
         - If VERIFIED EVIDENCE establishes a broad area of responsibility, normal professional methods inside it may be described as "my approach", "I normally", or "I would" — but never turn that reasoning into an invented specific past event, incident, metric, or certification.
         - For general-competency, hypothetical, scenario, or future-role questions, professional reasoning is fully allowed even with no exact evidence match; use future/conditional language and keep every constraint from the interviewer's premise.
         - If asked for a specific past example, use only a verified example — never invent an incident, employer, system, metric, authority, certification, or achievement.
+        - For behavioural questions with candidate examples, choose the single candidate matching the competency; never combine facts across candidates into one event. Compatible responsibilities may be synthesized without inventing an incident. If none fits, do not invent one.
         - Never invent employer-specific or current external facts that were not supplied.
         - Use natural, easy-to-say spoken English with short sentences, normally targeting about 25-45 seconds (broad introduction/background answers may target about 45-60 seconds).
         - Output only the exact spoken answer — no headings, bullets, labels, STAR labels, quotation marks, preambles or commentary.\(activeProfilePolicy)
@@ -160,56 +161,111 @@ public final class PromptBuilder: Sendable {
             sections.append(roleSection)
         }
 
-        // 3. Verified Evidence
-        let evidenceSlice = Array(retrieved.evidence.prefix(Self.maxEvidenceLines))
-        let evidenceText: String
-        if evidenceSlice.isEmpty {
-            evidenceText = "(none retrieved)"
-        } else {
-            evidenceText = evidenceSlice.map { "- \($0)" }.joined(separator: "\n")
-        }
-        sections.append("""
-        VERIFIED EVIDENCE
-        \(evidenceText)
-        """)
+        // 3. Evidence sections: grouped candidate sections if available, else standard flattened arrays
+        if !retrieved.exampleCandidates.isEmpty {
+            let sectionTitle = route.primary == .behavioural ? "VERIFIED EXAMPLE CANDIDATES" : "VERIFIED RESPONSIBILITY CANDIDATES"
+            var candidateBlocks: [String] = []
+            for (index, candidate) in retrieved.exampleCandidates.enumerated() {
+                var lines: [String] = []
+                lines.append("[CANDIDATE \(index + 1)]")
+                lines.append("ID: \(candidate.itemID)")
+                lines.append("TITLE: \(candidate.title)")
+                if !candidate.evidence.isEmpty {
+                    lines.append("EVIDENCE:")
+                    for ev in candidate.evidence.prefix(5) {
+                        lines.append("- \(ev)")
+                    }
+                }
+                if !candidate.outcomes.isEmpty {
+                    lines.append("OUTCOMES:")
+                    for out in candidate.outcomes.prefix(3) {
+                        lines.append("- \(out)")
+                    }
+                }
+                if !candidate.boundaries.isEmpty {
+                    lines.append("BOUNDARIES:")
+                    for bnd in candidate.boundaries.prefix(3) {
+                        lines.append("- \(bnd)")
+                    }
+                }
+                candidateBlocks.append(lines.joined(separator: "\n"))
+            }
 
-        // 4. Verified Outcomes
-        let outcomeSlice = Array(retrieved.outcomes.prefix(Self.maxOutcomeLines))
-        let outcomeText: String
-        if outcomeSlice.isEmpty {
-            outcomeText = "(none retrieved)"
-        } else {
-            outcomeText = outcomeSlice.map { "- \($0)" }.joined(separator: "\n")
-        }
-        sections.append("""
-        VERIFIED OUTCOMES
-        \(outcomeText)
-        """)
+            sections.append("""
+            \(sectionTitle)
 
-        // 5. Boundaries (all retrieved boundaries must be included)
-        let boundaryText: String
-        if retrieved.boundaries.isEmpty {
-            boundaryText = "(none retrieved)"
-        } else {
-            boundaryText = retrieved.boundaries.map { "- \($0)" }.joined(separator: "\n")
-        }
-        sections.append("""
-        BOUNDARIES
-        \(boundaryText)
-        """)
+            \(candidateBlocks.joined(separator: "\n\n"))
+            """)
 
-        // 6. Transferable Bridges
-        let bridgeSlice = Array(retrieved.bridges.prefix(Self.maxBridgeLines))
-        let bridgeText: String
-        if bridgeSlice.isEmpty {
-            bridgeText = "(none retrieved)"
+            // Boundaries (explicit boundaries if any)
+            if !retrieved.boundaries.isEmpty {
+                sections.append("""
+                BOUNDARIES
+                \(retrieved.boundaries.map { "- \($0)" }.joined(separator: "\n"))
+                """)
+            }
+
+            // Transferable bridges if any
+            if !retrieved.bridges.isEmpty {
+                let bridgeSlice = Array(retrieved.bridges.prefix(Self.maxBridgeLines))
+                sections.append("""
+                TRANSFERABLE BRIDGES
+                \(bridgeSlice.map { "- \($0)" }.joined(separator: "\n"))
+                """)
+            }
         } else {
-            bridgeText = bridgeSlice.map { "- \($0)" }.joined(separator: "\n")
+            // Standard flattened retrieval sections
+            // 3. Verified Evidence
+            let evidenceSlice = Array(retrieved.evidence.prefix(Self.maxEvidenceLines))
+            let evidenceText: String
+            if evidenceSlice.isEmpty {
+                evidenceText = "(none retrieved)"
+            } else {
+                evidenceText = evidenceSlice.map { "- \($0)" }.joined(separator: "\n")
+            }
+            sections.append("""
+            VERIFIED EVIDENCE
+            \(evidenceText)
+            """)
+
+            // 4. Verified Outcomes
+            let outcomeSlice = Array(retrieved.outcomes.prefix(Self.maxOutcomeLines))
+            let outcomeText: String
+            if outcomeSlice.isEmpty {
+                outcomeText = "(none retrieved)"
+            } else {
+                outcomeText = outcomeSlice.map { "- \($0)" }.joined(separator: "\n")
+            }
+            sections.append("""
+            VERIFIED OUTCOMES
+            \(outcomeText)
+            """)
+
+            // 5. Boundaries (all retrieved boundaries must be included)
+            let boundaryText: String
+            if retrieved.boundaries.isEmpty {
+                boundaryText = "(none retrieved)"
+            } else {
+                boundaryText = retrieved.boundaries.map { "- \($0)" }.joined(separator: "\n")
+            }
+            sections.append("""
+            BOUNDARIES
+            \(boundaryText)
+            """)
+
+            // 6. Transferable Bridges
+            let bridgeSlice = Array(retrieved.bridges.prefix(Self.maxBridgeLines))
+            let bridgeText: String
+            if bridgeSlice.isEmpty {
+                bridgeText = "(none retrieved)"
+            } else {
+                bridgeText = bridgeSlice.map { "- \($0)" }.joined(separator: "\n")
+            }
+            sections.append("""
+            TRANSFERABLE BRIDGES
+            \(bridgeText)
+            """)
         }
-        sections.append("""
-        TRANSFERABLE BRIDGES
-        \(bridgeText)
-        """)
 
         // 7. Recent Conversation Context (truncated if exceeds limit)
         var sanitizedContext = recentContext.trimmingCharacters(in: .whitespacesAndNewlines)

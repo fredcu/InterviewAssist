@@ -111,15 +111,26 @@ final class InterviewProfileRetrievalTests: XCTestCase {
         XCTAssertTrue(retrieved.itemIDs.contains("boundaries.warehouse"))
     }
 
-    // MARK: - Behavioural/personalExperience/gapBridge no-match never forces role items
+    // MARK: - Behavioural/personalExperience/gapBridge no-match never forces non-route role items
 
-    func testBehaviouralNoMatchDoesNotForceRoleItems() {
+    func testBehaviouralNoMatchDoesNotForceNonBehaviouralRoleItems() {
         let text = "Tell me about a time you painted a fence purple during an unexpected hailstorm."
         let route = router.classify(text)
         XCTAssertEqual(route.primary, .behavioural)
 
-        let ctx = context(focus: ["automation.bom-kit"])
+        // planning.forecast-core is not behavioural; profile focus must never inject non-behavioural items
+        let ctx = context(focus: ["planning.forecast-core"])
         let retrieved = retriever.retrieve(question: question(text), route: route, interviewContext: ctx)
+
+        XCTAssertFalse(retrieved.itemIDs.contains("planning.forecast-core"), "Non-behavioural item must never be admitted into behavioural fallback pool")
+        XCTAssertFalse(retrieved.exampleCandidates.isEmpty, "Behavioural candidates must be returned, not bare profile.core")
+        XCTAssertFalse(retrieved.itemIDs.contains("profile.core"))
+    }
+
+    func testGapBridgeNoMatchDoesNotForceRoleItems() {
+        let text = "Have you managed an alien spacecraft bridge system?"
+        let ctx = context(focus: ["automation.bom-kit"])
+        let retrieved = retriever.retrieve(question: question(text), route: QuestionRoute(primary: .gapBridge), interviewContext: ctx)
 
         XCTAssertFalse(retrieved.itemIDs.contains("automation.bom-kit"))
         XCTAssertEqual(retrieved.itemIDs, ["profile.core"])

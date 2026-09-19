@@ -114,4 +114,98 @@ final class PromptBuilderTests: XCTestCase {
         }
         XCTAssertLessThan(instructions.count, 2200, "Answer Policy should stay compact, got \(instructions.count) characters")
     }
+
+    // MARK: - Grouped Candidates Formatting (Retriever Generalization v2)
+
+    func testGroupedCandidatesFormattingPreservesStoryBoundaries() {
+        let question = AssembledQuestion(
+            text: "Tell me about a time you had to manage competing priorities.",
+            lineCount: 1,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = QuestionRoute(primary: .behavioural)
+
+        let candidate1 = RetrievedExampleCandidate(
+            itemID: "erp.stocktake-p0",
+            title: "ERP Stocktake P0 Discrepancy",
+            category: "erp",
+            evidence: [
+                "Investigated $1.2M stock variance before scheduled stocktake.",
+                "Traced negative inventory entries to unposted production receipts."
+            ],
+            outcomes: [
+                "Reconciled inventory variance within 48 hours."
+            ],
+            boundaries: [
+                "Did not alter audit log directly."
+            ],
+            bridges: []
+        )
+
+        let candidate2 = RetrievedExampleCandidate(
+            itemID: "automation.bom-kit",
+            title: "BOM Kit Python Automation",
+            category: "automation",
+            evidence: [
+                "Developed Python script to cross-validate BOM component quantities.",
+                "Automated nightly discrepancy report for 150+ assemblies."
+            ],
+            outcomes: [
+                "Eliminated kit shortages by 40%."
+            ],
+            boundaries: [],
+            bridges: []
+        )
+
+        let retrieved = RetrievedKnowledge(
+            itemIDs: [candidate1.itemID, candidate2.itemID],
+            evidence: [],
+            outcomes: [],
+            boundaries: [],
+            bridges: [],
+            exampleCandidates: [candidate1, candidate2]
+        )
+
+        let request = builder.buildRequest(
+            question: question,
+            route: route,
+            retrieved: retrieved
+        )
+
+        // Section header
+        XCTAssertTrue(request.inputText.contains("VERIFIED EXAMPLE CANDIDATES"))
+
+        // Candidate blocks are clearly labeled
+        XCTAssertTrue(request.inputText.contains("[CANDIDATE 1]"))
+        XCTAssertTrue(request.inputText.contains("ID: erp.stocktake-p0"))
+        XCTAssertTrue(request.inputText.contains("TITLE: ERP Stocktake P0 Discrepancy"))
+
+        XCTAssertTrue(request.inputText.contains("[CANDIDATE 2]"))
+        XCTAssertTrue(request.inputText.contains("ID: automation.bom-kit"))
+        XCTAssertTrue(request.inputText.contains("TITLE: BOM Kit Python Automation"))
+
+        // Candidate boundaries preserved: evidence 1 appears before Candidate 2 header
+        guard let rangeC1 = request.inputText.range(of: "[CANDIDATE 1]"),
+              let rangeC2 = request.inputText.range(of: "[CANDIDATE 2]") else {
+            XCTFail("Candidate blocks must be present")
+            return
+        }
+
+        let candidate1Block = String(request.inputText[rangeC1.upperBound..<rangeC2.lowerBound])
+        let candidate2Block = String(request.inputText[rangeC2.upperBound...])
+
+        // Evidence from candidate 1 is NOT in candidate 2 block
+        XCTAssertTrue(candidate1Block.contains("$1.2M stock variance"))
+        XCTAssertFalse(candidate1Block.contains("BOM component quantities"))
+        XCTAssertFalse(candidate2Block.contains("$1.2M stock variance"))
+        XCTAssertTrue(candidate2Block.contains("BOM component quantities"))
+
+        // Grouped candidates do NOT become an undifferentiated flattened VERIFIED EVIDENCE list
+        XCTAssertFalse(request.inputText.contains("VERIFIED EVIDENCE\n"))
+
+        // Answer policy prohibits combining candidates
+        XCTAssertTrue(request.instructions.contains("never combine facts across candidates into one event"))
+    }
 }

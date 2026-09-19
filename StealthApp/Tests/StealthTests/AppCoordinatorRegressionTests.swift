@@ -111,5 +111,51 @@ final class AppCoordinatorRegressionTests: XCTestCase {
 
         XCTAssertNil(coordinator.debugLastConsumedThemLineID)
         XCTAssertNil(coordinator.debugLastConsumedThemAt)
+        XCTAssertNil(coordinator.debugPreviousRetrievalContext)
+    }
+
+    func testFollowUpTurnRecordsAndReusesPreviousRetrievalContext() {
+        let t0 = Date()
+        coordinator.transcript.commit("Tell me about a system issue you identified and resolved.", speaker: .them, now: t0)
+
+        coordinator.requestSuggestion(mode: .reply)
+
+        // Previous retrieval context should be set after turn 1
+        let prevContext = coordinator.debugPreviousRetrievalContext
+        XCTAssertNotNil(prevContext)
+        XCTAssertTrue(
+            prevContext?.itemIDs.contains("erp.serial-truncation") == true ||
+            prevContext?.itemIDs.contains("erp.negative-stock") == true
+        )
+
+        // Turn 2: Follow-up question arrives
+        let t1 = t0.addingTimeInterval(5)
+        coordinator.transcript.commit("What was the outcome?", speaker: .them, now: t1)
+
+        coordinator.requestSuggestion(mode: .reply)
+
+        // Context should still be maintained
+        XCTAssertNotNil(coordinator.debugPreviousRetrievalContext)
+    }
+
+    func testExplicitBoundaryOverridesPriorRetrievalContext() {
+        let t0 = Date()
+        coordinator.transcript.commit("Tell me about a system issue you identified and resolved.", speaker: .them, now: t0)
+        coordinator.requestSuggestion(mode: .reply)
+        XCTAssertNotNil(coordinator.debugPreviousRetrievalContext)
+
+        // Turn 2: Explicit SAP boundary question arrives
+        let t1 = t0.addingTimeInterval(5)
+        coordinator.transcript.commit("What experience do you have with SAP?", speaker: .them, now: t1)
+        coordinator.requestSuggestion(mode: .reply)
+
+        // Previous retrieval context should be updated to SAP / ERP core, not the old issue
+        let updatedContext = coordinator.debugPreviousRetrievalContext
+        XCTAssertNotNil(updatedContext)
+        XCTAssertTrue(
+            updatedContext?.itemIDs.contains("boundaries.systems") == true ||
+            updatedContext?.itemIDs.contains("erp.systems.core") == true
+        )
+        XCTAssertFalse(updatedContext?.itemIDs.contains("erp.serial-truncation") == true)
     }
 }

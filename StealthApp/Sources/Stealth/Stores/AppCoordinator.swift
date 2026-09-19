@@ -45,9 +45,13 @@ final class AppCoordinator: ObservableObject {
     private var lastConsumedThemLineID: UUID?
     private var lastConsumedThemAt: Date?
 
+    /// In-memory state retained from previous successful retrieval turn for follow-up continuity.
+    private var previousRetrievalContext: PreviousRetrievalContext?
+
     func resetConsumedMarker() {
         lastConsumedThemLineID = nil
         lastConsumedThemAt = nil
+        previousRetrievalContext = nil
     }
 
     #if DEBUG
@@ -60,6 +64,12 @@ final class AppCoordinator: ObservableObject {
     func debugSetConsumedMarker(id: UUID?, at: Date?) {
         lastConsumedThemLineID = id
         lastConsumedThemAt = at
+    }
+    var debugPreviousRetrievalContext: PreviousRetrievalContext? {
+        previousRetrievalContext
+    }
+    func debugSetPreviousRetrievalContext(_ context: PreviousRetrievalContext?) {
+        previousRetrievalContext = context
     }
     #endif
 
@@ -238,7 +248,12 @@ final class AppCoordinator: ObservableObject {
         // One in-memory snapshot per answer request — no disk I/O and no full JD access
         // here; switching profiles takes effect on the very next request.
         let interviewContext = profileStore.runtimeSnapshot()
-        let retrieved = knowledgeRetriever.retrieve(question: assembled, route: route, interviewContext: interviewContext)
+        let retrieved = knowledgeRetriever.retrieve(
+            question: assembled,
+            route: route,
+            interviewContext: interviewContext,
+            previousContext: previousRetrievalContext
+        )
         let isSafeMode: Bool
         if case .failed = knowledgeStore.state {
             isSafeMode = true
@@ -255,6 +270,17 @@ final class AppCoordinator: ObservableObject {
             isSafeMode: isSafeMode,
             interviewContext: interviewContext
         )
+
+        let substantiveIDs = retrieved.itemIDs.filter { $0 != knowledgeRetriever.profileFallbackItemID }
+        if !substantiveIDs.isEmpty {
+            previousRetrievalContext = PreviousRetrievalContext(
+                itemIDs: substantiveIDs,
+                route: route,
+                questionText: assembled.text
+            )
+        } else {
+            previousRetrievalContext = nil
+        }
 
         InterviewDiagnostics.logQuestionAssembled(question: assembled)
         InterviewDiagnostics.logQuestionRouted(route: route)
