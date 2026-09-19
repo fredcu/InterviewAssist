@@ -529,6 +529,7 @@ final class KnowledgeRetrieverTests: XCTestCase {
 
     func testAbstractBehaviouralParaphrasesRetrieveBoundedCandidates() {
         let paraphrases = [
+            "Describe a situation where you had to make a difficult decision.",
             "Tell me about a time you had to adapt to a sudden change.",
             "Give me an example of when you worked under pressure.",
             "Tell me about a time things did not go to plan.",
@@ -556,6 +557,30 @@ final class KnowledgeRetrieverTests: XCTestCase {
         }
     }
 
+    func testWeakLexicalBehaviouralDifficultDecisionFallsBackToGroupedCandidates() {
+        let text = "Describe a situation where you had to make a difficult decision."
+        let question = AssembledQuestion(text: text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route = router.classify(text)
+        XCTAssertEqual(route.primary, .behavioural, "Question must route to behavioural")
+
+        let retrieved1 = retriever.retrieve(question: question, route: route)
+        let retrieved2 = retriever.retrieve(question: question, route: route)
+
+        // Weak single-word overlap ("decision" in automation.replenishment-app) must NOT count as precise
+        XCTAssertFalse(retrieved1.exampleCandidates.isEmpty, "Weak generic lexical overlap must not suppress grouped behavioural fallback")
+        XCTAssertFalse(retrieved1.itemIDs.contains("profile.core"), "Must not return bare profile.core")
+        XCTAssertLessThanOrEqual(retrieved1.exampleCandidates.count, 8)
+        XCTAssertEqual(retrieved1.itemIDs, retrieved2.itemIDs, "Candidate ordering must be deterministic")
+
+        // Must not collapse to a single hard-coded story
+        XCTAssertGreaterThan(retrieved1.exampleCandidates.count, 1, "Must return multiple bounded behavioural candidates")
+        for candidate in retrieved1.exampleCandidates {
+            let item = store.index.byID[candidate.itemID]!
+            XCTAssertTrue(item.questionTypes.contains(.behavioural))
+            XCTAssertFalse(item.isBoundary)
+        }
+    }
+
     func testSpecificBehaviouralRetainsPreciseRetrieval() {
         let text = "Tell me about a system issue you identified and resolved."
         let question = AssembledQuestion(text: text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
@@ -576,6 +601,7 @@ final class KnowledgeRetrieverTests: XCTestCase {
             "How do you normally work across different teams?",
             "How do you manage stakeholders?",
             "How do you organise your work when several areas need attention?",
+            "How would you describe the way you support operations?",
             "How do you coordinate with different functions and teams?"
         ]
 
@@ -597,6 +623,27 @@ final class KnowledgeRetrieverTests: XCTestCase {
                 XCTAssertTrue(item.questionTypes.contains(.personalExperience))
                 XCTAssertFalse(item.isBoundary)
             }
+        }
+    }
+
+    func testWeakLexicalPersonalExperienceSupportOperationsFallsBackToGroupedCandidates() {
+        let text = "How would you describe the way you support operations?"
+        let question = AssembledQuestion(text: text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route = QuestionRoute(primary: .personalExperience)
+
+        let retrieved1 = retriever.retrieve(question: question, route: route)
+        let retrieved2 = retriever.retrieve(question: question, route: route)
+
+        // Weak single-word overlap ("support" in replenishment-app, "operations" in wms) must NOT collapse to arbitrary single item
+        XCTAssertFalse(retrieved1.exampleCandidates.isEmpty, "Weak generic lexical overlap must not suppress grouped personal fallback")
+        XCTAssertFalse(retrieved1.itemIDs.contains("profile.core"), "Must not return bare profile.core")
+        XCTAssertLessThanOrEqual(retrieved1.exampleCandidates.count, 6, "Must cap personal fallback to at most 6")
+        XCTAssertEqual(retrieved1.itemIDs, retrieved2.itemIDs, "Candidate ordering must be deterministic")
+
+        for candidate in retrieved1.exampleCandidates {
+            let item = store.index.byID[candidate.itemID]!
+            XCTAssertTrue(item.questionTypes.contains(.personalExperience))
+            XCTAssertFalse(item.isBoundary)
         }
     }
 

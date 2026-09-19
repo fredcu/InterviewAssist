@@ -269,5 +269,65 @@ final class AppCoordinatorRegressionTests: XCTestCase {
         XCTAssertNil(coordinator.debugPendingRetrievalContext)
         XCTAssertNil(coordinator.debugPreviousRetrievalContext)
     }
+
+    func testSuccessfulProfileCoreOnlyTurnClearsPreviousRetrievalContext() {
+        coordinator.profileStore.activate(nil)
+
+        // Q1: System issue turn commits erp.serial-truncation
+        let t0 = Date()
+        coordinator.transcript.commit("Tell me about a system issue you identified and resolved.", speaker: .them, now: t0)
+        coordinator.requestSuggestion(mode: .reply)
+        coordinator.debugSimulateSuggestionDelta("I resolved a serial truncation defect in ERP.")
+        coordinator.debugSimulateSuggestionDone()
+
+        let q1Context = coordinator.debugPreviousRetrievalContext
+        XCTAssertNotNil(q1Context)
+        XCTAssertTrue(q1Context?.itemIDs.contains("erp.serial-truncation") == true)
+
+        // Q2: Question that intentionally produces profile.core-only retrieval
+        let t1 = t0.addingTimeInterval(5)
+        coordinator.transcript.commit("How would you manage fatigue risk in a rail environment?", speaker: .them, now: t1)
+        coordinator.requestSuggestion(mode: .reply)
+
+        // Pending disposition is clearPreviousOnSuccess
+        XCTAssertEqual(coordinator.debugPendingRetrievalDisposition, .clearPreviousOnSuccess)
+        XCTAssertNil(coordinator.debugPendingRetrievalContext)
+
+        // During streaming, Q1 context remains committed until Q2 succeeds
+        coordinator.debugSimulateSuggestionDelta("I approach safety by following fatigue risk management protocols.")
+        XCTAssertNotNil(coordinator.debugPreviousRetrievalContext, "During Q2 streaming, Q1 context remains committed until Q2 succeeds")
+        XCTAssertTrue(coordinator.debugPreviousRetrievalContext?.itemIDs.contains("erp.serial-truncation") == true)
+
+        // Failure branch: if Q2 fails, Q1 context remains intact
+        coordinator.debugSimulateSuggestionError("Realtime connection interrupted")
+        XCTAssertNil(coordinator.debugPendingRetrievalDisposition)
+        XCTAssertNotNil(coordinator.debugPreviousRetrievalContext, "If Q2 fails, Q1 context remains intact")
+        XCTAssertTrue(coordinator.debugPreviousRetrievalContext?.itemIDs.contains("erp.serial-truncation") == true)
+
+        // Retry Q2 and succeed
+        let t2 = t1.addingTimeInterval(5)
+        coordinator.transcript.commit("How would you manage fatigue risk in a rail environment?", speaker: .them, now: t2)
+        coordinator.requestSuggestion(mode: .reply)
+        XCTAssertEqual(coordinator.debugPendingRetrievalDisposition, .clearPreviousOnSuccess)
+        coordinator.debugSimulateSuggestionDelta("I approach safety by following fatigue risk management protocols.")
+        XCTAssertNotNil(coordinator.debugPreviousRetrievalContext, "During Q2 streaming, Q1 context remains intact")
+
+        coordinator.debugSimulateSuggestionDone()
+
+        // Required state assertion immediately after successful Q2:
+        XCTAssertNil(coordinator.debugPreviousRetrievalContext, "previousRetrievalContext == nil immediately after successful profile.core turn")
+        XCTAssertNil(coordinator.debugPendingRetrievalDisposition)
+
+        // Q3: Generic follow-up question must not resurrect stale Q1 context
+        let t3 = t2.addingTimeInterval(5)
+        coordinator.transcript.commit("How did you use it?", speaker: .them, now: t3)
+        coordinator.requestSuggestion(mode: .reply)
+        coordinator.debugSimulateSuggestionDone()
+
+        XCTAssertFalse(
+            coordinator.debugPreviousRetrievalContext?.itemIDs.contains("erp.serial-truncation") == true,
+            "Q3 must not reuse old serial-truncation context from Q1"
+        )
+    }
 }
 

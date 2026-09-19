@@ -45,9 +45,14 @@ final class AppCoordinator: ObservableObject {
     private var lastConsumedThemLineID: UUID?
     private var lastConsumedThemAt: Date?
 
-    /// Pending retrieval context for the currently streaming suggestion. Promoted to committed
-    /// `previousRetrievalContext` only upon successful suggestion completion (`response.done`).
-    private var pendingRetrievalContext: PreviousRetrievalContext?
+    enum PendingRetrievalDisposition: Equatable {
+        case commit(PreviousRetrievalContext)
+        case clearPreviousOnSuccess
+    }
+
+    /// Pending retrieval disposition for the currently streaming suggestion. Promoted or cleared
+    /// only upon successful suggestion completion (`response.done`).
+    private var pendingRetrievalDisposition: PendingRetrievalDisposition?
 
     /// In-memory state retained from previous successful retrieval turn for follow-up continuity.
     private var previousRetrievalContext: PreviousRetrievalContext?
@@ -55,8 +60,22 @@ final class AppCoordinator: ObservableObject {
     func resetConsumedMarker() {
         lastConsumedThemLineID = nil
         lastConsumedThemAt = nil
-        pendingRetrievalContext = nil
+        pendingRetrievalDisposition = nil
         previousRetrievalContext = nil
+    }
+
+    private func applyPendingRetrievalDispositionOnSuccess() {
+        switch pendingRetrievalDisposition {
+        case .commit(var context):
+            let text = suggestion.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            context.completedAnswerText = text.isEmpty ? nil : text
+            previousRetrievalContext = context
+        case .clearPreviousOnSuccess:
+            previousRetrievalContext = nil
+        case .none:
+            break
+        }
+        pendingRetrievalDisposition = nil
     }
 
     #if DEBUG
@@ -77,27 +96,35 @@ final class AppCoordinator: ObservableObject {
         previousRetrievalContext = context
     }
     var debugPendingRetrievalContext: PreviousRetrievalContext? {
-        pendingRetrievalContext
+        if case .commit(let context) = pendingRetrievalDisposition {
+            return context
+        }
+        return nil
+    }
+    var debugPendingRetrievalDisposition: PendingRetrievalDisposition? {
+        pendingRetrievalDisposition
     }
     func debugSetPendingRetrievalContext(_ context: PreviousRetrievalContext?) {
-        pendingRetrievalContext = context
+        if let context {
+            pendingRetrievalDisposition = .commit(context)
+        } else {
+            pendingRetrievalDisposition = nil
+        }
+    }
+    func debugSetPendingRetrievalDisposition(_ disposition: PendingRetrievalDisposition?) {
+        pendingRetrievalDisposition = disposition
     }
     func debugSimulateSuggestionDelta(_ delta: String) {
         suggestion.appendDelta(delta)
     }
     func debugSimulateSuggestionDone() {
         suggestion.finish()
-        if var pending = pendingRetrievalContext {
-            let text = suggestion.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            pending.completedAnswerText = text.isEmpty ? nil : text
-            previousRetrievalContext = pending
-            pendingRetrievalContext = nil
-        }
+        applyPendingRetrievalDispositionOnSuccess()
     }
     func debugSimulateSuggestionError(_ message: String) {
         statusMessage = "Error: \(message)"
         suggestion.fail(message)
-        pendingRetrievalContext = nil
+        pendingRetrievalDisposition = nil
     }
     var debugDisableRealtimeSend: Bool = false
     #endif
@@ -160,18 +187,13 @@ final class AppCoordinator: ObservableObject {
         systemRealtime.onSuggestionDone = { [weak self] in
             guard let self = self else { return }
             self.suggestion.finish()
-            if var pending = self.pendingRetrievalContext {
-                let text = self.suggestion.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                pending.completedAnswerText = text.isEmpty ? nil : text
-                self.previousRetrievalContext = pending
-                self.pendingRetrievalContext = nil
-            }
+            self.applyPendingRetrievalDispositionOnSuccess()
         }
         systemRealtime.onError = { [weak self] message in
             guard let self = self else { return }
             self.statusMessage = "Error: \(message)"
             self.suggestion.fail(message)
-            self.pendingRetrievalContext = nil
+            self.pendingRetrievalDisposition = nil
         }
     }
 
@@ -258,7 +280,7 @@ final class AppCoordinator: ObservableObject {
         }
 
         if mode != .reply {
-            pendingRetrievalContext = nil
+            pendingRetrievalDisposition = nil
             suggestion.begin(mode: mode)
             systemRealtime.requestSuggestion(context: transcript.recentContext(), mode: mode)
             return
@@ -317,17 +339,19 @@ final class AppCoordinator: ObservableObject {
             let boundaryIDs = retrieved.itemIDs.filter { id in
                 knowledgeStore.index.byID[id]?.isBoundary ?? false
             }
-            pendingRetrievalContext = PreviousRetrievalContext(
-                itemIDs: substantiveIDs,
-                route: route,
-                questionText: assembled.text,
-                exampleCandidateIDs: exampleIDs,
-                isGroupedCandidates: isGrouped,
-                boundaryItemIDs: boundaryIDs,
-                completedAnswerText: nil
+            pendingRetrievalDisposition = .commit(
+                PreviousRetrievalContext(
+                    itemIDs: substantiveIDs,
+                    route: route,
+                    questionText: assembled.text,
+                    exampleCandidateIDs: exampleIDs,
+                    isGroupedCandidates: isGrouped,
+                    boundaryItemIDs: boundaryIDs,
+                    completedAnswerText: nil
+                )
             )
         } else {
-            pendingRetrievalContext = nil
+            pendingRetrievalDisposition = .clearPreviousOnSuccess
         }
 
         InterviewDiagnostics.logQuestionAssembled(question: assembled)

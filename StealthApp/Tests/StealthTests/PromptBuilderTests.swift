@@ -95,6 +95,35 @@ final class PromptBuilderTests: XCTestCase {
             instructions.contains("professional reasoning is fully allowed even with no exact evidence match"),
             "Expected hypothetical/scenario/general-competency questions to allow reasoning without an exact Matrix hit"
         )
+        XCTAssertTrue(
+            instructions.contains("use future/conditional language and keep every constraint from the interviewer's premise"),
+            "Expected restored future/conditional language constraint"
+        )
+    }
+
+    func testAnswerPolicyRestoresBroadResponsibilityAndSpokenDurationWording() {
+        let instructions = builder.buildInstructions(tone: .professional)
+
+        XCTAssertTrue(
+            instructions.contains("\"my approach\", \"I normally\", or \"I would\""),
+            "Expected restored responsibility methods wording"
+        )
+        XCTAssertTrue(
+            instructions.contains("normally targeting about 25-45 seconds (broad introduction/background answers may target about 45-60 seconds)"),
+            "Expected restored spoken duration target guidance"
+        )
+        XCTAssertTrue(
+            instructions.contains("native Australian and US English speakers"),
+            "Expected restored Australian and US English speakers intro"
+        )
+        XCTAssertTrue(
+            instructions.contains("Answer the exact CURRENT INTERVIEWER TURN; if it has multiple linked parts, answer every part in order."),
+            "Expected restored multi-part question policy"
+        )
+        XCTAssertTrue(
+            instructions.contains("Never invent employer-specific or current external facts that were not supplied."),
+            "Expected restored employer-specific facts policy"
+        )
     }
 
     func testAnswerPolicyRequiresVerifiedEvidenceForSpecificPastExamples() {
@@ -112,7 +141,7 @@ final class PromptBuilderTests: XCTestCase {
         for word in topicWords {
             XCTAssertFalse(instructions.contains(word), "Answer Policy must stay generic; found topic-specific text: \(word)")
         }
-        XCTAssertLessThan(instructions.count, 2200, "Answer Policy should stay compact, got \(instructions.count) characters")
+        XCTAssertLessThan(instructions.count, 2500, "Answer Policy should stay compact, got \(instructions.count) characters")
     }
 
     // MARK: - Grouped Candidates Formatting (Retriever Generalization v2)

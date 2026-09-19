@@ -609,12 +609,85 @@ public final class KnowledgeRetriever: Sendable {
             return a.item.id < b.item.id
         }
 
-        // No useful lexical/boundary match: apply fallback hierarchy
-        // 5. Route == .behavioural (bounded grouped candidates)
-        // 6. Route == .personalExperience (bounded grouped candidates)
-        // 7. OpenEnded / scenario / hypothetical Profile fallback
-        // 8. Bare profile.core fallback
-        if candidates.isEmpty && selectedIDs.isEmpty {
+        // Distinguish weak lexical candidacy (score >= 8) from true precise match confidence.
+        // A specific/precise match requires stronger deterministic signals than a single generic
+        // shared word, preventing weak overlaps from suppressing broad route-aware fallbacks.
+        func isPreciseMatch(scored: ScoredItem) -> Bool {
+            let item = scored.item
+
+            // Force-included items are explicit boundary triggers
+            if forceIncludedIDs.contains(item.id) {
+                return true
+            }
+
+            // Signal 1: Lexical score meets or exceeds strongCurrentLexicalThreshold (10.0)
+            if Double(scored.lexicalScore) >= strongCurrentLexicalThreshold {
+                return true
+            }
+
+            // Signal 2: Explicit topic phrase match in question or subqueries
+            for topic in item.topics {
+                if item.id == "erp.systems.core" && (topic == "systems" || topic == "business systems") && isWMSOnlyQuestion {
+                    continue
+                }
+                if TextNormalizer.phraseMatches(phrase: topic, in: normQuestion) {
+                    return true
+                }
+                for sub in subqueryData {
+                    if TextNormalizer.phraseMatches(phrase: topic, in: sub.norm) {
+                        return true
+                    }
+                }
+            }
+
+            // Signal 3: Explicit alias phrase match in question or subqueries
+            for alias in item.aliases {
+                if TextNormalizer.phraseMatches(phrase: alias, in: normQuestion) {
+                    return true
+                }
+                for sub in subqueryData {
+                    if TextNormalizer.phraseMatches(phrase: alias, in: sub.norm) {
+                        return true
+                    }
+                }
+            }
+
+            // Signal 4: Multiple meaningful token overlaps across title and evidence
+            let titleTokens = Set(TextNormalizer.tokenize(item.title))
+            var itemEvidenceTokens = Set<String>()
+            for ev in item.evidence {
+                for tok in TextNormalizer.tokenize(ev) {
+                    itemEvidenceTokens.insert(tok)
+                }
+            }
+            let allItemTokens = titleTokens.union(itemEvidenceTokens)
+            var allQueryTokens = questionTokens
+            for sub in subqueryData {
+                allQueryTokens.formUnion(sub.tokens)
+            }
+            let overlappingTokens = allQueryTokens.intersection(allItemTokens)
+            if overlappingTokens.count >= 2 {
+                return true
+            }
+
+            // Signal 5: Overlapping token matches the item's specific identifier slug
+            let slug = item.id.components(separatedBy: ".").dropFirst().joined(separator: ".")
+            let slugTokens = Set(TextNormalizer.tokenize(slug.isEmpty ? item.id : slug))
+            if !overlappingTokens.intersection(slugTokens).isEmpty {
+                return true
+            }
+
+            return false
+        }
+
+        let hasPreciseCandidate = candidates.contains { isPreciseMatch(scored: $0) }
+
+        // Broad route-aware fallback:
+        // When there is no explicit boundary trigger (selectedIDs.isEmpty)
+        // and no candidate item has precise/specific lexical confidence:
+        // - behavioural route falls back to grouped behavioural candidates
+        // - personalExperience route falls back to bounded grouped personal candidates
+        if selectedIDs.isEmpty && !hasPreciseCandidate {
             let endTime = DispatchTime.now()
             let durationMs = Double(endTime.uptimeNanoseconds - startTime.uptimeNanoseconds) / 1_000_000.0
 
@@ -656,7 +729,7 @@ public final class KnowledgeRetriever: Sendable {
                 return fallback
             }
 
-            // Step 7: Route == .personalExperience fallback
+            // Step 6: Route == .personalExperience fallback
             if route.primary == .personalExperience {
                 let personalPool = store.items.filter { item in
                     item.questionTypes.contains(.personalExperience)
@@ -693,8 +766,15 @@ public final class KnowledgeRetriever: Sendable {
                 )
                 return fallback
             }
+        }
 
-            // Step 8 & 9: Profile fallback / Profile core
+        // No useful lexical/boundary match at all: apply profile fallback hierarchy
+        // (openEnded / scenario / hypothetical / profile.core)
+        if candidates.isEmpty && selectedIDs.isEmpty {
+            let endTime = DispatchTime.now()
+            let durationMs = Double(endTime.uptimeNanoseconds - startTime.uptimeNanoseconds) / 1_000_000.0
+
+            // Step 7 & 8: Profile fallback / Profile core
             let fallback: RetrievedKnowledge
             if let interviewContext, route.primary == .openEnded {
                 fallback = knowledgeWithProfileAugmentation(context: interviewContext, maxFocusToAdd: 3)
