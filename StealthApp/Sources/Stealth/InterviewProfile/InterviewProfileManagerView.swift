@@ -64,6 +64,12 @@ struct InterviewProfileManagerView: View {
             .frame(minWidth: 260, idealWidth: 300)
 
             VStack(alignment: .leading, spacing: 0) {
+                if let lastError = profileStore.lastError {
+                    Text(lastError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .padding(8)
+                }
                 if let staleItemWarning {
                     Text(staleItemWarning)
                         .font(.caption)

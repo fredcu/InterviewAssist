@@ -117,6 +117,80 @@ final class InterviewProfilePromptTests: XCTestCase {
         XCTAssertEqual(withNilContext.roleContextChars, 0)
     }
 
+    func testFallbackOnlyDetectionIgnoresRealItemAlongsideProfileCore() {
+        // profile.core plus a real specific item is a strong/specific retrieval, not
+        // fallback-only — the long role context must stay out.
+        let request = builder.buildRequest(
+            question: question("What ERP systems have you used?"),
+            route: QuestionRoute(primary: .personalExperience),
+            retrieved: RetrievedKnowledge(
+                itemIDs: ["profile.core", "erp.systems.core"],
+                evidence: ["Worked extensively with Pronto 720."],
+                outcomes: [],
+                boundaries: [],
+                bridges: []
+            ),
+            interviewContext: context()
+        )
+        XCTAssertTrue(request.inputText.contains("ACTIVE INTERVIEW ROLE"))
+        XCTAssertFalse(request.inputText.contains("ROLE CONTEXT"))
+        XCTAssertFalse(request.inputText.contains("INTERVIEW NOTES"))
+    }
+
+    func testFallbackOnlyWithJustProfileCoreAllowsCompactRoleContext() {
+        let request = builder.buildRequest(
+            question: question("What ERP systems have you used?"),
+            route: QuestionRoute(primary: .personalExperience),
+            retrieved: RetrievedKnowledge(itemIDs: ["profile.core"], evidence: [], outcomes: [], boundaries: [], bridges: []),
+            interviewContext: context()
+        )
+        XCTAssertTrue(request.inputText.contains("ROLE CONTEXT"), "Fallback-only may include the compact role context")
+    }
+
+    func testFactualBackgroundWithSubstantiveEvidenceOmitsLongRoleContext() {
+        let request = builder.buildRequest(
+            question: question("What is cycle counting?"),
+            route: QuestionRoute(primary: .factualBackground),
+            retrieved: RetrievedKnowledge(
+                itemIDs: ["profile.core", "inventory.cycle-counting"],
+                evidence: ["Ran weekly cycle counts across three DCs."],
+                outcomes: [],
+                boundaries: [],
+                bridges: []
+            ),
+            interviewContext: context()
+        )
+        XCTAssertTrue(request.inputText.contains("ACTIVE INTERVIEW ROLE"))
+        XCTAssertFalse(request.inputText.contains("ROLE CONTEXT"), "Specific factual question with real evidence should not grow the prompt with long role context")
+    }
+
+    func testFactualBackgroundFallbackOnlyAllowsCompactRoleContext() {
+        let request = builder.buildRequest(
+            question: question("What is a bill of materials?"),
+            route: QuestionRoute(primary: .factualBackground),
+            retrieved: RetrievedKnowledge(itemIDs: ["profile.core"], evidence: [], outcomes: [], boundaries: [], bridges: []),
+            interviewContext: context()
+        )
+        XCTAssertTrue(request.inputText.contains("ROLE CONTEXT"), "Unknown factual question with no real match may use the compact role context")
+    }
+
+    func testRoleContextCapNeverTruncatesLabelMidWay() {
+        let longLines = (0..<30).map { "Long job-side requirement line number \($0) with plenty of extra descriptive filler text. " }
+        let request = builder.buildRequest(
+            question: question("Tell me about yourself."),
+            route: QuestionRoute(primary: .openEnded),
+            retrieved: RetrievedKnowledge(itemIDs: ["profile.core"], evidence: [], outcomes: [], boundaries: [], bridges: []),
+            interviewContext: context(roleContextLines: longLines, notes: String(repeating: "Panel note text. ", count: 50))
+        )
+        XCTAssertLessThanOrEqual(request.roleContextChars, PromptBuilder.maxRoleContextChars)
+        if request.inputText.contains("ROLE CONTEXT") {
+            XCTAssertTrue(request.inputText.contains("NOT PERSONAL EVIDENCE"), "Label must never be partially truncated")
+        }
+        if request.inputText.contains("INTERVIEW NOTES") {
+            XCTAssertTrue(request.inputText.contains("ROLE/PANEL CONTEXT, NOT PERSONAL EVIDENCE"), "Notes label must never be partially truncated")
+        }
+    }
+
     func testRoleContextCapEnforced() {
         let longLines = (0..<20).map { "This is a fairly long role context line number \($0) describing job-side requirements in detail. " }
         let request = builder.buildRequest(

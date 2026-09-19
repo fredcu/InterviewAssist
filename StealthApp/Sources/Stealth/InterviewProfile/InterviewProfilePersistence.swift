@@ -1,11 +1,32 @@
 import Foundation
 
+/// A load outcome plus an optional nonfatal warning describing why the document came back
+/// empty or normalized, so a caller (the store, then the UI) can surface it instead of it
+/// living only in DebugLog.
+public struct InterviewProfileLoadResult: Sendable {
+    public let document: InterviewProfileDocument
+    public let warning: String?
+
+    public init(document: InterviewProfileDocument, warning: String? = nil) {
+        self.document = document
+        self.warning = warning
+    }
+}
+
+/// Seam allowing `InterviewProfileStore` to be tested against a persistence layer that
+/// fails on demand, so save/activate/delete rollback behavior can be verified without
+/// touching disk failure modes directly.
+public protocol InterviewProfilePersisting {
+    func loadWithWarning() -> InterviewProfileLoadResult
+    func save(_ document: InterviewProfileDocument) throws
+}
+
 /// Reads/writes `interview-profiles.json` under
 /// `~/Library/Application Support/InterviewAssist/Profiles/`. Independent of
 /// `MatrixPersistence` — saving/activating a profile never touches matrix.json/knowledge.json.
 /// Never throws on load: a missing or malformed file safely becomes an empty document so a
 /// corrupt profile file can never stop InterviewAssist from launching.
-public final class InterviewProfilePersistence {
+public final class InterviewProfilePersistence: InterviewProfilePersisting {
     private let fileURL: URL
 
     public init(baseDirectory: URL? = nil) {
@@ -19,37 +40,48 @@ public final class InterviewProfilePersistence {
     }
 
     public func load() -> InterviewProfileDocument {
+        loadWithWarning().document
+    }
+
+    public func loadWithWarning() -> InterviewProfileLoadResult {
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            return InterviewProfileDocument()
+            return InterviewProfileLoadResult(document: InterviewProfileDocument())
         }
         guard let data = try? Data(contentsOf: fileURL) else {
-            InterviewDiagnostics.logProfileLoadFailed(reason: "Cannot read interview-profiles.json")
-            return InterviewProfileDocument()
+            let reason = "Cannot read interview-profiles.json"
+            InterviewDiagnostics.logProfileLoadFailed(reason: reason)
+            return InterviewProfileLoadResult(document: InterviewProfileDocument(), warning: "Interview profiles could not be loaded: \(reason)")
         }
         guard let doc = try? Self.decoder.decode(InterviewProfileDocument.self, from: data) else {
-            InterviewDiagnostics.logProfileLoadFailed(reason: "JSON decode error")
-            return InterviewProfileDocument()
+            let reason = "JSON decode error"
+            InterviewDiagnostics.logProfileLoadFailed(reason: reason)
+            return InterviewProfileLoadResult(document: InterviewProfileDocument(), warning: "Interview profiles could not be loaded: \(reason)")
         }
         guard doc.schemaVersion == InterviewProfileDocument.currentSchemaVersion else {
-            InterviewDiagnostics.logProfileLoadFailed(reason: "Unsupported schemaVersion \(doc.schemaVersion)")
-            return InterviewProfileDocument()
+            let reason = "Unsupported schemaVersion \(doc.schemaVersion)"
+            InterviewDiagnostics.logProfileLoadFailed(reason: reason)
+            return InterviewProfileLoadResult(document: InterviewProfileDocument(), warning: "Interview profiles could not be loaded: \(reason)")
         }
 
         var seenIDs = Set<UUID>()
         for profile in doc.profiles {
             if seenIDs.contains(profile.id) {
-                InterviewDiagnostics.logProfileLoadFailed(reason: "Duplicate profile ID")
-                return InterviewProfileDocument()
+                let reason = "Duplicate profile ID"
+                InterviewDiagnostics.logProfileLoadFailed(reason: reason)
+                return InterviewProfileLoadResult(document: InterviewProfileDocument(), warning: "Interview profiles could not be loaded: \(reason)")
             }
             seenIDs.insert(profile.id)
         }
 
         var normalizedDoc = doc
+        var warning: String?
         if let activeID = doc.activeProfileID, !seenIDs.contains(activeID) {
-            InterviewDiagnostics.logProfileLoadFailed(reason: "activeProfileID does not resolve to a stored profile; clearing")
+            let reason = "activeProfileID does not resolve to a stored profile; clearing"
+            InterviewDiagnostics.logProfileLoadFailed(reason: reason)
             normalizedDoc.activeProfileID = nil
+            warning = "Active interview profile could not be found and was cleared."
         }
-        return normalizedDoc
+        return InterviewProfileLoadResult(document: normalizedDoc, warning: warning)
     }
 
     public func save(_ document: InterviewProfileDocument) throws {

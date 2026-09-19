@@ -73,39 +73,58 @@ public final class PromptBuilder: Sendable {
         """
     }
 
+    /// The only item ID that means "no substantive match" — see `isFallbackOnly` below.
+    private static let fallbackOnlyItemID = "profile.core"
+
     /// Builds the compact "ACTIVE INTERVIEW ROLE" prompt section for an active Interview
     /// Profile, or `nil` when no profile is active. Never includes the full JD — only
     /// Company/Role header plus, for broad/no-match routes, the extractive
-    /// `roleContextLines`/notes the user reviewed and saved. Bounded to `maxRoleContextChars`.
+    /// `roleContextLines`/notes the user reviewed and saved. Bounded to `maxRoleContextChars`,
+    /// built line-by-line so the cap can never land mid-label or mid-sentence.
     private func activeRoleSection(context: ActiveInterviewContext?, route: QuestionRoute, retrieved: RetrievedKnowledge) -> String? {
         guard let context else { return nil }
 
-        var text = "ACTIVE INTERVIEW ROLE\nProfile: \(context.profileName)\nCompany: \(context.company)\nRole: \(context.roleTitle)"
+        let text = "ACTIVE INTERVIEW ROLE\nProfile: \(context.profileName)\nCompany: \(context.company)\nRole: \(context.roleTitle)"
 
-        let isFallbackOnly = retrieved.itemIDs.contains("profile.core")
+        // Fallback-only means retrieval found nothing beyond the profile.core anchor — a
+        // real specific item alongside profile.core (e.g. a direct ERP question that also
+        // carries the anchor) is a strong/specific match, not a fallback.
+        let isFallbackOnly = !retrieved.itemIDs.contains { $0 != Self.fallbackOnlyItemID }
         let includeFullContext: Bool
         switch route.primary {
-        case .openEnded, .hypothetical, .scenario, .factualBackground:
+        case .openEnded, .hypothetical, .scenario:
             includeFullContext = true
         default:
             includeFullContext = isFallbackOnly
         }
 
-        if includeFullContext {
-            if !context.roleContextLines.isEmpty {
-                let lines = context.roleContextLines.map { "- \($0)" }.joined(separator: "\n")
-                text += "\n\nROLE CONTEXT — JOB-SIDE INFORMATION, NOT PERSONAL EVIDENCE\n\(lines)"
-            }
-            let notes = context.interviewNotes.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !notes.isEmpty {
-                text += "\n\nINTERVIEW NOTES — ROLE/PANEL CONTEXT, NOT PERSONAL EVIDENCE\n\(notes)"
+        guard includeFullContext, text.count < Self.maxRoleContextChars else {
+            return String(text.prefix(Self.maxRoleContextChars))
+        }
+
+        var result = text
+        if !context.roleContextLines.isEmpty {
+            let label = "\n\nROLE CONTEXT — JOB-SIDE INFORMATION, NOT PERSONAL EVIDENCE"
+            if result.count + label.count <= Self.maxRoleContextChars {
+                var section = label
+                for line in context.roleContextLines {
+                    let entry = "\n- \(line)"
+                    guard result.count + section.count + entry.count <= Self.maxRoleContextChars else { break }
+                    section += entry
+                }
+                result += section
             }
         }
 
-        if text.count > Self.maxRoleContextChars {
-            text = String(text.prefix(Self.maxRoleContextChars))
+        let notes = context.interviewNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !notes.isEmpty {
+            let notesSection = "\n\nINTERVIEW NOTES — ROLE/PANEL CONTEXT, NOT PERSONAL EVIDENCE\n\(notes)"
+            if result.count + notesSection.count <= Self.maxRoleContextChars {
+                result += notesSection
+            }
         }
-        return text
+
+        return result
     }
 
     /// Builds the structured user input text from assembled turn, route, retrieved evidence, and conversation context.

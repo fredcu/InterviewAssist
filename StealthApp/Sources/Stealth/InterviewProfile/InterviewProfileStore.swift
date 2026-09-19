@@ -12,14 +12,15 @@ public final class InterviewProfileStore: ObservableObject {
     @Published public private(set) var activeProfileID: UUID?
     @Published public var lastError: String?
 
-    private let persistence: InterviewProfilePersistence
+    private let persistence: any InterviewProfilePersisting
 
-    public init(persistence: InterviewProfilePersistence = InterviewProfilePersistence()) {
+    public init(persistence: any InterviewProfilePersisting = InterviewProfilePersistence()) {
         self.persistence = persistence
-        let doc = persistence.load()
-        self.profiles = doc.profiles
-        self.activeProfileID = doc.activeProfileID
-        InterviewDiagnostics.logProfilesLoaded(count: doc.profiles.count, activeID: doc.activeProfileID?.uuidString ?? "none")
+        let result = persistence.loadWithWarning()
+        self.profiles = result.document.profiles
+        self.activeProfileID = result.document.activeProfileID
+        self.lastError = result.warning
+        InterviewDiagnostics.logProfilesLoaded(count: result.document.profiles.count, activeID: result.document.activeProfileID?.uuidString ?? "none")
     }
 
     public var activeProfile: InterviewProfile? {
@@ -37,41 +38,81 @@ public final class InterviewProfileStore: ObservableObject {
     /// Creates or updates a profile. `boundaryItemIDs` lets the caller pass the current
     /// Matrix's boundary item IDs so a boundary item can never be saved as role emphasis,
     /// even if something upstream of the UI allowed it through.
+    ///
+    /// Validates and persists the candidate document *before* publishing it: if either
+    /// step fails, `profiles`/`activeProfileID` are untouched and the caller's draft is
+    /// left as the caller passed it — only `lastError` changes.
     public func save(_ profile: InterviewProfile, boundaryItemIDs: Set<String> = []) {
-        var updated = profile.normalized(boundaryItemIDs: boundaryItemIDs)
-        updated.updatedAt = Date()
-        if let idx = profiles.firstIndex(where: { $0.id == profile.id }) {
-            profiles[idx] = updated
-        } else {
-            profiles.append(updated)
+        let validated: InterviewProfile
+        do {
+            validated = try profile.validated()
+        } catch {
+            lastError = (error as? InterviewProfileValidationError)?.message ?? error.localizedDescription
+            return
         }
-        persist()
+
+        var updated = validated.normalized(boundaryItemIDs: boundaryItemIDs)
+        updated.updatedAt = Date()
+
+        var candidateProfiles = profiles
+        if let idx = candidateProfiles.firstIndex(where: { $0.id == updated.id }) {
+            candidateProfiles[idx] = updated
+        } else {
+            candidateProfiles.append(updated)
+        }
+
+        guard persistOrRecordFailure(
+            InterviewProfileDocument(activeProfileID: activeProfileID, profiles: candidateProfiles),
+            failureContext: "save interview profile"
+        ) else { return }
+
+        profiles = candidateProfiles
+        lastError = nil
     }
 
     /// `nil` clears the active profile. An ID that doesn't resolve to a stored profile is
-    /// ignored (no-op) rather than allowed to corrupt state.
+    /// ignored (no-op) rather than allowed to corrupt state. Persists the candidate active
+    /// ID before publishing it — on failure the previous active profile stays active.
     public func activate(_ id: UUID?) {
         if let id, !profiles.contains(where: { $0.id == id }) { return }
+
+        guard persistOrRecordFailure(
+            InterviewProfileDocument(activeProfileID: id, profiles: profiles),
+            failureContext: "activate interview profile"
+        ) else { return }
+
         activeProfileID = id
-        persist()
+        lastError = nil
         InterviewDiagnostics.logProfileActivated(id: id?.uuidString ?? "none")
     }
 
+    /// Persists the candidate document (profile removed, active ID cleared only if it was
+    /// the deleted profile) before publishing it — on failure both the profile and the
+    /// active ID stay exactly as they were.
     public func delete(_ id: UUID) {
-        profiles.removeAll { $0.id == id }
-        if activeProfileID == id {
-            activeProfileID = nil
-        }
-        persist()
+        var candidateProfiles = profiles
+        candidateProfiles.removeAll { $0.id == id }
+        let candidateActiveID = activeProfileID == id ? nil : activeProfileID
+
+        guard persistOrRecordFailure(
+            InterviewProfileDocument(activeProfileID: candidateActiveID, profiles: candidateProfiles),
+            failureContext: "delete interview profile"
+        ) else { return }
+
+        profiles = candidateProfiles
+        activeProfileID = candidateActiveID
+        lastError = nil
     }
 
-    private func persist() {
-        let doc = InterviewProfileDocument(activeProfileID: activeProfileID, profiles: profiles)
+    /// Persists `doc`, recording a nonfatal `lastError` and returning `false` on failure so
+    /// the caller can leave in-memory state untouched.
+    private func persistOrRecordFailure(_ doc: InterviewProfileDocument, failureContext: String) -> Bool {
         do {
             try persistence.save(doc)
-            lastError = nil
+            return true
         } catch {
-            lastError = "Failed to save interview profiles: \(error.localizedDescription)"
+            lastError = "Failed to \(failureContext): \(error.localizedDescription)"
+            return false
         }
     }
 }

@@ -20,6 +20,38 @@ public struct InterviewProfileDocument: Codable, Equatable, Sendable {
     }
 }
 
+/// Raised by `InterviewProfile.validated()` when a draft exceeds a declared storage limit.
+/// The draft is rejected wholesale rather than truncated, so the caller can show the user
+/// what to fix instead of silently losing content.
+public enum InterviewProfileValidationError: Error, Equatable, Sendable {
+    case nameTooLong
+    case companyTooLong
+    case roleTitleTooLong
+    case jobDescriptionTooLong
+    case tooManyRoleContextLines
+    case roleContextLineTooLong
+    case interviewNotesTooLong
+
+    public var message: String {
+        switch self {
+        case .nameTooLong:
+            return "Profile name is too long (max \(InterviewProfile.maxNameLength) characters)."
+        case .companyTooLong:
+            return "Company is too long (max \(InterviewProfile.maxCompanyLength) characters)."
+        case .roleTitleTooLong:
+            return "Role title is too long (max \(InterviewProfile.maxRoleTitleLength) characters)."
+        case .jobDescriptionTooLong:
+            return "Job description is too long (max \(InterviewProfile.maxJobDescriptionLength) characters)."
+        case .tooManyRoleContextLines:
+            return "Too many role context lines (max \(InterviewProfile.maxRoleContextLines))."
+        case .roleContextLineTooLong:
+            return "A role context line is too long (max \(InterviewProfile.maxRoleContextLineLength) characters)."
+        case .interviewNotesTooLong:
+            return "Interview notes are too long (max \(InterviewProfile.maxInterviewNotesLength) characters)."
+        }
+    }
+}
+
 /// One interview's role context: which company/role this is, the source JD, and which
 /// verified Matrix areas should receive relevance emphasis. Never a source of personal
 /// evidence — `fullJobDescription`, `roleContextLines`, and `interviewNotes` describe the
@@ -78,6 +110,33 @@ public struct InterviewProfile: Codable, Identifiable, Equatable, Sendable {
         self.supportingItemIDs = supportingItemIDs
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+    }
+
+    /// Trims incidental whitespace and enforces the declared storage limits, throwing
+    /// rather than silently truncating so an over-limit draft is rejected — never
+    /// persisted half-written and never quietly cut down (e.g. the full JD).
+    public func validated() throws -> InterviewProfile {
+        var copy = self
+        copy.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        copy.company = company.trimmingCharacters(in: .whitespacesAndNewlines)
+        copy.roleTitle = roleTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        copy.fullJobDescription = fullJobDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        copy.interviewNotes = interviewNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+        copy.roleContextLines = roleContextLines
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        guard copy.name.count <= Self.maxNameLength else { throw InterviewProfileValidationError.nameTooLong }
+        guard copy.company.count <= Self.maxCompanyLength else { throw InterviewProfileValidationError.companyTooLong }
+        guard copy.roleTitle.count <= Self.maxRoleTitleLength else { throw InterviewProfileValidationError.roleTitleTooLong }
+        guard copy.fullJobDescription.count <= Self.maxJobDescriptionLength else { throw InterviewProfileValidationError.jobDescriptionTooLong }
+        guard copy.roleContextLines.count <= Self.maxRoleContextLines else { throw InterviewProfileValidationError.tooManyRoleContextLines }
+        guard copy.roleContextLines.allSatisfy({ $0.count <= Self.maxRoleContextLineLength }) else {
+            throw InterviewProfileValidationError.roleContextLineTooLong
+        }
+        guard copy.interviewNotes.count <= Self.maxInterviewNotesLength else { throw InterviewProfileValidationError.interviewNotesTooLong }
+
+        return copy
     }
 
     /// Enforces the two data-model invariants that must hold no matter what the editor UI
