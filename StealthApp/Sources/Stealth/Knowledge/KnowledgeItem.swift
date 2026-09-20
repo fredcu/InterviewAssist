@@ -110,6 +110,33 @@ public struct RetrievedExampleCandidate: Equatable, Sendable {
     }
 }
 
+/// Identifies the internal decision path that produced a retrieval result.
+public enum RetrievalOrigin: Equatable, Sendable {
+    case unknown
+    case selected
+    case groupedBehaviouralFallback
+    case groupedPersonalFallback
+    case profileFallback
+    case reusedPrevious
+}
+
+/// Representation-only provenance metadata for retrieved knowledge.
+public struct RetrievalProvenance: Equatable, Sendable {
+    public let origin: RetrievalOrigin
+    public let hasPreciseVerifiedMatch: Bool
+    public let hasExplicitBoundaryTrigger: Bool
+
+    public init(
+        origin: RetrievalOrigin = .unknown,
+        hasPreciseVerifiedMatch: Bool = false,
+        hasExplicitBoundaryTrigger: Bool = false
+    ) {
+        self.origin = origin
+        self.hasPreciseVerifiedMatch = hasPreciseVerifiedMatch
+        self.hasExplicitBoundaryTrigger = hasExplicitBoundaryTrigger
+    }
+}
+
 /// Compact evidence package returned by local retrieval.
 public struct RetrievedKnowledge: Equatable, Sendable {
     public let itemIDs: [String]
@@ -119,6 +146,7 @@ public struct RetrievedKnowledge: Equatable, Sendable {
     public let bridges: [String]
     public let exampleCandidates: [RetrievedExampleCandidate]
     public let previousSpokenAnswer: String?
+    public let provenance: RetrievalProvenance
 
     public init(
         itemIDs: [String],
@@ -127,7 +155,8 @@ public struct RetrievedKnowledge: Equatable, Sendable {
         boundaries: [String],
         bridges: [String],
         exampleCandidates: [RetrievedExampleCandidate] = [],
-        previousSpokenAnswer: String? = nil
+        previousSpokenAnswer: String? = nil,
+        provenance: RetrievalProvenance = RetrievalProvenance(origin: .unknown, hasPreciseVerifiedMatch: false, hasExplicitBoundaryTrigger: false)
     ) {
         self.itemIDs = itemIDs
         self.evidence = evidence
@@ -136,6 +165,7 @@ public struct RetrievedKnowledge: Equatable, Sendable {
         self.bridges = bridges
         self.exampleCandidates = exampleCandidates
         self.previousSpokenAnswer = previousSpokenAnswer
+        self.provenance = provenance
     }
 
     public static let empty = RetrievedKnowledge(
@@ -145,7 +175,8 @@ public struct RetrievedKnowledge: Equatable, Sendable {
         boundaries: [],
         bridges: [],
         exampleCandidates: [],
-        previousSpokenAnswer: nil
+        previousSpokenAnswer: nil,
+        provenance: RetrievalProvenance(origin: .unknown, hasPreciseVerifiedMatch: false, hasExplicitBoundaryTrigger: false)
     )
 }
 

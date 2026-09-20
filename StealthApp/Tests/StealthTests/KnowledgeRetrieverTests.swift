@@ -967,5 +967,91 @@ final class KnowledgeRetrieverTests: XCTestCase {
         XCTAssertTrue(retrieved.itemIDs.contains("synthetic.widget"), "Item with lexical score 8 must qualify under minPrePriorityScore 8.0")
         XCTAssertFalse(retrieved.evidence.isEmpty, "Item must have verified evidence retrieved")
     }
+
+    // MARK: - Provenance & Retrieval Parity Tests
+
+    func testProvenanceAndRetrievalParityAcrossPaths() {
+        // 1. WMS path
+        let wmsQ = AssembledQuestion(text: "What experience do you have with warehouse management systems?", lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let wmsRoute = router.classify(wmsQ.text)
+        let wmsRetrieved = retriever.retrieve(question: wmsQ, route: wmsRoute)
+        XCTAssertTrue(wmsRetrieved.itemIDs.contains("warehouse.wms"))
+        XCTAssertEqual(wmsRetrieved.provenance.origin, .selected)
+        XCTAssertTrue(wmsRetrieved.provenance.hasPreciseVerifiedMatch)
+        XCTAssertFalse(wmsRetrieved.provenance.hasExplicitBoundaryTrigger)
+
+        // 2. Explicit boundary path
+        let sapQ = AssembledQuestion(text: "Tell me about your SAP implementation experience.", lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let sapRoute = router.classify(sapQ.text)
+        let sapRetrieved = retriever.retrieve(question: sapQ, route: sapRoute)
+        XCTAssertTrue(sapRetrieved.itemIDs.contains("boundaries.systems"))
+        XCTAssertEqual(sapRetrieved.provenance.origin, .selected)
+        XCTAssertTrue(sapRetrieved.provenance.hasExplicitBoundaryTrigger)
+
+        // 3. Grouped behavioural fallback
+        let behQ = AssembledQuestion(text: "Tell me about a time you handled an industrial relations dispute on the docks.", lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let behRoute = router.classify(behQ.text)
+        let behRetrieved = retriever.retrieve(question: behQ, route: behRoute)
+        XCTAssertEqual(behRoute.primary, .behavioural)
+        XCTAssertEqual(behRetrieved.provenance.origin, .groupedBehaviouralFallback)
+        XCTAssertFalse(behRetrieved.provenance.hasPreciseVerifiedMatch)
+        XCTAssertFalse(behRetrieved.provenance.hasExplicitBoundaryTrigger)
+        XCTAssertFalse(behRetrieved.exampleCandidates.isEmpty)
+        XCTAssertTrue(behRetrieved.evidence.isEmpty) // grouped fallback evidence list is empty
+
+        // 4. Grouped personal fallback
+        let persQ = AssembledQuestion(text: "How would you describe the way you support operations?", lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let persRoute = router.classify(persQ.text)
+        let persRetrieved = retriever.retrieve(question: persQ, route: persRoute)
+        XCTAssertEqual(persRoute.primary, .personalExperience)
+        XCTAssertEqual(persRetrieved.provenance.origin, .groupedPersonalFallback)
+        XCTAssertFalse(persRetrieved.provenance.hasPreciseVerifiedMatch)
+        XCTAssertFalse(persRetrieved.provenance.hasExplicitBoundaryTrigger)
+        XCTAssertFalse(persRetrieved.exampleCandidates.isEmpty)
+
+        // 5. Previous-context reuse
+        let prevContext = PreviousRetrievalContext(
+            itemIDs: wmsRetrieved.itemIDs,
+            route: wmsRoute,
+            questionText: wmsQ.text,
+            exampleCandidateIDs: wmsRetrieved.itemIDs,
+            isGroupedCandidates: true,
+            completedAnswerText: "Spoken WMS answer"
+        )
+        let followUpQ = AssembledQuestion(text: "Can you elaborate on that outcome?", lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let followUpRoute = router.classify(followUpQ.text)
+        let followUpRetrieved = retriever.retrieve(question: followUpQ, route: followUpRoute, previousContext: prevContext)
+        XCTAssertEqual(followUpRetrieved.provenance.origin, .reusedPrevious)
+        XCTAssertFalse(followUpRetrieved.provenance.hasPreciseVerifiedMatch)
+        XCTAssertFalse(followUpRetrieved.provenance.hasExplicitBoundaryTrigger)
+        XCTAssertEqual(followUpRetrieved.previousSpokenAnswer, "Spoken WMS answer")
+
+        // 6. Profile fallback (zero lexical match)
+        let zeroQ = AssembledQuestion(text: "What is the capital of Western Australia?", lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let zeroRoute = router.classify(zeroQ.text)
+        let zeroRetrieved = retriever.retrieve(question: zeroQ, route: zeroRoute)
+        XCTAssertEqual(zeroRetrieved.itemIDs, ["profile.core"])
+        XCTAssertEqual(zeroRetrieved.provenance.origin, .profileFallback)
+        XCTAssertFalse(zeroRetrieved.provenance.hasPreciseVerifiedMatch)
+        XCTAssertFalse(zeroRetrieved.provenance.hasExplicitBoundaryTrigger)
+
+        // 7. Selected precise
+        let erpQ = AssembledQuestion(text: "What ERP systems have you worked with?", lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let erpRoute = router.classify(erpQ.text)
+        let erpRetrieved = retriever.retrieve(question: erpQ, route: erpRoute)
+        XCTAssertEqual(erpRetrieved.provenance.origin, .selected)
+        XCTAssertTrue(erpRetrieved.provenance.hasPreciseVerifiedMatch)
+
+        // 8. Deterministic ordering and old-field parity check
+        let erpRetrievedAgain = retriever.retrieve(question: erpQ, route: erpRoute)
+        XCTAssertEqual(erpRetrieved.itemIDs, erpRetrievedAgain.itemIDs)
+        XCTAssertEqual(erpRetrieved.evidence, erpRetrievedAgain.evidence)
+        XCTAssertEqual(erpRetrieved.outcomes, erpRetrievedAgain.outcomes)
+        XCTAssertEqual(erpRetrieved.boundaries, erpRetrievedAgain.boundaries)
+        XCTAssertEqual(erpRetrieved.bridges, erpRetrievedAgain.bridges)
+        XCTAssertEqual(erpRetrieved.exampleCandidates, erpRetrievedAgain.exampleCandidates)
+        XCTAssertEqual(erpRetrieved.previousSpokenAnswer, erpRetrievedAgain.previousSpokenAnswer)
+        XCTAssertEqual(erpRetrieved.provenance, erpRetrievedAgain.provenance)
+    }
 }
 

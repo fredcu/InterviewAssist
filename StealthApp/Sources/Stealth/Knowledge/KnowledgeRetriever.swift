@@ -196,13 +196,24 @@ public final class KnowledgeRetriever: Sendable {
     /// Small, deterministic, non-empty fallback used when no useful match is found.
     /// Returns `.empty` only if the fallback item itself isn't present in the store.
     private func profileFallback() -> RetrievedKnowledge {
-        guard let item = store.index.byID[profileFallbackItemID] else { return .empty }
+        let provenance = RetrievalProvenance(origin: .profileFallback, hasPreciseVerifiedMatch: false, hasExplicitBoundaryTrigger: false)
+        guard let item = store.index.byID[profileFallbackItemID] else {
+            return RetrievedKnowledge(
+                itemIDs: [],
+                evidence: [],
+                outcomes: [],
+                boundaries: [],
+                bridges: [],
+                provenance: provenance
+            )
+        }
         return RetrievedKnowledge(
             itemIDs: [item.id],
             evidence: item.evidence,
             outcomes: item.outcomes,
             boundaries: item.boundaries,
-            bridges: item.bridges
+            bridges: item.bridges,
+            provenance: provenance
         )
     }
 
@@ -277,7 +288,10 @@ public final class KnowledgeRetriever: Sendable {
         // Shared item-list -> RetrievedKnowledge assembly (string dedup + WMS-domain
         // guards), used by both the normal selection path and the Interview Profile
         // fallback/augmentation paths so they can never diverge in behavior.
-        func buildRetrievedKnowledge(from items: [KnowledgeItem]) -> RetrievedKnowledge {
+        func buildRetrievedKnowledge(
+            from items: [KnowledgeItem],
+            provenance: RetrievalProvenance = RetrievalProvenance(origin: .selected, hasPreciseVerifiedMatch: false, hasExplicitBoundaryTrigger: false)
+        ) -> RetrievedKnowledge {
             var itemIDs = [String]()
             var evidenceList = [String]()
             var outcomesList = [String]()
@@ -350,7 +364,8 @@ public final class KnowledgeRetriever: Sendable {
                 evidence: evidenceList,
                 outcomes: outcomesList,
                 boundaries: boundariesList,
-                bridges: bridgesList
+                bridges: bridgesList,
+                provenance: provenance
             )
         }
 
@@ -358,11 +373,21 @@ public final class KnowledgeRetriever: Sendable {
         /// candidate at all: `profile.core` (if available) plus up to `maxFocusToAdd` Focus
         /// (then Support) items, bounded and deterministic.
         func knowledgeWithProfileAugmentation(context: ActiveInterviewContext, maxFocusToAdd: Int) -> RetrievedKnowledge {
+            let provenance = RetrievalProvenance(origin: .profileFallback, hasPreciseVerifiedMatch: false, hasExplicitBoundaryTrigger: false)
             var items = [KnowledgeItem]()
             var itemMap = [String: KnowledgeItem]()
             applyProfileAugmentation(items: &items, selectedItemMap: &itemMap, context: context, maxFocusToAdd: maxFocusToAdd)
-            guard !items.isEmpty else { return .empty }
-            return buildRetrievedKnowledge(from: items)
+            guard !items.isEmpty else {
+                return RetrievedKnowledge(
+                    itemIDs: [],
+                    evidence: [],
+                    outcomes: [],
+                    boundaries: [],
+                    bridges: [],
+                    provenance: provenance
+                )
+            }
+            return buildRetrievedKnowledge(from: items, provenance: provenance)
         }
 
         let subqueries = Self.extractSubqueries(from: question.text)
@@ -507,6 +532,8 @@ public final class KnowledgeRetriever: Sendable {
             let endTime = DispatchTime.now()
             let durationMs = Double(endTime.uptimeNanoseconds - startTime.uptimeNanoseconds) / 1_000_000.0
 
+            let followUpProvenance = RetrievalProvenance(origin: .reusedPrevious, hasPreciseVerifiedMatch: false, hasExplicitBoundaryTrigger: false)
+
             if previousContext.isGroupedCandidates {
                 let idsToLookup = !previousContext.exampleCandidateIDs.isEmpty ? previousContext.exampleCandidateIDs : previousContext.itemIDs
                 let validItems = idsToLookup.compactMap { store.index.byID[$0] }
@@ -532,7 +559,8 @@ public final class KnowledgeRetriever: Sendable {
                         boundaries: priorBoundaries,
                         bridges: [],
                         exampleCandidates: exampleCandidates,
-                        previousSpokenAnswer: previousContext.completedAnswerText
+                        previousSpokenAnswer: previousContext.completedAnswerText,
+                        provenance: followUpProvenance
                     )
                     InterviewDiagnostics.logRetrieval(
                         itemIDs: fallback.itemIDs,
@@ -554,7 +582,7 @@ public final class KnowledgeRetriever: Sendable {
                 }
                 let validItems = allPreviousIDs.compactMap { store.index.byID[$0] }
                 if !validItems.isEmpty {
-                    let result = buildRetrievedKnowledge(from: validItems)
+                    let result = buildRetrievedKnowledge(from: validItems, provenance: followUpProvenance)
                     InterviewDiagnostics.logRetrieval(
                         itemIDs: result.itemIDs,
                         evidenceCount: result.evidence.count,
@@ -718,7 +746,12 @@ public final class KnowledgeRetriever: Sendable {
                     outcomes: [],
                     boundaries: [],
                     bridges: [],
-                    exampleCandidates: exampleCandidates
+                    exampleCandidates: exampleCandidates,
+                    provenance: RetrievalProvenance(
+                        origin: .groupedBehaviouralFallback,
+                        hasPreciseVerifiedMatch: false,
+                        hasExplicitBoundaryTrigger: false
+                    )
                 )
                 InterviewDiagnostics.logRetrieval(
                     itemIDs: fallback.itemIDs,
@@ -756,7 +789,12 @@ public final class KnowledgeRetriever: Sendable {
                     outcomes: [],
                     boundaries: [],
                     bridges: [],
-                    exampleCandidates: exampleCandidates
+                    exampleCandidates: exampleCandidates,
+                    provenance: RetrievalProvenance(
+                        origin: .groupedPersonalFallback,
+                        hasPreciseVerifiedMatch: false,
+                        hasExplicitBoundaryTrigger: false
+                    )
                 )
                 InterviewDiagnostics.logRetrieval(
                     itemIDs: fallback.itemIDs,
@@ -842,7 +880,22 @@ public final class KnowledgeRetriever: Sendable {
             }
         }
 
-        let result = buildRetrievedKnowledge(from: finalItems)
+        let scoredItemsByID = Dictionary(uniqueKeysWithValues: scoredItems.map { ($0.item.id, $0) })
+        let hasPreciseVerifiedMatch = finalItems.contains { item in
+            guard item.id != profileFallbackItemID, !isBoundary(item) else { return false }
+            guard !item.evidence.isEmpty || !item.outcomes.isEmpty else { return false }
+            guard let scored = scoredItemsByID[item.id] else { return false }
+            return isPreciseMatch(scored: scored)
+        }
+        let hasExplicitBoundaryTrigger = !forceIncludedIDs.isEmpty
+
+        let finalProvenance = RetrievalProvenance(
+            origin: .selected,
+            hasPreciseVerifiedMatch: hasPreciseVerifiedMatch,
+            hasExplicitBoundaryTrigger: hasExplicitBoundaryTrigger
+        )
+
+        let result = buildRetrievedKnowledge(from: finalItems, provenance: finalProvenance)
 
         let endTime = DispatchTime.now()
         let durationMs = Double(endTime.uptimeNanoseconds - startTime.uptimeNanoseconds) / 1_000_000.0
