@@ -804,7 +804,7 @@ final class KnowledgeRetrieverTests: XCTestCase {
 
         let joinedEvidence = retrieved.evidence.joined(separator: " ")
         XCTAssertTrue(joinedEvidence.contains("Pronto") || joinedEvidence.contains("IFS"), "Expected ERP system evidence")
-        XCTAssertTrue(joinedEvidence.contains("UAT") || joinedEvidence.contains("cutover"), "Expected UAT evidence")
+        XCTAssertTrue(joinedEvidence.contains("UAT"), "Expected UAT evidence")
     }
 
     func testMultiPartQuestionPreservesExplicitSAPBoundary() {

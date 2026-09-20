@@ -414,12 +414,14 @@ Must support:
 - TSM -> IFS;
 - IFS -> Pronto 720 + Salesforce;
 - later Pronto 720 -> Pronto Xi upgrade;
-- 200+ UAT scenarios;
-- 50+ issues;
-- business data preparation/validation;
-- SOP/training;
-- hypercare;
-- developer vs Fred ownership boundary.
+- Supply Chain UAT design/execution;
+- 50+ issues tracked and validated;
+- business-side migration/data validation;
+- SOP/training support;
+- 2–3 weeks hypercare;
+- six-person UAT team / sole Supply Chain representative;
+- overall-project-lead boundary;
+- developer/technical ownership boundary.
 
 ## 6.3 Supply / demand planning
 

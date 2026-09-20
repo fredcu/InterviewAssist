@@ -27,7 +27,7 @@ final class PromptBuilderTests: XCTestCase {
                 "Earlier career experience with UFIDA/Yonyou ERP testing."
             ],
             outcomes: [
-                "Designed and executed 200+ UAT scenarios."
+                "Designed and planned Supply Chain UAT coverage."
             ],
             boundaries: [
                 "No hands-on SAP experience.",

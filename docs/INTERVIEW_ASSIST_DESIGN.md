@@ -257,8 +257,8 @@ Recommended structure:
     "Earlier career included UFIDA/Yonyou ERP test automation."
   ],
   "outcomes": [
-    "Designed and executed 200+ UAT scenarios.",
-    "Managed 50+ UAT/issues through clarification and retesting."
+    "Supply Chain UAT design and business process validation.",
+    "Tracked and validated 50+ implementation/hypercare issues."
   ],
   "boundaries": [
     "No hands-on SAP experience.",
@@ -782,7 +782,7 @@ VERIFIED RELEVANT EVIDENCE
 - Worked extensively with Pronto Xi and IFS.
 - Salesforce integration validation.
 - Earlier UFIDA/Yonyou ERP testing experience.
-- 200+ UAT scenarios.
+- Supply Chain UAT design and execution across purchasing, inventory, warehouse, and BOMs.
 - ERP migration, master data, user training.
 
 BOUNDARIES

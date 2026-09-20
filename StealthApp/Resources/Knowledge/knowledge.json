@@ -97,7 +97,7 @@
     },
     {
       "id": "erp.uat-migration",
-      "title": "ERP Transformation and UAT Leadership",
+      "title": "ERP Transformation and Supply Chain UAT",
       "category": "erp",
       "questionTypes": [
         "personalExperience",
@@ -116,27 +116,29 @@
       ],
       "aliases": [
         "user acceptance testing",
+        "system validation",
+        "systems validation",
         "erp transformation",
         "system rollout",
         "system transition",
         "system testing"
       ],
       "evidence": [
-        "Sole Supply Chain UAT representative over six months for the 2019 TSM-to-IFS migration, subsequently training interstate warehouse staff.",
-        "Represented Supply Chain in the 2022 to September 2024 IFS-to-Pronto 720 plus Salesforce transformation leading to September 2024 go-live.",
-        "Supported the 2025 Pronto 720 to Pronto Xi upgrade.",
-        "Designed and executed more than 200 UAT scenarios covering Purchasing, Inventory, Warehouse, and Manufacturing/BOM workflows.",
-        "Logged, triaged, and retested more than 50 defects and issues working alongside the Project Manager, IT, and external software developers.",
-        "Prepared and validated business migration data across item master, suppliers, BOMs, kits, inventory balances, open POs, pricing, and locations.",
-        "Authored 10 operational SOPs and trained approximately 8 key users across interstate branches."
+        "Sole Supply Chain UAT representative for the 2019 TSM-to-IFS migration, with subsequent warehouse user training.",
+        "Sole Supply Chain representative in a six-person UAT team for the 2022 to September 2024 IFS-to-Pronto 720 plus Salesforce transformation leading to September 2024 go-live.",
+        "Supported operational and UAT validation for the 2025 Pronto 720 to Pronto Xi upgrade.",
+        "Designed and planned Supply Chain-side UAT coverage across purchasing, inventory, warehouse, and relevant BOM/manufacturing workflows.",
+        "Validated end-to-end Supply Chain business processes and integrations from the business side.",
+        "Tracked, clarified, retested, and validated 50+ implementation and hypercare issues, assessing operational impact.",
+        "Prepared and performed business-side validation of migrated Supply Chain master data across item master, suppliers, BOMs, kits, inventory balances, open POs, pricing, and locations.",
+        "Supported SOP preparation and user training.",
+        "Supported approximately 2–3 weeks of post-go-live hypercare."
       ],
-      "outcomes": [
-        "Reduced post-go-live hypercare issues from over 30 per week to approximately 2 per week.",
-        "Achieved smooth operational sign-off and cutover across all supply chain departments."
-      ],
+      "outcomes": [],
       "boundaries": [
+        "Not the overall ERP project lead: Fred was the business-side Supply Chain UAT owner and sole Supply Chain representative for his workstream, not the overall ERP project lead or overall UAT program lead.",
         "Never describe the program as IFS to Pronto Xi; it was IFS to Pronto 720, followed by a later upgrade to Pronto Xi.",
-        "Developers performed technical data extraction, migration loads, and fix coding; Fred owned business preparation, scenario testing, defect validation, and user sign-off."
+        "Developers and technical teams owned technical data extraction, migration loads, and software fix coding; Fred owned business scenario design, operational process validation, business data validation, issue clarification, operational impact assessment, and retesting within Supply Chain scope."
       ],
       "bridges": [
         "Rigorous UAT methodology and business process validation directly transfer to any enterprise systems rollout or enhancement."

@@ -108,8 +108,12 @@ Phase 6C implemented and validated the final two product refinements for Intervi
 | 6 | *Have you used ProcureFlow X7?* | Obscure System (Uncertainty) | Yes | 753 ms | No direct use claim, high-level procurement without hallucinated vendor/version. |
 | 7 | *Can you briefly introduce your background in warehouse ops?* | Background Introduction | No | 578 ms | Verified roles at Culligan Australia and Phonix Holdings, WMS/scanner workflows. |
 | 8 | *How would you handle a critical inventory discrepancy before stocktake?* | Problem Solving Scenario | Yes | 892 ms | Structured operational methodology, pause/quarantine, investigate root cause, Finance alignment. |
-| 9 | *Tell me about a time you led a systems validation or UAT project...* | Behavioural Example | Yes | 867 ms | 200+ UAT scenarios, 50+ defects, cutover sign-off, hypercare reduction from 30 to 2/week. |
+| 9 | *Tell me about a time you led a systems validation or UAT project...* | Behavioural Example | Yes | 867 ms | *(Historical record — see Post-Validation Erratum below. Superseded in Phase 6D).* |
 | 10 | *How do you ensure safe operations and WHS compliance...?* | General Competency / WHS | No | 696 ms | Habit-based safety, standard operating procedures, IFS/Pronto scanner-driven consistency. |
+
+> [!IMPORTANT]
+> **Post-Validation Erratum (Phase 6D)**: Live Sample 9 exposed an overstatement in the UAT source data that had previously been recorded in the Matrix/knowledge store (including 200+ scenarios, 50+ defects, overall cutover sign-off, and 30-to-2 hypercare reduction). The latency value (867 ms) is preserved as genuine measured performance evidence, but the semantic/content summary is explicitly superseded by the Phase 6D UAT truth correction baseline (see `docs/UAT_TRUTH_CORRECTION_VALIDATION.md`).
+
 
 ### Statistical Summary
 - **Sample Count**: 10

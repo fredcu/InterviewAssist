@@ -110,18 +110,22 @@ Never invent experience, systems, employers, metrics, or authority.
 - **Analytics/Tools:** Excel, Power Query, Power BI, Pronto ODBC, SQL, Python.
 
 ### ERP Chronology
-1. **2019:** TSM to IFS migration. Fred was the sole Supply Chain UAT representative over ~6 months and later trained interstate warehouse users.
-2. **2022 to September 2024:** IFS to Pronto 720 plus Salesforce integration. Go-live September 2024.
-3. **2025:** Pronto 720 upgraded to Pronto Xi.
+1. **2019/2020:** TSM to IFS migration. Fred was the sole Supply Chain UAT representative and later trained warehouse users in 2020.
+2. **2022 to September 2024:** IFS to Pronto 720 plus Salesforce integration. Go-live September 2024. Six-person UAT team; Fred was the sole Supply Chain representative.
+3. **2025:** Pronto 720 upgraded to Pronto Xi; Fred supported operational and UAT validation.
 *(Important: Never describe the program as "IFS to Pronto Xi" — it was IFS to Pronto 720, then later an upgrade to Pronto Xi).*
 
-### ERP Transformation & UAT Evidence
-- Designed and executed 200+ UAT test scenarios covering Purchasing, Inventory, Warehouse, and Manufacturing/BOM workflows.
-- Logged, investigated, and managed 50+ defects and change requests through clarification and retesting.
+### ERP Transformation & Supply Chain UAT Evidence
+- Sole Supply Chain UAT representative for the TSM-to-IFS migration, with subsequent warehouse user training.
+- Sole Supply Chain representative in a six-person UAT team for the 2022 to September 2024 IFS-to-Pronto 720 plus Salesforce transformation leading to September 2024 go-live.
+- Supported operational and UAT validation for the 2025 Pronto 720 to Pronto Xi upgrade.
+- Designed and planned Supply Chain-side UAT coverage across purchasing, inventory, warehouse, and relevant BOM/manufacturing workflows.
+- Validated end-to-end Supply Chain business processes and integrations from the business side.
+- Tracked, clarified, retested, and validated 50+ implementation and hypercare issues, assessing operational impact.
 - Partnered with Project Manager, IT leads, and external software vendor developers in cross-functional UAT triage.
-- Prepared and validated Supply Chain migration master data (item master, suppliers, BOMs, kits, on-hand inventory, open POs, pricing tiers, warehouse locations).
-- Wrote 10 operational SOPs and trained ~8 users across interstate teams.
-- During hypercare, defect/issue rate decreased from 30+ per week to ~2 per week.
+- Prepared and performed business-side validation of migrated Supply Chain master data (item master, suppliers, BOMs, kits, on-hand inventory, open POs, pricing tiers, warehouse locations).
+- Supported SOP preparation and user training.
+- Supported approximately 2–3 weeks of post-go-live hypercare.
 
 ### Deep-Dive Incident / Defect Examples
 1. **Serial-number truncation defect:** Salesforce target field length truncated serial numbers passed from Pronto, causing field-swap and warranty registration failures. Fred traced the mismatch using JSON transaction payload logs, diagnosed the field-length limit, prepared a repair list of affected records, and validated the fix after developers expanded the field.
@@ -129,11 +133,12 @@ Never invent experience, systems, employers, metrics, or authority.
 3. **Stocktake P0 incident:** Before an annual stocktake, an ERP transaction lock prevented users from issuing and closing inventory transactions. Fred recommended P0 escalation, supported postponing the stocktake, instituted paper tracking for urgent dispatches, and reconciled transactions after the fix.
 
 ### Boundaries & Constraints
+- **Not overall ERP project lead:** Fred was the business-side Supply Chain UAT owner and sole Supply Chain representative for his workstream, not the overall ERP project lead or overall UAT program lead.
 - **No hands-on SAP experience.** (State gap clearly: "I haven't used SAP directly", bridge to Pronto/IFS/UAT).
 - **No Oracle ERP experience.**
 - **No Microsoft Dynamics experience.**
 - **No SAP IBP/APO experience.**
-- **Developers performed technical data load and coded software fixes.** Fred owned business data preparation, operational validation, defect clarification, retesting, and sign-off.
+- **Developers and technical teams owned technical extraction/load execution, backend/schema changes, and software fix coding.** Fred owned business-side test design, operational process validation, business data validation, issue clarification, operational impact assessment, and retesting within Supply Chain scope.
 - **No database administration or enterprise backend development ownership.**
 
 ---
