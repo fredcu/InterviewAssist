@@ -29,6 +29,7 @@ targets:
         buildPhase: resources
     settings:
       base:
+        PRODUCT_NAME: InterviewAssist
         PRODUCT_BUNDLE_IDENTIFIER: com.stealth.app
         INFOPLIST_FILE: Resources/Info.plist
         CODE_SIGN_ENTITLEMENTS: Resources/Stealth.entitlements
