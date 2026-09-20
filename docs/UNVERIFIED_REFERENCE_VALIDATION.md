@@ -2,7 +2,9 @@
 
 ## Candidate
 
-- Base candidate: `ea2f97d5ba298d1194611b6068db1043feadd5b8f` (Phase 6A validation changes were uncommitted when this document was created).
+- Phase 6A implementation candidate validated: `59ad9d78df58406c35d92d6de3481a746a6e3169` (`Validate offline unverified reference workflow`).
+- Base candidate: `ea2f97d5ba298d1194611b6068db1043feadd5b8f` (Phase 6A validation changes were uncommitted when this document was originally drafted).
+- Candidate note: `59ad9d78df58406c35d92d6de3481a746a6e3169` contains the final Phase 6A test and document changes whose source and test tree is covered by the recorded offline regression evidence. The subsequent evidence-closure pass is documentation-only and does not change production or test behavior.
 - Run date: 2026-09-20 (Australia/Sydney).
 - Host: macOS 27.0 (26A428).
 - Toolchain: Xcode 27.0 (27A266a).
@@ -52,7 +54,14 @@ xcodebuild -project Stealth.xcodeproj -scheme Stealth -destination 'platform=mac
 Required Release gate:
 
 ```sh
-xcodebuild -project Stealth.xcodeproj -scheme Stealth -configuration Release -derivedDataPath /tmp/InterviewAssist-reference-phase6-release CODE_SIGNING_ALLOWED=NO build
+xcodebuild \
+  -project Stealth.xcodeproj \
+  -scheme Stealth \
+  -destination 'platform=macOS' \
+  -configuration Release \
+  -derivedDataPath /tmp/InterviewAssist-reference-phase6-release \
+  CODE_SIGNING_ALLOWED=NO \
+  build
 ```
 
 - Debug result: exit 0, `BUILD SUCCEEDED`.
