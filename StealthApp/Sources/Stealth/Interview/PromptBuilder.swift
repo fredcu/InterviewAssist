@@ -62,8 +62,10 @@ public final class PromptBuilder: Sendable {
         let phoneModePolicy = audioMode == .phone ? """
 
         PHONE INTERVIEW MODE:
-        - The recent transcript comes from one shared room microphone and may contain both the interviewer and Fred. Identify the most recent interviewer question, request, or prompt, then answer it.
-        - Treat the live transcript only as mixed conversational context, never as verified biographical evidence. VERIFIED EVIDENCE and BOUNDARIES remain authoritative; ACTIVE ROLE CONTEXT affects relevance and emphasis only.
+        - The recent transcript comes from one shared room microphone and may contain both the interviewer and Fred.
+        - The routing hint is only a local relevance hint from the latest captured mic chunk. It is not a guaranteed speaker label and is never as verified biographical evidence.
+        - Use the RECENT PHONE / MIXED CONVERSATION to identify the most recent interviewer question, request, or prompt. Answer that interviewer prompt.
+        - VERIFIED EVIDENCE and BOUNDARIES remain authoritative for Fred's personal facts; ACTIVE ROLE CONTEXT affects relevance and emphasis only.
         - If the latest prompt is ambiguous, answer the most recent clearly identifiable interview question without inventing missing context.
         """ : ""
 
@@ -155,17 +157,35 @@ public final class PromptBuilder: Sendable {
         retrieved: RetrievedKnowledge,
         recentContext: String = "",
         interviewContext: ActiveInterviewContext? = nil,
-        audioMode: InterviewAudioMode = .standard
+        audioMode: InterviewAudioMode = .standard,
+        phoneMixedConversation: String? = nil
     ) -> String {
         var sections: [String] = []
 
-        // 1. Current Interviewer Turn
-        sections.append("""
-        \(audioMode == .phone ? "RECENT PHONE / MIXED CONVERSATION" : "CURRENT INTERVIEWER TURN")
-        ---
-        \(question.text.isEmpty ? "(none)" : question.text)
-        ---
-        """)
+        // 1. Current Interviewer Turn / Phone Routing Hint & Mixed Conversation
+        if audioMode == .phone {
+            let hintText = question.text.isEmpty ? "(none)" : question.text
+            sections.append("""
+            PHONE LOCAL ROUTING HINT
+            ---
+            \(hintText)
+            ---
+            """)
+            let mixedText = (phoneMixedConversation?.isEmpty == false) ? phoneMixedConversation! : hintText
+            sections.append("""
+            RECENT PHONE / MIXED CONVERSATION
+            ---
+            \(mixedText)
+            ---
+            """)
+        } else {
+            sections.append("""
+            CURRENT INTERVIEWER TURN
+            ---
+            \(question.text.isEmpty ? "(none)" : question.text)
+            ---
+            """)
+        }
 
         // 2. Question Route
         let secondaryString = route.secondary.isEmpty
@@ -333,7 +353,8 @@ public final class PromptBuilder: Sendable {
         tone: ReplyTone = .professional,
         isSafeMode: Bool = false,
         interviewContext: ActiveInterviewContext? = nil,
-        audioMode: InterviewAudioMode = .standard
+        audioMode: InterviewAudioMode = .standard,
+        phoneMixedConversation: String? = nil
     ) -> AnswerRequest {
         let instructions = buildInstructions(
             tone: tone,
@@ -347,7 +368,8 @@ public final class PromptBuilder: Sendable {
             retrieved: retrieved,
             recentContext: recentContext,
             interviewContext: interviewContext,
-            audioMode: audioMode
+            audioMode: audioMode,
+            phoneMixedConversation: phoneMixedConversation
         )
         let roleContextChars = activeRoleSection(context: interviewContext, route: route, retrieved: retrieved)?.count ?? 0
         return AnswerRequest(

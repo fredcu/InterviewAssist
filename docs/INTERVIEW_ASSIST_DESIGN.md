@@ -55,7 +55,7 @@ Meeting/YouTube/System Audio
 
 Do not mix microphone audio into this channel.
 
-Phone Mode is the narrow exception: the cellular call remains on the iPhone with speakerphone enabled, ScreenCaptureKit is not started, and the existing Mac microphone path is treated as mixed conversational context that may contain both voices. It does not claim speaker identity.
+Phone Mode is the narrow exception: the cellular call remains on the iPhone with speakerphone enabled, ScreenCaptureKit is not started, and the existing Mac microphone path is treated as mixed conversational context that may contain both voices. A narrow latest mic chunk is used only as a local routing/retrieval hint. It does not claim speaker identity.
 
 ### 2.3 User microphone transcription is optional in Standard Mode
 

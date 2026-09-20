@@ -173,4 +173,25 @@ public final class QuestionAssembler: Sendable {
             containsScenarioCue: Self.scenarioCues.contains { lowered.contains($0) }
         )
     }
+
+    /// Phone Mode local routing/retrieval hint from the latest new microphone chunk.
+    /// Used only as a narrow local hint for QuestionRouter and KnowledgeRetriever;
+    /// does not infer speaker identity.
+    func assemblePhoneRoutingHint(from lines: [TranscriptLine]) -> AssembledQuestion {
+        guard let latest = lines.last(where: { $0.speaker == .you && !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+            return .empty
+        }
+        var text = latest.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.count > Self.maxCharacterLimit {
+            text = String(text.suffix(Self.maxCharacterLimit))
+        }
+        let lowered = text.lowercased()
+        return AssembledQuestion(
+            text: text,
+            lineCount: 1,
+            startedAt: latest.at,
+            endedAt: latest.at,
+            containsScenarioCue: Self.scenarioCues.contains { lowered.contains($0) }
+        )
+    }
 }

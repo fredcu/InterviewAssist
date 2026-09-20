@@ -152,6 +152,162 @@ final class AppCoordinatorRegressionTests: XCTestCase {
         XCTAssertTrue(coordinator.debugLastAnswerRequest?.inputText.contains("Role: Purchasing Officer") == true)
     }
 
+    func testPhoneContaminationRegression_PreviousSAPSpeechDoesNotContaminateKomatsuWhyQuestion() {
+        coordinator.isRunning = false
+        coordinator.setAudioMode(.phone)
+        coordinator.isRunning = true
+
+        // Line 1: Candidate answer mentioning SAP, Pronto, IFS
+        coordinator.transcript.commit("I haven't used SAP directly, but I have worked with Pronto and IFS.", speaker: .you)
+        // Line 2: New interviewer question about Komatsu interest
+        coordinator.transcript.commit("Why are you interested in Komatsu?", speaker: .you)
+
+        coordinator.requestSuggestion(mode: .reply)
+
+        guard let request = coordinator.debugLastAnswerRequest else {
+            XCTFail("Expected debugLastAnswerRequest to be present")
+            return
+        }
+
+        // 1. Phone Reply accepted without any .them line
+        XCTAssertTrue(coordinator.transcript.lines.allSatisfy { $0.speaker == .you })
+        XCTAssertTrue(coordinator.suggestion.isLoading)
+
+        // 2. Local routing hint is the latest chunk
+        XCTAssertEqual(request.question.text, "Why are you interested in Komatsu?")
+
+        // 3. Route is openEnded (not gapBridge!)
+        XCTAssertEqual(request.route.primary, .openEnded)
+
+        // 4. Request contains both lines in mixed conversation
+        XCTAssertTrue(request.inputText.contains("PHONE LOCAL ROUTING HINT\n---\nWhy are you interested in Komatsu?\n---"))
+        XCTAssertTrue(request.inputText.contains("RECENT PHONE / MIXED CONVERSATION\n---\nI haven't used SAP directly, but I have worked with Pronto and IFS.\nWhy are you interested in Komatsu?\n---"))
+
+        // 5. Preceding SAP text must NOT contaminate retrieval path to inject ERP boundary items
+        XCTAssertFalse(request.inputText.contains("No hands-on SAP experience"))
+        XCTAssertFalse(request.retrievedItemIDs.contains("boundaries.systems"))
+        XCTAssertFalse(request.retrievedItemIDs.contains("erp.systems.core"))
+
+        // 6. No transcript text is promoted to verified evidence
+        XCTAssertFalse(request.inputText.contains("VERIFIED EVIDENCE\n- I haven't used SAP directly"))
+    }
+
+    func testPhonePositiveSystemsRegression_NewERPQuestionRetrievesSAPBoundary() {
+        coordinator.isRunning = false
+        coordinator.setAudioMode(.phone)
+        coordinator.isRunning = true
+
+        // Line 1: Unrelated previous speech
+        coordinator.transcript.commit("In my previous role I focused on warehouse optimization and team leadership.", speaker: .you)
+        // Line 2: Actual ERP question
+        coordinator.transcript.commit("What ERP systems have you used? What about SAP?", speaker: .you)
+
+        coordinator.requestSuggestion(mode: .reply)
+
+        guard let request = coordinator.debugLastAnswerRequest else {
+            XCTFail("Expected debugLastAnswerRequest to be present")
+            return
+        }
+
+        // 1. Routing input is the latest systems question
+        XCTAssertEqual(request.question.text, "What ERP systems have you used? What about SAP?")
+
+        // 2. Route is gapBridge
+        XCTAssertEqual(request.route.primary, .gapBridge)
+
+        // 3. SAP boundary and ERP systems evidence are retrieved
+        XCTAssertTrue(request.retrievedItemIDs.contains("boundaries.systems"))
+        XCTAssertTrue(request.inputText.contains("No hands-on SAP experience"))
+        XCTAssertTrue(request.inputText.contains("Pronto"))
+
+        // 4. Full mixed conversation remains present for final model
+        XCTAssertTrue(request.inputText.contains("In my previous role I focused on warehouse optimization"))
+        XCTAssertTrue(request.inputText.contains("What ERP systems have you used? What about SAP?"))
+    }
+
+    func testPhoneMenuBarMicStateContract() {
+        coordinator.isRunning = false
+        coordinator.setAudioMode(.standard)
+
+        // Standard mode reflection of micEnabled
+        coordinator.micEnabled = false
+        XCTAssertEqual(coordinator.menuBarMicTitle, "Unmute Mic (You)")
+        XCTAssertFalse(coordinator.isMenuBarMicDisabled)
+
+        coordinator.micEnabled = true
+        XCTAssertEqual(coordinator.menuBarMicTitle, "Mute Mic (You)")
+        XCTAssertFalse(coordinator.isMenuBarMicDisabled)
+
+        // Switch to Phone mode: menu bar shows disabled required state
+        coordinator.setAudioMode(.phone)
+        XCTAssertEqual(coordinator.menuBarMicTitle, "Microphone Required (Phone)")
+        XCTAssertTrue(coordinator.isMenuBarMicDisabled)
+
+        // Toggle attempt in Phone mode is blocked and preserves micEnabled
+        coordinator.toggleMic()
+        XCTAssertTrue(coordinator.micEnabled)
+        XCTAssertEqual(coordinator.statusMessage, "Phone mode requires the microphone.")
+        XCTAssertEqual(coordinator.menuBarMicTitle, "Microphone Required (Phone)")
+        XCTAssertTrue(coordinator.isMenuBarMicDisabled)
+
+        // Returning to Standard mode restores user's normal Standard mic preference
+        coordinator.setAudioMode(.standard)
+        XCTAssertEqual(coordinator.menuBarMicTitle, "Mute Mic (You)")
+        XCTAssertFalse(coordinator.isMenuBarMicDisabled)
+    }
+
+    func testStartupAudioPlanAndPhoneListeningStateContract() {
+        // 1. Startup plan evaluation for Standard Mode
+        let standardPlanMicOff = StartupAudioPlan.evaluate(mode: .standard, micEnabled: false)
+        XCTAssertTrue(standardPlanMicOff.startSystemAudio)
+        XCTAssertTrue(standardPlanMicOff.connectSystemRealtime)
+        XCTAssertFalse(standardPlanMicOff.startMicCapture)
+        XCTAssertFalse(standardPlanMicOff.connectMicRealtime)
+
+        let standardPlanMicOn = StartupAudioPlan.evaluate(mode: .standard, micEnabled: true)
+        XCTAssertTrue(standardPlanMicOn.startSystemAudio)
+        XCTAssertTrue(standardPlanMicOn.connectSystemRealtime)
+        XCTAssertTrue(standardPlanMicOn.startMicCapture)
+        XCTAssertTrue(standardPlanMicOn.connectMicRealtime)
+
+        // 2. Startup plan evaluation for Phone Mode
+        let phonePlanMicOff = StartupAudioPlan.evaluate(mode: .phone, micEnabled: false)
+        XCTAssertFalse(phonePlanMicOff.startSystemAudio, "Phone Mode must not start system audio (ScreenCaptureKit)")
+        XCTAssertTrue(phonePlanMicOff.connectSystemRealtime, "Phone Mode must connect systemRealtime as suggestion transport")
+        XCTAssertTrue(phonePlanMicOff.startMicCapture, "Phone Mode must start mic capture regardless of micEnabled")
+        XCTAssertTrue(phonePlanMicOff.connectMicRealtime, "Phone Mode must connect micRealtime")
+
+        let phonePlanMicOn = StartupAudioPlan.evaluate(mode: .phone, micEnabled: true)
+        XCTAssertFalse(phonePlanMicOn.startSystemAudio)
+        XCTAssertTrue(phonePlanMicOn.connectSystemRealtime)
+        XCTAssertTrue(phonePlanMicOn.startMicCapture)
+        XCTAssertTrue(phonePlanMicOn.connectMicRealtime)
+
+        // 3. Phone Mode reaches listening status without system audio
+        coordinator.isRunning = false
+        coordinator.setAudioMode(.phone)
+        coordinator.isRunning = true
+        coordinator.systemRealtime.debugSetState(.connected)
+        coordinator.micRealtime.debugSetState(.connected)
+        coordinator.debugOverrideMicCapturing = true
+        coordinator.debugOverrideSystemAudioCapturing = false
+
+        coordinator.updateListeningStatus()
+        XCTAssertEqual(coordinator.statusMessage, "Listening (phone / mic only)")
+
+        // 4. In contrast, Standard Mode requires system audio capturing
+        coordinator.isRunning = false
+        coordinator.setAudioMode(.standard)
+        coordinator.isRunning = true
+        coordinator.systemRealtime.debugSetState(.connected)
+        coordinator.micRealtime.debugSetState(.connected)
+        coordinator.debugOverrideMicCapturing = true
+        coordinator.debugOverrideSystemAudioCapturing = false
+
+        coordinator.updateListeningStatus()
+        XCTAssertEqual(coordinator.statusMessage, "Audio unavailable — restart listening.")
+    }
+
     func testFailedReplyCanRetrySameQuestionWithoutCommittingPartialAnswer() {
         coordinator.transcript.commit("What ERP systems have you used?", speaker: .them)
         let questionID = coordinator.transcript.lines.last?.id

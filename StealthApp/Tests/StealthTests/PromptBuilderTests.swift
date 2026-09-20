@@ -83,6 +83,46 @@ final class PromptBuilderTests: XCTestCase {
         XCTAssertTrue(phone.contains("most recent interviewer question"))
         XCTAssertTrue(phone.contains("never as verified biographical evidence"))
         XCTAssertTrue(phone.contains("VERIFIED EVIDENCE and BOUNDARIES remain authoritative"))
+        XCTAssertTrue(phone.contains("routing hint is only a local relevance hint"))
+        XCTAssertTrue(phone.contains("Answer that interviewer prompt"))
+    }
+
+    func testPhoneModeBuildInputTextFormatsHintAndMixedSections() {
+        let hint = AssembledQuestion(
+            text: "Why are you interested in Komatsu?",
+            lineCount: 1,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = QuestionRoute(primary: .openEnded)
+        let retrieved = RetrievedKnowledge(
+            itemIDs: ["profile.core"],
+            evidence: ["Worked with logistics operations."],
+            outcomes: [],
+            boundaries: [],
+            bridges: []
+        )
+        let mixedConversation = "I haven't used SAP directly, but I have worked with Pronto and IFS.\nWhy are you interested in Komatsu?"
+
+        let request = builder.buildRequest(
+            question: hint,
+            route: route,
+            retrieved: retrieved,
+            audioMode: .phone,
+            phoneMixedConversation: mixedConversation
+        )
+
+        XCTAssertTrue(request.inputText.contains("PHONE LOCAL ROUTING HINT"))
+        XCTAssertTrue(request.inputText.contains("RECENT PHONE / MIXED CONVERSATION"))
+        XCTAssertFalse(request.inputText.contains("CURRENT INTERVIEWER TURN"))
+
+        guard let hintRange = request.inputText.range(of: "PHONE LOCAL ROUTING HINT\n---\nWhy are you interested in Komatsu?\n---"),
+              let mixedRange = request.inputText.range(of: "RECENT PHONE / MIXED CONVERSATION\n---\n\(mixedConversation)\n---") else {
+            XCTFail("Expected structured PHONE LOCAL ROUTING HINT and RECENT PHONE / MIXED CONVERSATION sections")
+            return
+        }
+        XCTAssertTrue(hintRange.lowerBound < mixedRange.lowerBound)
     }
 
     // MARK: - Generic Answer Policy (compact, no per-topic rule growth)

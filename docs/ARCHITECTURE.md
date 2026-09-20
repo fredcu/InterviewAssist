@@ -21,7 +21,7 @@ Standard Mode uses two audio sources, each with its own Realtime WebSocket sessi
 - **System audio** (what the other people say) → `ScreenCaptureKit` → `RealtimeClient(speaker: .them)` — also owns reply suggestions.
 - **Microphone** (what you say) → `AVAudioEngine` (+ optional AEC) → `RealtimeClient(speaker: .you)` — transcription only.
 
-Phone Mode leaves the call on the iPhone with speakerphone enabled. It skips `AudioCaptureManager`/ScreenCaptureKit, requires the existing mic path, and treats every `.you` mic line as mixed room conversation. `systemRealtime` stays connected only as the existing suggestion transport. No diarization or second model call is used.
+Phone Mode leaves the call on the iPhone with speakerphone enabled. It skips `AudioCaptureManager`/ScreenCaptureKit, requires the existing mic path, and treats every `.you` mic line as mixed room conversation. A narrow latest mic chunk is used only as a local routing/retrieval hint, while the bounded mixed conversation is sent to the final model, which identifies the latest interviewer prompt. No diarization, speaker identification, or second model call is used. Matrix evidence and boundaries remain authoritative.
 
 ## Data flow
 
@@ -173,13 +173,13 @@ The OpenAI Realtime API is **GA** — this trips people up. The session config i
 Only `systemRealtime` (`handlesSuggestions: true`) generates suggestions, including in Phone Mode where it carries no system audio.
 
 1. User presses a hotkey (`⌥Space` for Reply; other combos for Recap / Follow-up).
-2. Standard Reply assembles new `.them` lines. Phone Reply assembles bounded new `.you` mic lines as mixed conversation, with a separate success-only consumed marker.
+2. Standard Reply assembles new `.them` lines. Phone Reply extracts a narrow latest `.you` mic chunk for local routing/retrieval hints, and bounded new `.you` mic lines as mixed conversation for the answer model, with a separate success-only consumed marker.
 3. The client sends a `response.create` with `instructions` from `Config.suggestionInstructions(mode:tone:)` and tracks the response id (`pendingSuggestionResponseID`) so suggestion output isn't confused with background activity.
 4. Text deltas stream into `SuggestionStore`; the overlay card renders them live.
 
 Modes (`SuggestionMode`): **reply**, **recap**, **followUp**. Tone (`ReplyTone`): **professional**, **casual**.
 
-Phone requests add a mode-only instruction to identify the latest interviewer prompt. Matrix evidence and boundaries remain authoritative; the mixed transcript is context only. Automatic Unverified Reference generation is disabled in Phone Mode because the source segment does not provide a clean interviewer question.
+Phone requests add a mode-only instruction clarifying that the routing hint is a local relevance hint only, and instructing the model to identify the latest interviewer prompt from the mixed conversation. Matrix evidence and boundaries remain authoritative; the mixed transcript is context only. Automatic Unverified Reference generation is disabled in Phone Mode because the source segment does not provide a clean interviewer question.
 
 ## Interview Profiles
 

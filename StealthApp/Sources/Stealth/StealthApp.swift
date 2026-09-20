@@ -59,9 +59,10 @@ private struct MenuContent: View {
         }
         .disabled(!coordinator.isRunning)
 
-        Button(coordinator.micEnabled ? "Mute Mic (You)" : "Unmute Mic (You)") {
+        Button(coordinator.menuBarMicTitle) {
             coordinator.toggleMic()
         }
+        .disabled(coordinator.isMenuBarMicDisabled)
 
         Button("Show / Hide Overlay (⌥H)") { toggleOverlay() }
 

@@ -97,6 +97,30 @@ final class QuestionAssemblerTests: XCTestCase {
         )
     }
 
+    func testPhoneRoutingHintUsesOnlyLatestMicLine() {
+        let now = Date()
+        let hint = assembler.assemblePhoneRoutingHint(from: [
+            TranscriptLine(speaker: .them, at: now, content: "Ignored system audio"),
+            TranscriptLine(speaker: .you, at: now.addingTimeInterval(1), content: "Can you tell me about purchasing?"),
+            TranscriptLine(speaker: .you, at: now.addingTimeInterval(2), content: "I handled local and overseas purchasing."),
+            TranscriptLine(speaker: .you, at: now.addingTimeInterval(3), content: "How do you manage urgent purchase orders?")
+        ])
+
+        XCTAssertEqual(hint.lineCount, 1)
+        XCTAssertEqual(hint.text, "How do you manage urgent purchase orders?")
+        XCTAssertEqual(hint.startedAt, now.addingTimeInterval(3))
+        XCTAssertEqual(hint.endedAt, now.addingTimeInterval(3))
+        XCTAssertFalse(hint.text.contains("purchasing experience"))
+    }
+
+    func testPhoneRoutingHintWithNoMicLinesReturnsEmpty() {
+        let now = Date()
+        let hint = assembler.assemblePhoneRoutingHint(from: [
+            TranscriptLine(speaker: .them, at: now, content: "Ignored system audio")
+        ])
+        XCTAssertEqual(hint, AssembledQuestion.empty)
+    }
+
     // MARK: - Long-Scenario & Long-Question Regression Tests
 
     func testLongScenarioWithLargePausesPreserved() {

@@ -11,6 +11,33 @@ public enum InterviewAudioMode: String, CaseIterable, Identifiable {
     var requiresMicrophone: Bool { self == .phone }
 }
 
+/// Production startup decision evaluated for audio capture and Realtime sessions.
+public struct StartupAudioPlan: Equatable, Sendable {
+    public let startSystemAudio: Bool
+    public let connectSystemRealtime: Bool
+    public let startMicCapture: Bool
+    public let connectMicRealtime: Bool
+
+    public static func evaluate(mode: InterviewAudioMode, micEnabled: Bool) -> StartupAudioPlan {
+        switch mode {
+        case .standard:
+            return StartupAudioPlan(
+                startSystemAudio: true,
+                connectSystemRealtime: true,
+                startMicCapture: micEnabled,
+                connectMicRealtime: micEnabled
+            )
+        case .phone:
+            return StartupAudioPlan(
+                startSystemAudio: false,
+                connectSystemRealtime: true,
+                startMicCapture: true,
+                connectMicRealtime: true
+            )
+        }
+    }
+}
+
 /// Wires the pipeline together and exposes high-level app state to the UI.
 ///
 /// Two audio sources, each with its own Realtime transcription session:
@@ -56,6 +83,17 @@ final class AppCoordinator: ObservableObject {
     /// across sessions and can be toggled live while listening.
     @Published var micEnabled: Bool = UserDefaults.standard.object(forKey: "micEnabled") as? Bool ?? false {
         didSet { UserDefaults.standard.set(micEnabled, forKey: "micEnabled") }
+    }
+
+    var menuBarMicTitle: String {
+        guard audioMode != .phone else {
+            return "Microphone Required (Phone)"
+        }
+        return micEnabled ? "Mute Mic (You)" : "Unmute Mic (You)"
+    }
+
+    var isMenuBarMicDisabled: Bool {
+        audioMode == .phone
     }
 
     /// When the current listening session began (for the saved history record).
@@ -167,6 +205,9 @@ final class AppCoordinator: ObservableObject {
     }
 
     #if DEBUG
+    var debugLastStartupPlan: StartupAudioPlan?
+    var debugOverrideMicCapturing: Bool?
+    var debugOverrideSystemAudioCapturing: Bool?
     var debugLastConsumedThemLineID: UUID? {
         lastConsumedThemLineID
     }
@@ -383,7 +424,12 @@ final class AppCoordinator: ObservableObject {
         statusMessage = "Connecting…"
         systemRealtime.setTone(tone)
 
-        if audioMode.usesSystemAudio {
+        let plan = StartupAudioPlan.evaluate(mode: audioMode, micEnabled: micEnabled)
+        #if DEBUG
+        debugLastStartupPlan = plan
+        #endif
+
+        if plan.startSystemAudio {
             await systemAudio.start()
             guard lifecycleGeneration == generation else { return }
             if let err = systemAudio.lastError {
@@ -395,9 +441,13 @@ final class AppCoordinator: ObservableObject {
                 return
             }
         }
-        systemRealtime.connect()
-        if audioMode.requiresMicrophone || micEnabled {
+        if plan.connectSystemRealtime {
+            systemRealtime.connect()
+        }
+        if plan.connectMicRealtime {
             micRealtime.connect()
+        }
+        if plan.startMicCapture {
             mic.start()
             if audioMode == .phone, let err = mic.lastError {
                 isRunning = false
@@ -412,20 +462,35 @@ final class AppCoordinator: ObservableObject {
         updateListeningStatus()
     }
 
-    private func updateListeningStatus() {
+    func updateListeningStatus() {
         guard isRunning else { return }
         switch systemRealtime.state {
         case .connected:
             if audioMode == .phone {
-                statusMessage = mic.isCapturing && micRealtime.state == .connected
+                let micCapturing: Bool
+                #if DEBUG
+                micCapturing = debugOverrideMicCapturing ?? mic.isCapturing
+                #else
+                micCapturing = mic.isCapturing
+                #endif
+                statusMessage = micCapturing && micRealtime.state == .connected
                     ? "Listening (phone / mic only)"
                     : "Connecting phone microphone…"
             } else {
-                guard systemAudio.isCapturing else {
+                let sysCapturing: Bool
+                let micCapturing: Bool
+                #if DEBUG
+                sysCapturing = debugOverrideSystemAudioCapturing ?? systemAudio.isCapturing
+                micCapturing = debugOverrideMicCapturing ?? mic.isCapturing
+                #else
+                sysCapturing = systemAudio.isCapturing
+                micCapturing = mic.isCapturing
+                #endif
+                guard sysCapturing else {
                     statusMessage = "Audio unavailable — restart listening."
                     return
                 }
-                if micEnabled && (!mic.isCapturing || micRealtime.state != .connected) {
+                if micEnabled && (!micCapturing || micRealtime.state != .connected) {
                     statusMessage = "Listening (them only) — microphone unavailable or connecting."
                 } else {
                     statusMessage = micEnabled ? "Listening (you + them)" : "Listening (them only)"
@@ -531,7 +596,8 @@ final class AppCoordinator: ObservableObject {
 
         let candidateLines: [TranscriptLine]
         let markerLine: TranscriptLine
-        let assembled: AssembledQuestion
+        let assembledForRouting: AssembledQuestion
+        let phoneMixedConversation: AssembledQuestion?
         if audioMode == .phone {
             candidateLines = QuestionAssembler.unconsumedLines(
                 from: transcript.lines,
@@ -544,7 +610,16 @@ final class AppCoordinator: ObservableObject {
                 return
             }
             markerLine = latestPhoneLine
-            assembled = questionAssembler.assemblePhoneConversation(from: candidateLines)
+            let mixed = questionAssembler.assemblePhoneConversation(from: candidateLines)
+            let hint = questionAssembler.assemblePhoneRoutingHint(from: candidateLines)
+            guard !hint.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !mixed.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                InterviewDiagnostics.logQuestionSkipped(reason: "no_new_phone_line")
+                statusMessage = "No new phone conversation detected yet."
+                return
+            }
+            phoneMixedConversation = mixed
+            assembledForRouting = hint
         } else {
             candidateLines = QuestionAssembler.unconsumedLines(
                 from: transcript.lines,
@@ -557,25 +632,25 @@ final class AppCoordinator: ObservableObject {
                 return
             }
             markerLine = latestThemLine
-            assembled = questionAssembler.assemble(from: candidateLines)
-        }
-        guard !assembled.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            InterviewDiagnostics.logQuestionSkipped(reason: audioMode == .phone ? "no_new_phone_line" : "no_new_them_line")
-            statusMessage = audioMode == .phone
-                ? "No new phone conversation detected yet."
-                : "No new interviewer question detected yet."
-            return
+            let assembledThem = questionAssembler.assemble(from: candidateLines)
+            guard !assembledThem.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                InterviewDiagnostics.logQuestionSkipped(reason: "no_new_them_line")
+                statusMessage = "No new interviewer question detected yet."
+                return
+            }
+            phoneMixedConversation = nil
+            assembledForRouting = assembledThem
         }
 
         // Cancel active reference job once Reply is accepted
         cancelActiveReferenceJob(clearPresentation: true)
 
-        let route = questionRouter.classify(assembled.text)
+        let route = questionRouter.classify(assembledForRouting.text)
         // One in-memory snapshot per answer request — no disk I/O and no full JD access
         // here; switching profiles takes effect on the very next request.
         let interviewContext = profileStore.runtimeSnapshot()
         let retrieved = knowledgeRetriever.retrieve(
-            question: assembled,
+            question: assembledForRouting,
             route: route,
             interviewContext: interviewContext,
             previousContext: previousRetrievalContext
@@ -588,14 +663,15 @@ final class AppCoordinator: ObservableObject {
         }
 
         let request = promptBuilder.buildRequest(
-            question: assembled,
+            question: assembledForRouting,
             route: route,
             retrieved: retrieved,
             recentContext: audioMode == .phone ? "" : transcript.recentContext(),
             tone: tone,
             isSafeMode: isSafeMode,
             interviewContext: interviewContext,
-            audioMode: audioMode
+            audioMode: audioMode,
+            phoneMixedConversation: phoneMixedConversation?.text
         )
         #if DEBUG
         debugLastAnswerRequest = request
@@ -609,7 +685,7 @@ final class AppCoordinator: ObservableObject {
         }
 
         if audioMode == .standard, let eligibility = ReferenceEligibilityEvaluator.evaluate(
-            question: assembled,
+            question: assembledForRouting,
             route: route,
             retrieved: retrieved,
             knowledgeAvailable: knowledgeAvailable
@@ -631,7 +707,7 @@ final class AppCoordinator: ObservableObject {
             }
             self.pendingReferenceContext = PendingReferenceContext(
                 attemptID: UUID(),
-                originalQuestion: assembled.text,
+                originalQuestion: assembledForRouting.text,
                 route: ReferenceRoute(route: route),
                 questionRoute: route,
                 kind: eligibility.kind,
@@ -666,7 +742,7 @@ final class AppCoordinator: ObservableObject {
                 PreviousRetrievalContext(
                     itemIDs: substantiveIDs,
                     route: route,
-                    questionText: assembled.text,
+                    questionText: assembledForRouting.text,
                     exampleCandidateIDs: exampleIDs,
                     isGroupedCandidates: isGrouped,
                     boundaryItemIDs: boundaryIDs,
@@ -677,7 +753,7 @@ final class AppCoordinator: ObservableObject {
             pendingRetrievalDisposition = .clearPreviousOnSuccess
         }
 
-        InterviewDiagnostics.logQuestionAssembled(question: assembled)
+        InterviewDiagnostics.logQuestionAssembled(question: assembledForRouting)
         InterviewDiagnostics.logQuestionRouted(route: route)
         InterviewDiagnostics.logAnswerRequest(
             itemCount: retrieved.itemIDs.count,
