@@ -1,251 +1,324 @@
-# Next Execute Prompt — Gemini 3.8 Flash Phase 3 Hardening
+# Next Execute Prompt — Gemini 3.8 Flash Phase 3 Final Performance / Provenance Hardening
 
 ## Objective
 
-Perform one **small Phase 3 hardening pass only** before Phase 4.
+Perform one **final Phase 3 hardening pass only** before Phase 4.
 
 Current implementation baseline:
 
 ```text
-44a3caeb6f22a3fa3eba4506464f6e58305f2842
-Enqueue references only after successful live replies
+f2fe50758548d9167ff1684b5618f4c383a0f85c
+Harden live reference presentation and failures
 ```
 
 Phase 3 architecture is accepted.
 
-Do not start Phase 4.
+Do **not** start Phase 4.
 
-Do not modify Knowledge Manager or Matrix.
+This pass closes four remaining gaps:
 
-This pass fixes:
+1. exact dedupe must happen **before** Reference network generation;
+2. known-unwritable / busy / full ReferenceStore states must not trigger wasted network generation;
+3. sourceBoundaryItemIDs must correctly capture selected items that carry boundary text even if the item itself is not a hard-boundary item;
+4. regression coverage must lock these behaviors without changing frozen Live semantics.
 
-1. promoted-reference overlay semantics;
-2. missing production Realtime failure regressions for eligible Reference questions;
-3. missing frozen-Live-state tests for Reference failure/cancellation;
-4. optional completed-job bookkeeping cleanup if it can be done without changing semantics.
+The product priority remains:
+
+```text
+Live interview performance first.
+Optional Reference work must never add avoidable network work or contaminate verified provenance.
+```
 
 ---
 
-## 1. Fix promoted-reference overlay semantics
+## 1. Pre-network exact dedupe is mandatory
 
-Current Phase 3 overlay always shows:
+The approved design requires dedupe before the Reference model call.
 
-```text
-Reference saved · Unverified
-```
+Current Phase 3 flow always generates first and lets `ReferenceStore.saveGenerated` dedupe afterward.
 
-and ReferenceDetailView always shows:
+Change the background post-success Reference flow so that, after the Live answer is already committed and the Reference job has passed stale-token checks:
 
 ```text
-UNVERIFIED — AI-generated from verified background — for preparation only
+exact duplicate lookup in ReferenceStore
+→ if duplicate exists:
+     recordOccurrence(...)
+     DO NOT call ReferenceGenerator
+→ else:
+     continue to generator
 ```
 
-This is wrong when ReferenceStore dedupe resolves to an existing record whose:
+Use only the existing store-owned exact policy:
 
 ```swift
-status == .promoted
+referenceStore.findDuplicate(
+    question:route:kind:profileID:
+)
 ```
 
-A promoted Reference means a user-confirmed edited version already exists in verified Matrix knowledge.
-
-However, the Reference record itself may still contain the original AI-generated draft. Therefore do NOT label that draft as VERIFIED.
-
-Required semantics:
-
-### Unverified record
-
-Header:
-
-```text
-Reference saved · Unverified
-```
-
-Detail warning:
-
-```text
-UNVERIFIED — AI-generated from verified background — for preparation only
-```
-
-### Promoted record
-
-Header wording equivalent to:
-
-```text
-Reference already promoted
-```
-
-Detail banner wording equivalent to:
-
-```text
-A verified edited version exists in Knowledge.
-This view shows the original AI-generated reference draft.
-```
-
-Do not call the original draft “verified”.
-
-Do not call the verified Matrix version “unverified”.
-
-Keep Phase 3 read-only.
-
-No Verify/Delete controls.
-
-ReferenceDetailView may derive display state from `reference.status`.
-
-OverlayView may resolve the stored Reference from referenceStore before choosing label.
-
-Do not add new status enum cases.
-
-Do not modify ReferenceModels.
-
----
-
-## 2. Add production Realtime failure regression coverage for an eligible question
-
-Current ReferenceCoordinator tests mainly use:
+and:
 
 ```swift
-debugSimulateSuggestionError(...)
+await referenceStore.recordOccurrence(...)
 ```
 
-That is useful but insufficient.
+Do not reimplement or copy the dedupe key in AppCoordinator.
 
-Add tests using the real RealtimeClient production callback/correlation path for a question that is actually Reference-eligible.
+Do not add fuzzy/semantic matching.
 
-Use an eligible behavioural question such as:
+### Duplicate behavior
+
+For an exact duplicate:
+
+- generator call count = 0;
+- no new Reference UUID is created;
+- occurrenceCount increments through ReferenceStore;
+- title / Reference Answer / STAR / source provenance remain unchanged;
+- promoted status/linkage remain unchanged;
+- presentation resolves to the existing winner ID;
+- overlay uses that winner's current status;
+- promoted duplicate is **never regenerated**.
+
+Presentation may move:
 
 ```text
-Tell me about a time you handled an industrial relations dispute on the docks.
+preparing → saved(existing winner ID)
 ```
 
-The exact wording may change if needed to guarantee current Router/Retriever eligibility, but the test must first assert:
+or use another equivalent Reference-only transition.
+
+Do not block Live while occurrence persistence runs.
+
+### Preemption / stale behavior
+
+The occurrence update is still optional background work.
+
+Before admitting `recordOccurrence`:
+
+- validate jobID / epoch / lifecycle tokens.
+
+Once `recordOccurrence` has been admitted to the store and its persistence is in flight, an accepted newer Live action may invalidate the old overlay/job token, but the admitted atomic update may finish.
+
+After it finishes:
+
+- stale old result must not overwrite newer overlay presentation.
+
+Preserve the current admitted-persistence semantics already tested for generated References.
+
+---
+
+## 2. Do not call the generator when Reference persistence is already known to be unavailable
+
+Before a **new** Reference network generation, inspect the current ReferenceStore state on MainActor.
+
+### Read-only / corrupt store
+
+If:
 
 ```swift
-coordinator.debugHasPendingReferenceContext == true
+referenceStore.isWritable == false
 ```
 
-Then drive real Realtime events through:
+then:
 
-- response.created
-- optional output_text.delta
-- response.done
+- do not call ReferenceGenerator;
+- do not queue work;
+- leave Live success untouched;
+- show a short Reference-only unavailable/failed state.
 
-Cover at minimum:
+Do not overwrite the store's warning.
+
+Do not write the corrupt file.
+
+### Busy store
+
+If:
+
+```swift
+referenceStore.isBusy == true
+```
+
+and there is no already-admitted mutation owned by this same Reference job:
+
+- skip optional Reference generation;
+- generator call count = 0;
+- no queue;
+- no wait before Live continues;
+- use a short Reference-only unavailable/busy presentation.
+
+Do not wait for the busy operation.
+
+### Full store
+
+If:
+
+```swift
+referenceStore.references.count >= ReferenceValidator.maxRecords
+```
+
+and **no exact duplicate exists**:
+
+- do not call ReferenceGenerator;
+- do not evict records;
+- do not queue;
+- show Reference-only unavailable/full state.
+
+If an exact duplicate exists, `recordOccurrence` is still allowed even at the 200-record cap.
+
+### Races
+
+These checks are optimization/admission checks, not a substitute for ReferenceStore validation.
+
+If the store becomes busy/unwritable/full after preflight:
+
+- existing save failure handling remains authoritative;
+- Live answer remains successful;
+- do not retry network generation automatically.
+
+---
+
+## 3. Keep all preflight work off the Live latency path
+
+The Live callback order remains:
 
 ```text
-status = failed
-status = cancelled
-status = incomplete
+suggestion.finish()
+→ consumed marker commit
+→ retrieval context commit/clear
+→ listening status update
+→ schedule optional Reference task
+→ return
 ```
 
-For each, assert:
+Do not await:
 
-- suggestion.isLoading == false
-- pending Reference context cleared
-- generator call count == 0
-- ReferenceStore remains unchanged
-- consumed marker did not advance
-- same interviewer question remains retryable
-- no stale Reference presentation appears
+- duplicate occurrence persistence;
+- ReferenceStore mutation;
+- ReferenceGenerator;
+- JSON encoding;
+- filesystem I/O
 
-Also cover a transport/connection failure path for an eligible question, using the existing production debug transport failure helper if available.
+inside the Live completion callback.
 
-Do not alter RealtimeClient production code.
+In-memory exact lookup is allowed only inside the already-scheduled optional Reference post-processing path.
 
----
-
-## 3. Frozen Live state — Reference generation failure
-
-Add an explicit test proving that once Live Reply itself succeeds, a later Reference generation failure cannot change Live state.
-
-Scenario:
-
-1. eligible question;
-2. Live reply succeeds with non-empty answer;
-3. capture:
-   - suggestion.text
-   - suggestion.mode
-   - suggestion.error
-   - suggestion.isLoading
-   - lastConsumedThemLineID
-   - lastConsumedThemAt
-   - previousRetrievalContext
-   - pendingRetrievalDisposition
-4. fake Reference generator returns failure, for example `.timeout`;
-5. wait for Reference job to settle;
-6. assert all captured Live fields are unchanged;
-7. only Reference presentation changes to `.failed`.
-
-Do not let Reference failure write coordinator.statusMessage in a way that masks Live connection/listening state.
+Do not move disk/network work into `requestSuggestion`.
 
 ---
 
-## 4. Frozen Live state — Reference cancellation/preemption
+## 4. Fix sourceBoundaryItemIDs provenance
 
-Add an explicit test proving cancellation/preemption of an already-running Reference job cannot corrupt the completed Q1 Live state.
+Current coordinator mapping uses only:
 
-Scenario:
+```swift
+item.isBoundary
+```
 
-1. Q1 eligible;
-2. Q1 Live succeeds;
-3. Reference generator suspends;
-4. capture Q1 completed Live state:
-   - consumed marker
-   - previousRetrievalContext
-   - suggestion.text
-   - suggestion.mode
-   - suggestion.error
-   - suggestion.isLoading
-5. Q2 arrives;
-6. accepted Q2 Reply preempts Q1 Reference without awaiting;
-7. assert Q1 committed marker/context are still exactly what they were immediately before Q2 request processing, except for legitimate new Q2 pending state;
-8. Q1 Reference cancellation does not blank or alter Q1 suggestion text before Q2 suggestion.begin legitimately replaces it.
+to populate sourceBoundaryItemIDs.
 
-Be precise about point-in-time assertions so the test does not confuse expected Q2 Live-state changes with forbidden Reference-cancellation changes.
+That misses ordinary selected KnowledgeItems whose:
 
-A simpler equivalent test is acceptable if it cleanly isolates the cancellation function and proves cancellation itself changes only Reference-owned state.
+```swift
+item.boundaries.isEmpty == false
+```
 
----
+Examples in current knowledge include regular items such as ERP / WMS / planning records that carry factual limits.
 
-## 5. Clear completed Reference job bookkeeping if safe
+For every ID already admitted to `sourceKnowledgeItemIDs`, include it in `sourceBoundaryItemIDs` when:
 
-Current successful/failed Reference completion may leave:
+```swift
+item.isBoundary || !item.boundaries.isEmpty
+```
 
-- referenceTask
-- activeReferenceJobID
+Requirements:
 
-non-nil until the next cancellation/preemption.
+- sourceBoundaryItemIDs must remain a subset of sourceKnowledgeItemIDs;
+- preserve sourceKnowledgeItemIDs order;
+- preserve sourceBoundaryItemIDs deterministic source order;
+- no duplicates;
+- continue excluding `profile.core` from personal sourceKnowledgeItemIDs under the existing Phase 3 rule;
+- do not add arbitrary item IDs solely because similar boundary text exists elsewhere;
+- do not change Retriever output;
+- do not change ReferenceGenerator validation.
 
-This is not currently a correctness bug, but it makes state less explicit.
-
-If it can be done safely, after a current matching Reference job reaches terminal success/failure:
-
-- set `referenceTask = nil`
-- set `activeReferenceJobID = nil`
-
-Only do this when the terminal callback still matches the active job/epoch.
-
-Do not change:
-
-- saved/failed presentation
-- stale completion protection
-- admitted persistence semantics
-
-If this introduces awkward task self-reference or weakens stale checks, do not force it; report why it was intentionally left unchanged.
+The actual `boundaries: [String]` sent to ReferenceGenerator must remain the complete retrieved boundary text snapshot.
 
 ---
 
-## 6. Scope
+## 5. Grouped candidate provenance
 
-Expected production changes:
+For grouped behavioural / personal fallback:
 
-- `StealthApp/Sources/Stealth/Overlay/OverlayView.swift`
-- `StealthApp/Sources/Stealth/Reference/ReferenceDetailView.swift`
-- `StealthApp/Sources/Stealth/Stores/AppCoordinator.swift` only if needed for safe terminal bookkeeping
+- sourceKnowledgeItemIDs already include the grouped selected item IDs;
+- if a grouped candidate's underlying KnowledgeItem has non-empty boundaries, its item ID must also appear in sourceBoundaryItemIDs;
+- keep each `ReferenceGenerationCandidate.boundaries` intact;
+- do not flatten candidate stories;
+- do not invent a separate provenance mapping.
 
-Expected test changes:
+Add a deterministic regression fixture if current bundled knowledge does not guarantee a stable eligible case.
+
+---
+
+## 6. Existing promoted-reference semantics remain frozen
+
+Do not regress the latest Phase 3 hardening.
+
+For exact duplicate where existing winner is `.promoted`:
+
+```text
+ReferenceGenerator call count = 0
+ReferenceStore.recordOccurrence updates count only
+status remains promoted
+promotedKnowledgeItemID remains unchanged
+overlay = Reference already promoted
+detail = original AI draft + verified edited version exists in Knowledge
+```
+
+Do not overwrite the original draft with newly generated text because there must be no new generation.
+
+---
+
+## 7. AppCoordinator structure
+
+You may refactor the private Reference post-success flow for clarity, for example:
+
+```text
+startReferencePostProcessing(...)
+  → exact duplicate?
+      yes → record occurrence path
+      no  → store admission preflight
+             → generator path
+```
+
+Keep all job/epoch stale checks.
+
+Do not create a second coordinator or a generic job queue.
+
+Only one optional Reference job remains active.
+
+Do not alter:
+
+- consumed-marker state machine;
+- pendingRetrievalDisposition semantics;
+- previousRetrievalContext semantics;
+- Realtime request/response correlation;
+- new-question suppression;
+- accepted action preemption;
+- no-new-question Reply behavior.
+
+---
+
+## 8. Scope
+
+Expected production change:
+
+- `StealthApp/Sources/Stealth/Stores/AppCoordinator.swift`
+
+Test changes:
 
 - `StealthApp/Tests/StealthTests/ReferenceCoordinatorRegressionTests.swift`
-- `StealthApp/Tests/StealthTests/AppCoordinatorRegressionTests.swift` if useful for production Realtime callback coverage
+
+Only change Overlay / ReferenceDetailView if a tiny presentation correction is genuinely required by the new zero-generation duplicate path. Existing wording should normally remain unchanged.
 
 Do NOT modify:
 
@@ -265,6 +338,7 @@ Do NOT modify:
 - Interview Profile production code
 - Config.swift
 - run.sh
+- Info.plist
 
 No Phase 4 code.
 
@@ -274,62 +348,141 @@ No Matrix promotion.
 
 ---
 
-## 7. Required tests
+## 9. Required tests — exact duplicate before network
 
-Add or extend tests for:
+### Unverified duplicate
 
-### Promoted overlay/detail semantics
+1. prepopulate ReferenceStore with one unverified exact-match record;
+2. run eligible Live Reply successfully;
+3. wait for Reference post-processing;
+4. assert:
+   - generator call count == 0;
+   - exactly one Reference remains;
+   - same reference ID;
+   - occurrenceCount incremented by 1;
+   - existing title / answer / STAR unchanged;
+   - presentation resolves existing ID;
+   - status remains unverified.
 
-- unverified record -> Unverified wording
-- promoted record -> promoted wording
-- promoted detail clearly says verified edited version exists elsewhere and current view is original AI draft
-- original promoted draft is never labelled VERIFIED
+### Promoted duplicate
 
-### Production Realtime failure path
+1. prepopulate exact-match promoted record with promotedKnowledgeItemID;
+2. run eligible Live Reply successfully;
+3. assert:
+   - generator call count == 0;
+   - same record ID;
+   - occurrenceCount increments;
+   - status remains promoted;
+   - promotedKnowledgeItemID unchanged;
+   - AI draft content unchanged;
+   - presentation resolves promoted existing ID.
 
-Eligible Reference question +:
+Update any existing test that currently expects a second model generation for an exact duplicate. The new correct contract is **zero network generation on exact duplicate**.
 
-- failed response.done
-- cancelled response.done
-- incomplete response.done
-- transport/connection failure
+---
 
-All produce:
+## 10. Required tests — ReferenceStore admission preflight
 
-```text
-0 generator calls
-0 saved Reference records
-no consumed-marker advancement
-question retryable
+### Read-only
+
+Use test persistence/load state to make ReferenceStore read-only.
+
+Eligible successful Live:
+
+- generator call count == 0;
+- no new record;
+- Live suggestion/marker/context remain successful;
+- Reference presentation becomes unavailable/failed only.
+
+### Busy
+
+Use a controlled suspended ReferenceStore mutation/load to keep:
+
+```swift
+referenceStore.isBusy == true
 ```
 
-### Frozen state after Reference failure
+Eligible successful Live:
 
-Prove Live state unchanged.
+- must not wait for busy store;
+- generator call count == 0;
+- no queued generation;
+- Live state unchanged.
 
-### Frozen state after Reference cancellation/preemption
+Use continuations/gates rather than arbitrary sleeps.
 
-Prove Reference cancellation itself cannot corrupt committed Live state.
+### Full store
 
-### Existing regressions
+Load a valid 200-record ReferenceDocument with no exact match for the incoming question.
 
-Keep all current Phase 3 tests green:
+Eligible successful Live:
 
-- suspended Reference does not block Live
-- interviewer speech alone does not cancel
-- accepted Reply/Recap/Follow-up preempts
-- no-new-question Reply does not cancel
-- stale generator completion does not mutate overlay/store
-- admitted persistence may finish safely
-- newer completed interviewer line suppresses old Reference
-- profile snapshot preserved
-- dedupe winner resolved correctly
+- generator call count == 0;
+- record count remains 200;
+- no eviction;
+- Live state successful.
+
+Then separately prove:
+
+```text
+full store + exact duplicate
+→ recordOccurrence allowed
+→ generator call count 0
+→ occurrenceCount increments
+```
+
+---
+
+## 11. Required tests — boundary provenance
+
+Add a test with an eligible Reference request whose sourceKnowledgeItemIDs include a regular non-boundary item containing one or more boundaries.
+
+Assert the captured fake generator request contains:
+
+```text
+sourceKnowledgeItemIDs includes item ID
+sourceBoundaryItemIDs includes same item ID
+boundaries includes the boundary text
+```
+
+Also assert:
+
+- sourceBoundaryItemIDs subset sourceKnowledgeItemIDs;
+- no duplicate IDs;
+- profile.core remains excluded from personal source provenance under the current rule.
+
+Add grouped-candidate coverage if needed to prove an ordinary behavioural candidate with boundary text is captured.
+
+Do not mutate production knowledge.json merely to make this test pass. A small test fixture KnowledgeDocument is preferred.
+
+---
+
+## 12. Required regression preservation
+
+All existing Phase 3 behaviors must remain green:
+
+- Live success occurs before Reference work;
+- failed/cancelled/incomplete/transport Live creates no Reference;
+- empty Live answer creates no Reference;
+- retry works;
+- newer completed interviewer line suppresses old Reference;
+- interviewer speech alone does not cancel active Reference;
+- accepted Reply/Recap/Follow-up preempts without awaiting;
+- no-new-question Reply does not cancel;
+- suspended Reference never blocks Live;
+- stale generator completion cannot mutate current overlay;
+- admitted persistence may finish without overlay corruption;
+- Reference failure cannot mutate completed Live state;
+- Reference cancellation cannot mutate completed Live state;
+- profile snapshot remains immutable;
+- promoted/unverified overlay semantics remain correct;
+- terminal Reference bookkeeping remains correct.
 
 Do not weaken existing assertions.
 
 ---
 
-## 8. Verification
+## 13. Verification
 
 Run focused:
 
@@ -343,7 +496,7 @@ Run focused:
 - RealtimeClientLifecycleTests
 - RealtimeClientSessionPayloadTests
 
-Then run the full XCTest suite.
+Then run full XCTest.
 
 Then Debug and Release builds with signing disabled.
 
@@ -355,63 +508,70 @@ Do not make live OpenAI calls.
 
 ---
 
-## 9. Pre-Commit Audit
+## 14. Pre-Commit Audit
 
 Confirm:
 
-1. promoted Reference draft is not mislabeled Unverified as if the verified Matrix item were unverified
-2. promoted Reference draft is not mislabeled Verified
-3. eligible production Realtime failed/cancelled/incomplete paths call generator zero times
-4. eligible transport failure calls generator zero times
-5. same failed question remains retryable
-6. Reference failure cannot mutate completed Live suggestion/marker/context
-7. Reference cancellation cannot mutate completed Live suggestion/marker/context
-8. no RealtimeClient production changes
-9. no Retriever/PromptBuilder/Router changes
-10. no ReferenceStore/Generator/Persistence changes
-11. no Matrix/Knowledge Manager changes
-12. no live API calls
-13. no Phase 4 work
+1. exact duplicate check occurs before ReferenceGenerator
+2. unverified duplicate calls generator zero times
+3. promoted duplicate calls generator zero times
+4. duplicate occurrence persistence remains stale-safe
+5. full store duplicate can still update occurrence
+6. read-only store calls generator zero times
+7. busy store calls generator zero times
+8. full nonduplicate store calls generator zero times
+9. none of these conditions affect Live answer success
+10. sourceBoundaryItemIDs includes ordinary selected items with boundary text
+11. sourceBoundaryItemIDs remains subset of sourceKnowledgeItemIDs
+12. grouped candidate boundaries preserve provenance
+13. no RealtimeClient change
+14. no Router/Retriever/PromptBuilder change
+15. no ReferenceStore/Generator/Persistence/Models change
+16. no Matrix/Knowledge Manager change
+17. no Phase 4 work
+18. no live API calls
 
 ---
 
-## 10. Commit
+## 15. Commit
 
 Commit message:
 
 ```text
-Harden live reference presentation and failures
+Avoid redundant reference generation
 ```
 
 Push to main.
 
-Stop after this hardening pass.
+Stop after this pass.
 
 Do not start Phase 4.
 
 ---
 
-## 11. Completion Report
+## 16. Completion Report
 
 Report:
 
 1. commit SHA
 2. exact changed files
-3. promoted vs unverified overlay wording
-4. promoted detail-view wording
-5. production Realtime failed/cancelled/incomplete test behavior
-6. eligible transport-failure test behavior
-7. frozen-Live-state failure test
-8. frozen-Live-state cancellation/preemption test
-9. terminal Reference job bookkeeping decision
-10. focused test results
-11. full XCTest result
-12. Debug build result
-13. Release build result
-14. proof no RealtimeClient/PromptBuilder/Router/Retriever/ReferenceStore/Matrix/Knowledge Manager production changes
-15. proof no live OpenAI calls
-16. HEAD/origin-main sync
-17. working-tree status
-18. deviations from this prompt
+3. exact pre-network dedupe flow
+4. unverified duplicate test result
+5. promoted duplicate test result
+6. read-only zero-generator behavior
+7. busy zero-generator behavior
+8. full-store zero-generator behavior
+9. full-store duplicate occurrence behavior
+10. sourceBoundaryItemIDs mapping change
+11. boundary-provenance tests
+12. focused test results
+13. full XCTest result
+14. Debug build result
+15. Release build result
+16. proof no RealtimeClient/Router/Retriever/PromptBuilder/ReferenceStore/Generator/Matrix changes
+17. proof no live OpenAI calls
+18. HEAD/origin-main sync
+19. working-tree status
+20. deviations from this prompt
 
 Stop.
