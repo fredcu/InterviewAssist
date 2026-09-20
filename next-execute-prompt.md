@@ -1,714 +1,348 @@
-# Next Execute Prompt — Gemini — Phase 6F.1: Phone Mode Review Fix
+# Next Execute Prompt — Gemini — Phase 6F.2 Synthetic Phone Live Validation
 
-## 0. Execution target
+## Objective
 
-Use **Gemini** for this repair pass.
+Use Gemini.
 
-This is **not** a Phone Mode redesign. The feature already exists in production code at:
+Do not redesign or repair Phone Mode in this phase. The production implementation under test is commit 276e08bcbe540d61c2db90d0b7f7c2c8b700667d.
 
-```text
-9d7775ad066d9ebd5bc5a571e6ed8008b91cc700
-Add phone interview mic mode
-```
+The real iPhone is currently unavailable. Validate Phone Mode with a physical acoustic loopback:
 
-The purpose of this pass is to fix the concrete defects found in independent review, add the missing regression evidence, and leave Standard Mode unchanged.
+macOS say -> MacBook built-in speakers -> air -> MacBook built-in microphone -> InterviewAssist Phone Mode -> micRealtime transcription -> Phone mixed transcript -> Option+Space -> routing/retrieval -> answer suggestion.
 
-The prompt file itself may be a later documentation-only commit. Before editing code, record:
+This must exercise the real microphone, PCM conversion, VAD, Realtime transcription, Phone consumed-marker flow, Matrix/Profile retrieval, and answer generation. Do not inject text directly into TranscriptStore.
 
-```sh
+A successful synthetic run does NOT replace the later real-iPhone speakerphone smoke test.
+
+## Hard scope
+
+Default rule: do not modify production Swift code.
+
+Allowed repository changes are test-support scripts only, preferably:
+
+scripts/test_phone_mode_synthetic.sh
+scripts/phone_mode_synthetic/
+
+Do not change AppCoordinator, PromptBuilder, QuestionAssembler, RealtimeClient, audio managers, Matrix/knowledge, Interview Profiles, model configuration, VAD, signing, or production UI.
+
+If live synthetic testing exposes a production defect, collect evidence and report it. Do not silently fix production code in the same run.
+
+## Baseline
+
+Before testing record:
+
 git status --short
 git rev-parse HEAD
 git rev-parse origin/main
 git log -4 --oneline
-```
 
-Confirm that no unexpected production changes exist after `9d7775a`. Preserve user changes. Do not overwrite an unexpected dirty worktree.
+Confirm production includes 276e08b and there are no unexpected dirty files.
 
----
+Check:
 
-## 1. Read before editing
+pgrep -fl InterviewAssist || true
+system_profiler SPAudioDataType
 
-Read the current implementation first, especially:
+The acoustic test is valid only when the default output is the MacBook built-in speakers and the default input is the MacBook built-in microphone. If AirPods, headphones, or an external output are active, stop and report that prerequisite.
 
-```text
-StealthApp/Sources/Stealth/Stores/AppCoordinator.swift
-StealthApp/Sources/Stealth/Interview/QuestionAssembler.swift
-StealthApp/Sources/Stealth/Interview/QuestionRouter.swift
-StealthApp/Sources/Stealth/Interview/PromptBuilder.swift
-StealthApp/Sources/Stealth/Knowledge/KnowledgeRetriever.swift
-StealthApp/Sources/Stealth/Stores/TranscriptStore.swift
-StealthApp/Sources/Stealth/Realtime/RealtimeClient.swift
-StealthApp/Sources/Stealth/StealthApp.swift
-StealthApp/Sources/Stealth/Overlay/OverlayView.swift
-StealthApp/Tests/StealthTests/AppCoordinatorRegressionTests.swift
-StealthApp/Tests/StealthTests/QuestionAssemblerTests.swift
-StealthApp/Tests/StealthTests/PromptBuilderTests.swift
-StealthApp/project.yml
-README.md
-docs/ARCHITECTURE.md
-docs/INTERVIEW_ASSIST_DESIGN.md
-```
+The installed app must already have microphone permission, network access, and a valid OpenAI API key.
 
-Also inspect existing retrieval/profile/reference regression tests before changing behavior.
+## Required app state
 
-Do not blindly implement the example code in this prompt. Use the smallest implementation that satisfies the invariants and fits the current source.
+Run against the installed application, not XCTest.
 
----
+Required state:
 
-## 2. Review finding to fix — P1
+Interview Mode = Phone
+Active Interview = Komatsu – Recruiter Discussion
+Listening = ON
 
-### Problem
+Prefer normal macOS Accessibility UI scripting to verify/select these states if reliable. Do not mutate Application Support profile files directly.
 
-Phone Mode correctly treats Mac-microphone input as mixed conversation:
+If reliable automation of Phone mode or Start Listening is not possible, report the exact limitation. If Fred is present, ask only for the minimal action: set Phone Mode, activate Komatsu – Recruiter Discussion, and Start Listening. Then continue.
 
-```text
-Interviewer question
-Fred answer
-Interviewer next question
-```
+## Create the runner
 
-All of those chunks are physically stored as `.you`.
+Create scripts/test_phone_mode_synthetic.sh.
 
-The current implementation correctly sends that mixed conversation to the final Realtime answer model, but it also does this:
+It must:
 
-```text
-full mixed segment
-    -> QuestionRouter
-    -> KnowledgeRetriever
-```
+1. Verify macOS and availability of say, osascript, pbcopy and pbpaste.
+2. Verify InterviewAssist is running.
+3. Record the current output volume.
+4. If necessary, set a moderate test volume around 50-65 percent and always restore the exact original volume on EXIT, including failure or Ctrl-C.
+5. Play phrases synchronously through the physical default speakers using say.
+6. Leave 2-3 seconds after utterances for VAD/transcription.
+7. Trigger the global Reply hotkey Option+Space through System Events.
+8. Wait long enough for answer generation.
+9. Attempt to retrieve the exact suggestion through Accessibility, preferably by locating/clicking the existing Copy button and reading pbpaste.
+10. Save a timestamped validation report under /tmp.
+11. Never log API keys.
+12. Never write private answer/transcript output into the Git repository.
 
-That is too noisy.
+A suitable hotkey mechanism is System Events sending key code 49 with option down. Use syntax that actually works on the current Mac.
 
-Example:
+If Accessibility permission blocks UI scripting, report the exact failure. Do not add a production debug API to bypass it.
 
-```text
-Phone mic line 1:
-I haven't used SAP directly, but I have worked with Pronto and IFS.
+The overlay is intentionally excluded from screenshots, so screenshots are not valid for extracting the answer.
 
-Phone mic line 2:
+## Speech generation
+
+Use the default installed say voice unless a suitable already-installed voice is easily available.
+
+Speak acronyms clearly as letters where useful, for example:
+
+S A P
+I F S
+E R P
+
+The signal must physically leave the speakers and return through the microphone. Do not route audio directly into the app.
+
+## Case A — contamination regression
+
+Play candidate-side synthetic speech:
+
+I haven't used S A P directly, but I have worked with Pronto and I F S.
+
+Pause.
+
+Then play interviewer question:
+
 Why are you interested in Komatsu?
-```
 
-The actual current interviewer question is the second line.
-
-However, routing/retrieval over the whole mixed segment can be dominated by:
-
-```text
-SAP
-Pronto
-IFS
-used
-```
-
-and therefore select ERP / boundary context instead of an open-ended role-fit path.
-
-The final model may still infer the latest interviewer question, but by then local routing, retrieval, profile-context decisions, and previous-retrieval state may already be wrong.
-
-This is a relevance defect. It is not a justification to add diarization or another model call.
-
----
-
-## 3. Required P1 behavior
-
-Separate these two concepts in Phone Mode:
-
-```text
-A. Mixed conversation context
-   = bounded unconsumed Phone/mic conversation
-   = may contain BOTH speakers
-   = sent to the final answer model for conversational interpretation
-
-B. Local routing/retrieval hint
-   = a narrow latest Phone/mic chunk or equally conservative tail
-   = used only for QuestionRouter / KnowledgeRetriever / local route decisions
-   = NOT claimed to be verified speaker identity
-```
-
-### Required design properties
-
-1. **Do not run QuestionRouter over the full mixed Phone segment.**
-2. **Do not run KnowledgeRetriever over the full mixed Phone segment.**
-3. Keep the full bounded mixed segment in the final answer request.
-4. Keep exactly **one** answer-model request.
-5. Do not add a speaker-classification call.
-6. Do not add diarization.
-7. Do not add biometric/voice identification.
-8. Do not infer that the latest chunk is guaranteed to be the interviewer.
-9. The final model remains responsible for identifying the most recent actual interviewer prompt from mixed context.
-10. Matrix evidence and explicit boundaries remain the only authority for Fred's personal facts.
-
-### Preferred low-risk local hint
-
-The safest default is the **latest new microphone transcript line**.
-
-Why:
-
-- it sharply reduces contamination from Fred's preceding answer;
-- it usually contains the newest interviewer question;
-- if it is only a short follow-up fragment, existing previous-retrieval continuity can still assist;
-- the final model still sees the bounded mixed conversation and can reconstruct the full prompt.
-
-If the current code supports an equally small, deterministic latest-tail helper that is demonstrably safer, that is acceptable.
-
-Do **not** create a heuristic that pretends to identify speakers.
-
----
-
-## 4. Prompt structure after the fix
-
-Phone Mode should make the distinction explicit.
-
-A good conceptual shape is:
-
-```text
-PHONE LOCAL ROUTING HINT
----
-<latest captured phone/mic chunk>
----
-
-RECENT PHONE / MIXED CONVERSATION
----
-<bounded unconsumed mixed conversation>
----
-```
-
-Exact labels may differ.
-
-The Phone-only system instruction must say, in substance:
-
-```text
-- The routing hint is only a local relevance hint from the latest captured mic chunk.
-- It is not a guaranteed speaker label and is not verified personal evidence.
-- Use the RECENT PHONE / MIXED CONVERSATION to identify the most recent interviewer question/request.
-- Answer that interviewer prompt.
-- VERIFIED EVIDENCE and BOUNDARIES remain authoritative for Fred's personal facts.
-- ACTIVE INTERVIEW ROLE is relevance/emphasis only.
-```
-
-Do not weaken the existing Answer Policy.
-
-Do not change Standard-mode prompt bytes/semantics unless a test proves an unavoidable compatibility need.
-
----
-
-## 5. Local state after the fix
-
-For Phone Reply, distinguish variables conceptually, for example:
-
-```text
-phoneMixedConversation
-phoneRoutingHint
-route
-retrieved
-```
-
-The exact names are up to the implementation.
-
-Use the narrow routing hint for:
-
-- `QuestionRouter.classify(...)`;
-- `KnowledgeRetriever.retrieve(...)`;
-- route-dependent Active Profile prompt decisions;
-- the new successful `PreviousRetrievalContext.questionText` for this Phone turn, unless current continuity logic requires another equally safe representation.
-
-Use the mixed conversation for:
-
-- final model conversational context;
-- identifying the actual latest interviewer prompt.
-
-Do not store the whole mixed conversation as verified evidence.
-
-The Phone consumed marker remains tied to the latest new mic line and must still commit **only after successful suggestion completion**.
-
-Failed/incomplete/cancelled requests must leave the Phone turn retryable.
-
----
-
-## 6. Required regression for the contamination bug
-
-Add a direct test reproducing the reviewed failure.
-
-Example transcript:
-
-```text
-Phone:
-I haven't used SAP directly, but I have worked with Pronto and IFS.
-
-Phone:
-Why are you interested in Komatsu?
-```
+Pause for transcription and trigger Option+Space.
 
 Expected:
 
-- Phone Reply is accepted without any `.them` line;
-- local routing input is the latest prompt/hint, not the complete mixed segment;
-- route reflects the latest question (expected open-ended/role-fit behavior according to the current router);
-- the final request still contains BOTH lines in the Phone mixed conversation section;
-- the mixed SAP/Pronto/IFS text does not force the local retrieval path to become an ERP/SAP request merely because it occurred in Fred's preceding speech;
-- Active Interview Profile behavior follows the latest question's route;
-- no transcript text is promoted to verified evidence.
+- non-empty answer;
+- answer addresses Why Komatsu / role fit;
+- answer does not continue as though the current question were Have you used SAP?;
+- answer must not be dominated by SAP, Pronto, or IFS.
 
-If asserting an exact item list is brittle, assert the deterministic properties that establish the fix: routing question text, route, prompt sections, and absence of inappropriate boundary/retrieval contamination where stable.
+If exact suggestion text is extractable, save it verbatim only in the /tmp report.
 
-Also add a second case proving the narrow hint still retrieves correctly when the new interviewer question actually is a systems question, e.g.:
+## Case B — positive ERP/SAP regression
 
-```text
-Phone:
-...previous unrelated candidate answer...
+Play:
 
-Phone:
-What ERP systems have you used? What about SAP?
-```
+In my previous role I worked mainly with warehouse and inventory operations.
+
+Pause.
+
+Then:
+
+What E R P systems have you used? What about S A P?
+
+Pause and trigger Option+Space.
 
 Expected:
 
-- local hint/route is based on the latest systems question;
-- ERP/SAP verified evidence/boundary retrieval still works;
-- mixed conversation remains present for the final model.
+- directly answers ERP/system experience;
+- names verified systems such as Pronto and IFS where retrieved;
+- preserves the no-direct-SAP boundary;
+- does not claim SAP hands-on experience.
 
----
+Accept natural negative variants such as haven't used SAP directly, have not used SAP directly, or no direct hands-on SAP.
 
-## 7. P2 — menu-bar microphone state
+## Case C — urgent purchasing
 
-The overlay already prevents muting the microphone in Phone Mode.
+Play:
 
-The menu-bar UI currently still derives its label from persisted `micEnabled`, so Phone Mode can misleadingly display:
+I normally monitored purchase orders, supplier follow-up and delivery dates.
 
-```text
-Unmute Mic (You)
-```
+Pause.
 
-even though Phone Mode has already forced the microphone capture path on.
+Then:
 
-Fix the menu-bar presentation.
+How do you manage urgent purchase orders when stock is already low?
 
-Required behavior:
+Pause and trigger Option+Space.
 
-### Standard Mode
+Expected:
 
-Keep existing behavior:
+- focuses on priority/operational impact, stock availability, supplier follow-up, lead time/ETA, expediting/delivery, and stakeholder communication as supported;
+- does not drift into unrelated ERP/SAP discussion.
 
-```text
-Mute Mic (You)
-or
-Unmute Mic (You)
-```
+Use Matrix truth and the active Komatsu Recruiter Discussion profile.
 
-and allow the toggle normally.
+## Case D — deliberate VAD split
 
-### Phone Mode
+This probes the known latest-chunk residual risk.
 
-Display a clear disabled state such as:
+Play the question in two separate utterances:
 
-```text
-Microphone Required (Phone)
-```
+How do you manage urgent purchase orders
 
-or equivalent.
+Wait at least about 1.2 seconds.
 
-Do not mutate the persisted Standard-mode `micEnabled` preference merely to make the label look correct.
+Then:
 
-Returning to Standard Mode must restore the user's normal Standard mic preference.
+when stock is already low?
 
----
+Pause for transcription and trigger Option+Space.
 
-## 8. Missing lifecycle regression
+Expected:
 
-The existing Phone test currently proves mode flags, but does not adequately prove the actual startup routing contract.
+The final answer still addresses the full combined question rather than only the final fragment.
 
-Add a focused test/seam proving that the production startup decision used by `AppCoordinator.start()` is:
+If this fails, capture the exact utterances, exact suggestion text if available, and relevant log evidence. Mark FAIL. Do not auto-fix production code.
 
-### Standard
+## Optional Case E — short follow-up
 
-```text
-systemAudio start     = yes
-systemRealtime        = yes
-mic path              = only if micEnabled
-```
+Only run if A-D are stable.
 
-### Phone
+Ask:
 
-```text
-systemAudio start     = NO
-systemRealtime        = yes, suggestion transport only
-micRealtime           = yes
-mic capture           = yes
-```
+What was the outcome?
 
-Phone must be able to reach its intended listening state without `systemAudio.isCapturing`.
+Expected:
 
-### Implementation constraint
+- no crash;
+- previous retrieval continuity is used where applicable;
+- no unrelated random topic.
 
-Do not introduce a large protocol/dependency architecture solely for this test.
+If the synthetic setup cannot faithfully establish the preceding spoken context, mark INCONCLUSIVE rather than FAIL.
 
-Acceptable low-risk approaches include:
+## Verify actual acoustic transcription
 
-- a tiny startup-plan value that is **actually consumed by `start()`** and directly unit tested;
-- a minimal existing-style DEBUG spy seam around startup decisions;
-- another equally small deterministic seam.
+The test must prove more than just answer generation.
 
-Do not touch `AudioCaptureManager` or `MicCaptureManager` internals unless the current source proves it is unavoidable.
+Use at least one non-invasive evidence source to verify that say output actually entered InterviewAssist through the microphone transcription path:
 
-Do not open a real OpenAI socket merely for this unit test.
+- Accessibility-visible Phone transcript text;
+- saved History after Stop Listening;
+- another existing app artifact containing completed transcript.
 
----
+Do not add production transcript logging only for this test.
 
-## 9. Standard Mode must remain frozen
+The existing log at ~/Library/Logs/Stealth/stealth.log may be collected for connection/VAD/Realtime event evidence, but event names alone are not proof of exact transcript text.
 
-Do not change Standard behavior.
+If exact transcript content cannot be extracted automatically, state that honestly and require manual visual confirmation.
 
-Required regressions remain:
+## Diagnostics
 
-```text
-ScreenCaptureKit -> Them
-optional mic     -> You
-QuestionAssembler uses Them turn
-QuestionRouter uses interviewer turn
-KnowledgeRetriever uses interviewer turn
-Option+Space consumes only on success
-failed request is retryable
-active profile hot-switches on next request
-Reference generation remains Standard-only as currently implemented
-```
-
-Do not broaden this repair into general cleanup.
-
----
-
-## 10. Truth and profile invariants
-
-All existing truth rules remain mandatory:
+For every case log to a timestamped file under /tmp:
 
-```text
-Matrix verified facts / boundaries
-    > Active Interview Profile relevance/emphasis
-    > live Phone mixed transcript
-```
+- start/end time;
+- utterances played;
+- hotkey synthesis success/failure;
+- evidence of Phone transcript activity;
+- exact copied suggestion if available;
+- PASS / FAIL / INCONCLUSIVE;
+- Realtime/app errors;
+- relevant tail of ~/Library/Logs/Stealth/stealth.log.
 
-Phone transcript must never:
+Do not log secrets.
 
-- become Matrix truth;
-- become KnowledgeStore truth;
-- override an explicit boundary;
-- become a profile fact;
-- automatically become an Unverified Reference input if Phone Reference generation is currently disabled;
-- turn a JD requirement into Fred's experience.
+## Standard Mode guardrail
 
-Keep Phone automatic Reference generation disabled unless there is a compelling reason to change it. This repair does not require enabling it.
+Do not claim Safari or Teams regression from this synthetic Phone test.
 
-Profile hot-switching must still affect the very next Phone Reply without:
+If practical, a say-based Standard smoke check may be informational only.
 
-- restart;
-- Realtime reconnect solely for profile change;
-- Matrix regeneration;
-- disk read on the hot path.
+The real Standard gates remain:
 
----
+Safari spoken audio -> Them
+Teams remote audio -> Them
 
-## 11. Do not modify these areas
+Those remain pending unless actually performed.
 
-Do not:
+## What synthetic live validation can prove
 
-- add Core Audio Process Tap;
-- use Continuity Call APIs;
-- answer the iPhone call on the Mac;
-- redesign `RealtimeClient`;
-- move suggestions to `micRealtime`;
-- implement diarization;
-- implement voice recognition;
-- add another LLM call;
-- change model names;
-- change transcription model;
-- change VAD thresholds;
-- change Matrix facts;
-- change bundled `knowledge.json`;
-- change Interview Profile persisted schema;
-- change Reference promotion architecture;
-- change signing identity/bundle ID;
-- refactor unrelated UI;
-- rewrite historical validation documents.
-
-Leave the existing `project.yml` changes from the Phone implementation alone unless an actual build/test defect requires a focused correction.
+It can validate:
 
----
+- real Mac microphone capture;
+- PCM conversion;
+- micRealtime;
+- server VAD/transcription;
+- mixed Phone transcript behavior;
+- latest-chunk routing hint behavior;
+- Matrix/Profile retrieval;
+- Option+Space;
+- suggestion transport;
+- answer grounding;
+- sequential consumed-marker behavior across real Realtime requests.
 
-## 12. Focused tests required
+It cannot validate:
 
-At minimum, ensure coverage for:
-
-1. **Phone mixed contamination regression**
-   - prior candidate SAP/ERP speech;
-   - new open-ended Komatsu question;
-   - route/retrieval driven by latest hint;
-   - full mixed context still sent.
-
-2. **Phone positive systems regression**
-   - prior unrelated speech;
-   - new ERP/SAP question;
-   - ERP/SAP routing/retrieval still works.
+- iPhone phone-call codec;
+- actual iPhone speaker characteristics;
+- real iPhone-to-Mac distance;
+- carrier artifacts;
+- real interviewer voice characteristics.
 
-3. **Phone truth isolation**
-   - mixed transcript claims direct SAP use;
-   - verified boundary still appears and remains authoritative.
+Final wording after success must therefore be:
 
-4. **Phone consumed marker**
-   - no consume before success;
-   - failure leaves retryable;
-   - success commits latest Phone marker;
-   - immediate repeat with no new mic line is blocked.
+Synthetic Phone live validation: PASS
+Real iPhone speakerphone smoke test: PENDING
 
-5. **Phone active profile hot switch**
-   - next request uses new profile immediately.
+Do not claim Phone Mode is fully live-validated.
 
-6. **Phone startup routing**
-   - ScreenCaptureKit system audio is not started/required;
-   - mic path required;
-   - suggestion transport retained.
+## Git handling
 
-7. **Phone menu mic state**
-   - if practical as pure/state/UI test;
-   - at minimum make the code path deterministic and reviewable.
-
-8. **Standard regression**
-   - existing Standard tests remain unchanged and green.
-
-9. **Unverified Reference isolation**
-   - existing Reference regression suites stay green.
-
-Do not delete or weaken existing tests to make this pass.
-
----
-
-## 13. Full automated gate
-
-Run from `StealthApp`:
-
-```sh
-xcodegen generate
-```
-
-Then remove/reuse result bundle safely and run the full suite:
-
-```sh
-rm -rf /tmp/InterviewAssist-phone-mode-fix-tests.xcresult
-
-xcodebuild \
-  -project Stealth.xcodeproj \
-  -scheme Stealth \
-  -destination 'platform=macOS' \
-  -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-phone-mode-fix-debug \
-  -resultBundlePath /tmp/InterviewAssist-phone-mode-fix-tests.xcresult \
-  CODE_SIGNING_ALLOWED=NO \
-  test
-```
-
-Record:
-
-- exact exit status;
-- exact test count;
-- failures;
-- skips;
-- result bundle path.
-
-Do not claim PASS unless the command exits 0.
-
-Then build:
-
-### Debug
-
-```sh
-xcodebuild \
-  -project Stealth.xcodeproj \
-  -scheme Stealth \
-  -destination 'platform=macOS' \
-  -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-phone-mode-fix-debug \
-  CODE_SIGNING_ALLOWED=NO \
-  build
-```
-
-### Release
-
-```sh
-xcodebuild \
-  -project Stealth.xcodeproj \
-  -scheme Stealth \
-  -destination 'platform=macOS' \
-  -configuration Release \
-  -derivedDataPath /tmp/InterviewAssist-phone-mode-fix-release \
-  CODE_SIGNING_ALLOWED=NO \
-  build
-```
-
-Both must exit 0.
-
----
-
-## 14. Manual/live gate
-
-Do **not** invent manual results.
-
-This Gemini repair pass may stop after automated tests/builds and source review.
-
-Unless Fred explicitly performs/provides them during this run, report these as:
-
-```text
-NOT EXECUTED
-```
-
-- installed signed app test;
-- real iPhone speakerphone call;
-- live Phone transcription;
-- live Phone Option+Space answer;
-- Safari Standard regression;
-- Teams Standard regression.
-
-Do not launch a real interview call automatically.
-
----
-
-## 15. Documentation
-
-Update documentation only if the P1 distinction is not already clear.
-
-The docs should accurately state:
-
-```text
-Phone Mode:
-- Mac mic captures mixed room conversation.
-- A narrow latest mic chunk is used only as a local routing/retrieval hint.
-- The bounded mixed conversation is sent to the final model.
-- The model identifies the actual latest interviewer prompt.
-- No speaker identity is inferred.
-- Matrix/boundaries remain truth authority.
-```
-
-Keep documentation changes minimal.
-
----
-
-## 16. Pre-commit audit
+Expected repository change is test-support script/helper files only.
 
 Before commit:
 
-```sh
 git diff --check
 git status --short
 git diff --stat
 git diff
-```
 
-Specifically inspect for accidental changes to:
+Do not commit /tmp logs, screenshots, Application Support data, transcripts, API keys, or private generated answers.
 
-```text
-Matrix.md
-knowledge.json
-Config model settings
-VAD settings
-AudioCaptureManager.swift
-MicCaptureManager.swift
-RealtimeClient architecture
-Reference persistence
-Interview Profile persistence/schema
-bundle identifier/signing
-```
+If the reusable script is safe, commit with a focused message such as:
 
-Any such change requires a concrete defect-based justification. Prefer none.
+Add synthetic phone mode validation script
 
----
+Push main and verify HEAD == origin/main and clean worktree.
 
-## 17. Commit / push
+## Acceptance criteria
 
-If the focused regression tests, full XCTest suite, Debug build, Release build, and diff audit all pass:
+Phase 6F.2 passes only if:
 
-```text
-preferred commit message:
-Fix phone mode routing context
-```
+1. No production Swift logic changes.
+2. A reusable synthetic acoustic runner exists.
+3. Audio is played through physical Mac speakers with say.
+4. Phone Mode receives it through the real Mac microphone.
+5. Option+Space is triggered live.
+6. Case A answers Why Komatsu rather than prior SAP/ERP speech.
+7. Case B correctly answers ERP/SAP and preserves the no-direct-SAP boundary.
+8. Case C answers urgent purchasing context.
+9. Case D is executed and honestly reported PASS or FAIL.
+10. Suggestion text is captured automatically where Accessibility permits.
+11. Failure to extract UI content is reported honestly.
+12. Realtime/debug evidence is collected.
+13. No private output or secrets enter Git.
+14. git diff --check passes.
+15. Real iPhone validation remains explicitly PENDING.
 
-Push to `main`.
-
-Then verify:
-
-```sh
-git rev-parse HEAD
-git rev-parse origin/main
-git status --short
-git log -4 --oneline
-```
-
-Required:
-
-- HEAD == origin/main;
-- clean worktree.
-
----
-
-## 18. Acceptance criteria
-
-This repair is accepted only if all are true:
-
-1. Phone Mode no longer routes/retrieves from the entire mixed conversation.
-2. Phone Mode has a narrow deterministic local routing/retrieval hint.
-3. Full bounded mixed conversation is still supplied to the answer model.
-4. Final model remains responsible for identifying the actual latest interviewer prompt.
-5. No extra LLM call exists.
-6. No diarization/speaker identification exists.
-7. Previous Fred speech cannot dominate a new unrelated interviewer question's local route/retrieval.
-8. A real new ERP/SAP question still retrieves the correct verified systems evidence/boundaries.
-9. Matrix/boundary truth isolation remains intact.
-10. Phone consumed marker semantics remain success-only.
-11. Phone menu-bar mic state is no longer misleading.
-12. Phone startup does not start/require ScreenCaptureKit.
-13. Phone startup requires the existing mic path.
-14. `systemRealtime` remains the suggestion transport.
-15. Standard Mode behavior remains regression-compatible.
-16. Active Interview Profile hot-switch still applies on the next request.
-17. Phone automatic Reference generation remains safely isolated/disabled as currently intended.
-18. Full XCTest suite exits 0.
-19. Debug build exits 0.
-20. Release build exits 0.
-21. `git diff --check` passes.
-22. HEAD == origin/main after push.
-23. Worktree is clean.
-24. Live/manual gates are reported accurately and never fabricated.
-
----
-
-## 19. Completion report
+## Completion report
 
 Report:
 
-1. starting production commit;
-2. execution HEAD before edits;
-3. final commit;
-4. exact files changed;
-5. exact P1 root cause;
-6. exact routing-hint implementation;
-7. exact mixed-context implementation;
-8. which text enters QuestionRouter;
-9. which text enters KnowledgeRetriever;
-10. which text enters PromptBuilder/final Realtime request;
-11. what is stored in PreviousRetrievalContext for Phone;
-12. consumed-marker behavior;
-13. menu-bar mic-state fix;
-14. Phone startup test/seam design;
-15. contamination regression result;
-16. positive ERP/SAP Phone regression result;
-17. Matrix/boundary isolation result;
-18. active-profile hot-switch result;
-19. Standard regression result;
-20. Reference isolation result;
-21. full XCTest command + count + pass/fail/skip;
-22. xcresult path;
-23. Debug build result;
-24. Release build result;
-25. docs changed;
-26. `git diff --check` result;
-27. manual/live gates still NOT EXECUTED;
-28. HEAD / origin-main;
-29. worktree status;
-30. residual risks.
+1. starting HEAD;
+2. final HEAD;
+3. files created/changed;
+4. default input/output devices observed;
+5. whether Phone Mode and active Komatsu profile were verified automatically or manually;
+6. whether Accessibility UI scripting was available;
+7. exact synthetic script command;
+8. Case A utterances, copied answer if available, PASS/FAIL;
+9. Case B utterances, copied answer if available, PASS/FAIL;
+10. Case C utterances, copied answer if available, PASS/FAIL;
+11. Case D utterances, copied answer if available, PASS/FAIL;
+12. optional Case E result;
+13. evidence that the real mic/Realtime transcription path was exercised;
+14. relevant log evidence;
+15. hotkey/UI automation failures;
+16. whether consumed-marker behavior was observed across sequential real requests;
+17. whether any production code changed, expected NO;
+18. git diff --check result;
+19. HEAD / origin-main;
+20. worktree status;
+21. Synthetic Phone live validation status;
+22. Real iPhone speakerphone status = PENDING;
+23. residual risks.
 
-Stop after this repair pass.
+Stop after Phase 6F.2.
