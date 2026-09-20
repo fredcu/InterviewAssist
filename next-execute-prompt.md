@@ -1,393 +1,511 @@
-# Next Execute Prompt — Gemini 3.8 Flash — Phase 6C: Final Product Refinement & Live Closure
+# Next Execute Prompt — Gemini 3.8 Flash — Phase 6D: UAT Truth Correction & Targeted Live Validation
 
 ## 0. Objective
 
 Use **Gemini 3.8 Flash**.
 
-Implement and validate the final two product refinements for InterviewAssist:
+This is a narrow truth-correction pass for InterviewAssist.
 
-1. **Overlay Action Bar placement**
-   - Move the Reply / Recap / Follow-up controls to the top of the overlay so they never visually mix with a streaming/generated reply.
+A Phase 6C live test exposed that the UAT answer was drawing from several UAT metrics/outcomes currently stored as VERIFIED in the Matrix/runtime knowledge even though they are not part of the user's accepted evidence baseline.
 
-2. **Live Unknown-System Knowledge Bridge**
-   - When the interviewer asks about a named software/system/tool that Fred has not used directly, the **same Live Reply** must:
-     - state the lack of direct hands-on experience clearly;
-     - use the Realtime model's own general knowledge to briefly explain what the named system is and what it is typically used for;
-     - bridge that system knowledge to Fred's closest VERIFIED experience;
-     - finish with a realistic learning statement;
-     - never convert general model knowledge into a claim that Fred personally used the system.
+This task must:
 
-This is the final product-refinement pass after Phase 6B live validation.
+1. correct the UAT source-of-truth;
+2. remove/revoke unsupported UAT claims from all authoritative/runtime sources;
+3. preserve the user's accepted UAT evidence accurately;
+4. add regression protection so the removed claims cannot silently return;
+5. update the current installed application's local Matrix/runtime knowledge without resetting unrelated user data;
+6. live-test three UAT question forms against the corrected truth;
+7. leave the already-approved Phase 6C UI and Unknown-System Knowledge Bridge unchanged.
 
 Starting baseline:
 
 ```text
-a8db24cfd663ecf2f78f5e83c1b5b3192194a570
-Validate live unverified reference workflow
+5a49dfa42a1ae2562d112b35a26bcaa4a2c6c109
+Validate final interview assist refinements
 ```
 
-Phase 6B status is historical evidence:
-
-```text
-PASS WITH RESIDUAL LIVE COVERAGE
-```
-
-Do not rewrite history to imply that the new Phase 6C code was already covered by Phase 6B.
+Do not treat the existing Matrix UAT section as authority for this correction. The explicit accepted-evidence list in this prompt supersedes conflicting UAT wording currently in Matrix/docs/runtime knowledge.
 
 ---
 
-## 1. Design decision — keep this minimal
+## 1. Frozen product behavior — do not roll back
 
-Do **not** add:
+The user explicitly accepts the Phase 6C UI changes, including the additional live-layout fixes made during validation.
 
-- a web-search subsystem;
-- a research persistence layer;
-- a System Research database;
-- a new external HTTP lookup;
-- a new OpenAI Responses call on the Live critical path;
-- a browser/tool call;
-- embeddings;
-- a new backend;
-- a new Matrix knowledge type solely for system descriptions.
+Do **not** roll back or redesign:
 
-The system/software explanation must come from the **existing Realtime model's general pretrained knowledge inside the same Live Reply request**.
+- Reply / Recap / Follow-up action row at the top;
+- removal of the idle placeholder;
+- Copy control in the suggestion header;
+- removal of the Reference card from the live Overlay body;
+- transcript height reduction while a reply is active;
+- reply ScrollView;
+- Overlay auto-expansion;
+- current Overlay default sizing;
+- global hotkeys;
+- Unknown-System Knowledge Bridge;
+- current Realtime/system-knowledge policy.
 
-The latency-critical path remains:
+These are out of scope unless a direct regression caused by the UAT truth correction is proven.
+
+Expected production Swift change for this task:
 
 ```text
-Question
--> QuestionRouter
--> KnowledgeRetriever
--> PromptBuilder
--> existing RealtimeClient
--> Live Reply
+none
 ```
 
-No extra awaited network operation may be inserted before the Live Reply.
+Do not modify PromptBuilder/Router/Retriever merely to compensate for bad source data.
 
 ---
 
-## 2. Truth model
+## 2. UAT accepted evidence — authoritative for this task
 
-Preserve the existing architecture:
+The following facts are the **only approved UAT/ERP-transformation truth baseline** for this correction.
 
-```text
-Matrix             = Fred's verified personal truth
-Interview Profile  = relevance / emphasis
-JD                 = role-side information
-Reference          = unverified preparation material
-Model knowledge    = general world/product knowledge, NOT Fred's experience
-```
+### 2.1 2019 TSM -> IFS
 
-The new capability introduces **permission to use general model knowledge about a named software/system**, but does not create a new personal-evidence source.
+Approved:
 
-### Non-negotiable separation
+- TSM -> IFS migration in 2019/2020.
+- Fred was the **sole Supply Chain UAT representative**.
+- Fred performed Supply Chain-side UAT.
+- Warehouse/user training followed in 2020.
 
-General model knowledge may support statements such as:
+Preferred wording:
 
 ```text
-"From what I understand, Kinaxis is mainly used for supply chain planning..."
+Sole Supply Chain UAT representative for the TSM-to-IFS migration, with subsequent warehouse user training.
 ```
 
-It must never support statements such as:
+Do not invent a precise scenario count, issue count, SOP count, user count, cutover metric, or hypercare metric for this migration.
+
+### 2.2 2022 -> September 2024 IFS -> Pronto 720 + Salesforce
+
+Approved:
+
+- project period: 2022 to September 2024;
+- target was **Pronto 720 plus Salesforce**, not Pronto Xi;
+- go-live: September 2024;
+- UAT team: **6 people**;
+- Fred was the **sole Supply Chain representative** in that UAT team;
+- Fred designed/planned the Supply Chain UAT coverage;
+- Fred validated end-to-end Supply Chain business flows;
+- Fred identified/logged/clarified issues and assessed operational impact;
+- Fred retested fixes;
+- Fred performed business-side migration/data validation;
+- Fred supported SOP preparation and user training;
+- Fred supported approximately **2–3 weeks of post-go-live hypercare**;
+- Fred **tracked and validated 50+ issues** through the implementation/hypercare work.
+
+Use `issues` unless a specific record proves a given item was a software defect.
+
+Do not convert all 50+ issues into "50+ defects".
+
+### 2.3 2025 Pronto 720 -> Pronto Xi
+
+Approved:
+
+- later Pronto 720 -> Pronto Xi upgrade occurred in 2025;
+- Fred supported operational/UAT validation.
+
+Never collapse the chronology into:
 
 ```text
-"I used Kinaxis..."
-"I implemented Kinaxis..."
-"I configured SAP..."
-"I administered Coupa..."
+IFS -> Pronto Xi
 ```
 
-unless VERIFIED EVIDENCE explicitly supports that personal claim.
+### 2.4 Ownership boundary
+
+Approved positioning:
+
+```text
+business-side Supply Chain UAT owner / Supply Chain UAT representative
+```
+
+or equivalent natural wording.
+
+Fred was **not** the overall ERP project lead and must not be described as leading the entire UAT program/project unless separately verified.
+
+Developers/technical teams owned:
+
+- technical extraction/load execution;
+- backend/schema/code changes;
+- software fix coding.
+
+Fred owned/handled on the business side:
+
+- Supply Chain scenario/test design;
+- operational process validation;
+- business-data validation;
+- issue clarification;
+- operational impact assessment;
+- retesting;
+- readiness/support within Supply Chain scope;
+- SOP/training support.
+
+When an interviewer asks:
+
+```text
+Tell me about a time you led a UAT project.
+```
+
+the answer should naturally scope the premise, for example:
+
+```text
+I wasn't the overall project lead, but I owned the Supply Chain side of UAT...
+```
+
+Do not simply echo "I led the project."
 
 ---
 
-## 3. Unknown-system answer policy
+## 3. Explicitly revoked / unverified UAT claims
 
-Update the Live Reply policy in the smallest appropriate place, expected to be:
+The following claims currently appear in repository truth/design material but are **not approved evidence for Live personal answers**.
 
-```text
-StealthApp/Sources/Stealth/Interview/PromptBuilder.swift
-```
-
-Do not duplicate the policy in multiple prompt layers unless runtime inspection proves it is necessary.
-
-### 3.1 Named software/system direct-experience questions
-
-Examples:
+Remove them from authoritative Matrix/runtime knowledge and prevent them from returning:
 
 ```text
-Have you used SAP?
-Do you have experience with Kinaxis?
-Have you worked with Coupa?
-What experience do you have with Manhattan WMS?
-Are you familiar with Blue Yonder?
+200+ UAT scenarios
+more than 200 UAT scenarios
+10 operational SOPs
+~8 users
+approximately 8 key users
+30+ issues per week -> ~2 per week
+over 30 per week -> approximately 2 per week
+smooth operational sign-off and cutover across all Supply Chain departments
+overall cutover sign-off ownership
 ```
 
-The model must distinguish:
+Also correct over-strengthened wording such as:
 
-### Case A — VERIFIED direct experience exists
+```text
+50+ defects
+50+ defects and change requests
+```
 
-Use the normal verified-experience answer.
+to the approved:
 
-Do not unnecessarily say Fred lacks experience.
+```text
+50+ issues tracked and validated
+```
 
-### Case B — explicit BOUNDARY says Fred has not used it directly
+unless an individual issue is separately documented as a confirmed defect.
 
-Use this structure:
-
-1. direct honest boundary;
-2. concise system knowledge;
-3. closest verified bridge;
-4. hands-on learning statement.
-
-### Case C — no VERIFIED direct-use evidence exists for the named system
-
-For **named software/system/tool direct-use questions only**, use a conservative system-specific rule:
-
-- do not claim direct hands-on use;
-- answer as no direct use / no direct hands-on experience;
-- then apply the same system-knowledge bridge.
-
-This is a deliberate, narrow exception to the generic rule that absence of retrieval is not proof of absence.
-
-Do **not** generalize this negative inference to responsibilities, projects, achievements, certifications, industries, or other experience categories.
-
-The purpose is interview truth-safety for named software/tools: a direct-use claim must be explicitly verified.
+Do not replace revoked numbers with new invented numbers.
 
 ---
 
-## 4. Spoken-answer style
+## 4. Repository truth audit
 
-The desired spoken structure is approximately:
+Search the entire repository for the revoked/overstated UAT claims.
 
-```text
-I haven't used [SYSTEM] directly.
-From what I understand, it's mainly used for [HIGH-LEVEL PURPOSE / 1-3 RELEVANT FUNCTIONS].
-My experience is mainly with [CLOSEST VERIFIED SYSTEM / PROCESS], so the underlying process is familiar to me.
-I would need some hands-on time with [SYSTEM] itself, but I think I could pick it up quite quickly.
-```
-
-Do not force these exact words.
-
-Match Fred's existing interview style:
-
-- simple spoken English;
-- short sentences;
-- easy to pronounce;
-- direct;
-- professional but not overly polished;
-- normally 25–45 seconds;
-- no headings or bullets in the actual answer.
-
-### Important wording rule
-
-Do **not** force:
+At minimum inspect:
 
 ```text
-"I did some research..."
+StealthApp/Resources/Knowledge/Matrix.md
+StealthApp/Resources/Knowledge/knowledge.json
+docs/INTERVIEW_ASSIST_DESIGN.md
+docs/IMPLEMENTATION_PLAN.md
+docs/ARCHITECTURE.md
+docs/FINAL_REFINEMENT_VALIDATION.md
+README.md
+StealthApp/Tests/**
 ```
 
-unless VERIFIED EVIDENCE actually establishes that Fred personally did research.
-
-The product requirement is **live AI-supplied system knowledge**, not a false claim about a past research action.
-
-Preferred natural formulations include:
+Also search generically for:
 
 ```text
-"From what I understand..."
-"My understanding is that..."
-"I have some understanding of how it is used..."
+200+
+200 UAT
+50+ defects
+50 defects
+10 SOP
+8 users
+30+ per week
+2 per week
+cutover sign-off
+UAT Leadership
+led UAT
+led the UAT
 ```
+
+Classify each hit as:
+
+- authoritative truth/runtime;
+- design/example;
+- historical validation evidence;
+- legitimate unrelated use.
+
+Do not blindly replace unrelated numeric text.
 
 ---
 
-## 5. General model-knowledge permission
+## 5. Correct bundled Matrix source
 
-Add a narrowly scoped policy equivalent to:
+Update:
 
 ```text
-For a question about a named software, ERP, WMS, planning platform, procurement platform,
-business system, or technical tool, you MAY use your general knowledge to briefly explain
-what that named system is commonly used for and its high-level business functions.
-
-Treat this as general system knowledge, never as Fred's personal evidence.
-
-Keep system facts high-level and stable. Do not invent version-specific, licensing,
-implementation, customer, pricing, current-release, market-share, or employer-specific claims.
-
-If you are not confident about the named system or product, do not invent capabilities.
-Say you are not very familiar with that particular platform and bridge to the closest VERIFIED
-system/process experience.
+StealthApp/Resources/Knowledge/Matrix.md
 ```
 
-The model should normally provide **1–3 relevant functions**, not a product lecture.
+### 5.1 Rename the UAT concept conservatively
 
-Choose functions that are useful for the interview question and Fred's transferable background.
+Avoid a title that implies overall project leadership.
 
-Examples:
+Preferred section/item semantics:
 
-- SAP -> ERP / procurement / inventory / finance / supply chain;
-- Kinaxis -> supply chain planning / demand-supply balancing / scenario planning;
-- Coupa -> procurement / purchasing workflow / supplier and spend management;
-- Manhattan WMS -> warehouse execution / inventory / receiving / picking / fulfilment.
+```text
+ERP Transformation & Supply Chain UAT
+```
 
-These examples are acceptance fixtures, not hard-coded product dictionaries.
+rather than:
 
-Do not add a local switch statement containing product descriptions.
+```text
+ERP Transformation and UAT Leadership
+```
+
+### 5.2 Correct the UAT evidence block
+
+The corrected Matrix should communicate approximately:
+
+```text
+ERP chronology
+- 2019/2020 TSM -> IFS: sole Supply Chain UAT representative; later warehouse user training.
+- 2022 -> Sep 2024 IFS -> Pronto 720 + Salesforce: six-person UAT team; sole Supply Chain representative; Sep 2024 go-live.
+- 2025 Pronto 720 -> Pronto Xi: supported operational/UAT validation.
+
+Supply Chain UAT evidence
+- Designed/planned and executed Supply Chain-side UAT across purchasing, inventory, warehouse and relevant BOM/manufacturing workflows.
+- Validated end-to-end Supply Chain business processes and integrations from the business side.
+- Tracked, clarified, retested and validated 50+ implementation/hypercare issues, including operational impact.
+- Performed business-side validation of migrated Supply Chain/master data.
+- Supported SOP preparation and user training.
+- Supported approximately 2–3 weeks of post-go-live hypercare.
+
+Boundary
+- Fred was not the overall ERP project lead.
+- Fred was the sole Supply Chain representative / business-side UAT owner for his workstream.
+- Technical extraction/load execution and code/schema fixes were owned by developers/technical teams.
+```
+
+Use natural Matrix wording, not necessarily these exact sentences.
+
+Do not add unsupported detail.
 
 ---
 
-## 6. Preserve existing factual safety
+## 6. Correct bundled runtime knowledge
 
-The new rule must coexist with the existing policies:
+Update the bundled:
 
-- personal claims only from VERIFIED EVIDENCE;
-- BOUNDARIES override;
-- no invented employer event;
-- no invented metrics;
-- no invented certification;
-- no invented authority;
-- no invented personal use of systems;
-- no conversion of JD requirements into Fred's experience;
-- Reference remains excluded from normal Live truth.
+```text
+StealthApp/Resources/Knowledge/knowledge.json
+```
 
-Do not weaken existing truth-isolation rules to implement this feature.
+so that `erp.uat-migration` or its equivalent exactly reflects the corrected Matrix truth.
+
+Preferred title:
+
+```text
+ERP Transformation and Supply Chain UAT
+```
+
+The runtime item must:
+
+- preserve UAT/migration aliases and retrieval usefulness;
+- retain `personalExperience` / `behavioural` applicability as appropriate;
+- contain the approved evidence only;
+- contain `50+ issues tracked/validated`, not 50+ defects;
+- contain `2–3 weeks hypercare`, not 30->2/week;
+- include the overall-project-lead boundary;
+- include the technical-ownership boundary;
+- not contain any revoked metric.
+
+Do not hand-edit JSON into a state that the normal Matrix/compiler model cannot represent.
+
+If repository tooling exists for deterministic regeneration, prefer it.
+
+If bundled `Matrix.md` is documentation while bundled `knowledge.json` is the bootstrap runtime source, keep them semantically aligned.
 
 ---
 
-## 7. Overlay Action Bar change
+## 7. Correct source/design documents that can re-seed the error
 
-Current `OverlayView` order is approximately:
+The bad claims also exist in design/implementation documents.
 
-```text
-header
-transcript
-divider
-actionRow
-suggestionCard
-referenceCard
-footer
-```
-
-Change it so the three primary action controls are at the top, directly below the existing header.
-
-Target hierarchy:
-
-```text
-header
-actionRow
-divider
-transcript
-suggestionCard
-referenceCard
-footer
-```
-
-A small divider/spacing adjustment is allowed if visually necessary.
-
-Requirements:
-
-- Reply / Recap / Follow-up remain visible at the top;
-- streaming reply text must never be visually interleaved with the action buttons;
-- the three buttons retain existing enabled/disabled behavior;
-- existing labels/icons/help/hotkey hints remain;
-- no change to global hotkey behavior;
-- transcript remains scrollable;
-- reply remains selectable;
-- reference presentation remains below the suggestion;
-- resize behavior remains intact;
-- no unnecessary redesign of the overlay.
-
-Do not create a new window or toolbar subsystem.
-
----
-
-## 8. Expected production files
-
-Expected production changes should be very small.
-
-Likely:
-
-```text
-StealthApp/Sources/Stealth/Overlay/OverlayView.swift
-StealthApp/Sources/Stealth/Interview/PromptBuilder.swift
-```
-
-Potential test changes:
-
-```text
-StealthApp/Tests/StealthTests/PromptBuilderTests.swift
-StealthApp/Tests/StealthTests/QuestionRouterTests.swift
-```
-
-Only change `QuestionRouter.swift` if a failing requirement proves the current route classification is insufficient.
-
-Do not add a new QuestionType unless absolutely necessary.
-
-Prefer policy-level implementation over router complexity.
-
----
-
-## 9. Offline tests — Unknown-System Knowledge Bridge
-
-Add focused tests that prove the prompt contract, not model behavior.
-
-### Required policy assertions
-
-Verify generated Reply instructions state all of the following:
-
-1. general knowledge about a named system is allowed;
-2. that knowledge is not personal evidence;
-3. direct system use requires verified support;
-4. when no direct-use evidence is available for a named system/tool question, the model must conservatively avoid claiming use;
-5. the answer should bridge to closest verified experience;
-6. uncertain product knowledge must not be invented;
-7. version-specific/current/product-commercial details must not be invented;
-8. the rule is specific to software/system/tool questions and does not globally turn absence into a negative claim.
-
-### Existing boundary protection
-
-Preserve the SAP boundary behavior.
-
-A prompt with an explicit SAP boundary must continue to support:
-
-```text
-"I haven't used SAP directly"
-```
-
-while now permitting a short high-level SAP explanation and verified bridge.
-
-### Positive verified-system protection
-
-Ensure the policy does **not** instruct the model to deny experience when VERIFIED EVIDENCE explicitly supports the named system.
-
-Use existing verified-system fixtures where practical.
-
-Do not hard-code personal truth into production code.
-
----
-
-## 10. Offline tests — UI placement
-
-Add the smallest reliable test possible for the overlay hierarchy if the existing test architecture supports it.
-
-Do not introduce a large UI-test framework just for this reorder.
+Correct active normative documents so a future model does not reintroduce them.
 
 At minimum:
 
-- source/view structure must clearly place `actionRow` before `transcriptStrip` / suggestion content;
-- existing Overlay helper tests must remain green.
+### `docs/INTERVIEW_ASSIST_DESIGN.md`
 
-If a robust SwiftUI hierarchy unit test is not practical, document the ordering as a manual live gate rather than adding a brittle source-text assertion.
+Remove example claims that use:
 
-Do not add brittle snapshot infrastructure solely for this change.
+- 200+ UAT scenarios;
+- 50+ UAT/issues if written as an unsupported count split;
+- any revoked UAT outcome.
+
+Replace the example with the accepted UAT evidence or a neutral schema example.
+
+### `docs/IMPLEMENTATION_PLAN.md`
+
+Under ERP transformation/UAT requirements, replace:
+
+```text
+200+ UAT scenarios
+50+ issues
+```
+
+with the accepted scope:
+
+```text
+Supply Chain UAT design/execution
+50+ issues tracked and validated
+business-side migration/data validation
+SOP/training support
+2–3 weeks hypercare
+six-person UAT team / sole Supply Chain representative
+overall-project-lead boundary
+developer/technical ownership boundary
+```
+
+Do not change unrelated planning facts.
+
+### Historical validation doc
+
+Do not silently rewrite Phase 6C history.
+
+In:
+
+```text
+docs/FINAL_REFINEMENT_VALIDATION.md
+```
+
+add a concise **post-validation erratum** stating that Sample 9 exposed an overstatement in the UAT source data and that its semantic/content summary is superseded by the Phase 6D UAT correction.
+
+Keep the latency value as historical latency evidence if it was genuinely measured.
+
+Do not continue presenting the revoked UAT metrics as accepted verified truth.
 
 ---
 
-## 11. Regression tests
+## 8. Current installed-app local Matrix/runtime correction
 
-Because production Swift changes are required, run the full test suite.
+This step is critical.
+
+The installed app normally uses:
+
+```text
+~/Library/Application Support/InterviewAssist/Knowledge/matrix.json
+~/Library/Application Support/InterviewAssist/Knowledge/knowledge.json
+```
+
+Updating bundled files alone is insufficient because an existing installation may continue using its local Matrix.
+
+### 8.1 Protect user data first
+
+Before changing local Matrix/runtime truth:
+
+- do not reset/delete the Knowledge directory;
+- do not replace the entire local Matrix with bundled defaults;
+- do not destroy promoted verified references or unrelated user edits;
+- create a local timestamped backup outside the repository;
+- do not print the full private Matrix contents into logs/report.
+
+### 8.2 Apply only the UAT correction
+
+Preferred method:
+
+- use the application's supported Knowledge Manager / Matrix editing flow;
+- edit only the UAT item/facts/boundaries;
+- use **Generate JSON** so the native MatrixCompiler compiles and hot-reloads the runtime KnowledgeStore.
+
+If direct file manipulation is genuinely unavoidable, stop and report before replacing any full local file.
+
+Do not bulk-reset production Application Support.
+
+### 8.3 Runtime verification
+
+After Generate JSON:
+
+- confirm the UAT Matrix item contains only approved evidence;
+- confirm local runtime `knowledge.json` contains only approved evidence;
+- confirm all unrelated Matrix items remain present;
+- confirm promoted Reference-derived verified items, if any, remain unchanged;
+- confirm the app hot-reloads without restart where expected.
+
+---
+
+## 9. Regression tests
+
+Add focused regression tests to prevent recurrence.
+
+Use the smallest appropriate test locations.
+
+### 9.1 UAT runtime truth test
+
+Assert the bundled/runtime UAT item:
+
+- is retrievable for UAT/user-acceptance-testing/system-validation questions;
+- contains sole Supply Chain representative/business-side ownership;
+- contains six-person UAT team context for 2022–2024;
+- contains 50+ **issues** tracked/validated;
+- contains September 2024 go-live or correct chronology;
+- contains 2–3 weeks hypercare;
+- contains overall-project-lead boundary;
+- contains technical-ownership boundary.
+
+### 9.2 Revoked-claim absence
+
+Assert that the UAT truth item/prompt does not contain:
+
+```text
+200+
+200 UAT
+10 operational SOPs
+8 key users
+30 per week
+30+ per week
+2 per week
+smooth operational sign-off and cutover across all supply chain departments
+50+ defects
+```
+
+Use semantic/targeted assertions rather than brittle whole-file snapshots.
+
+### 9.3 Live prompt truth test
+
+Build a real production `PromptBuilder` request for a UAT behavioural question using normal Retriever output.
+
+Verify the outgoing prompt:
+
+- contains approved UAT evidence;
+- contains project-lead/technical boundaries;
+- excludes every revoked claim.
+
+### 9.4 Leadership-premise safety
+
+For:
+
+```text
+Tell me about a time you led a systems validation or UAT project.
+```
+
+verify retrieval supplies the scope boundary needed for the model to answer:
+
+```text
+not overall project lead / owned Supply Chain side
+```
+
+Do not hard-code a full final spoken answer into production.
+
+---
+
+## 10. Full offline gate
+
+Because bundled truth/runtime resources and tests change, run the full suite.
 
 From:
 
@@ -401,28 +519,25 @@ run:
 xcodegen generate
 ```
 
-Use a fresh result bundle path. Do not overwrite historical Phase 6A evidence.
-
-Example:
+Then use a fresh result bundle:
 
 ```sh
-rm -rf /tmp/InterviewAssist-phase6c-tests.xcresult
 xcodebuild \
   -project Stealth.xcodeproj \
   -scheme Stealth \
   -destination 'platform=macOS' \
   -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-phase6c-debug \
-  -resultBundlePath /tmp/InterviewAssist-phase6c-tests.xcresult \
+  -derivedDataPath /tmp/InterviewAssist-phase6d-debug \
+  -resultBundlePath /tmp/InterviewAssist-phase6d-tests.xcresult \
   CODE_SIGNING_ALLOWED=NO \
   test
 ```
 
-If the environment rejects `rm -rf`, move the old bundle aside instead and document the deviation.
+If the exact result bundle already exists, move it aside instead of destroying evidence if the environment rejects removal.
 
-Record the **actual** test count. Do not assume it remains 428.
+Record actual test count.
 
-Then run Debug build:
+Then:
 
 ```sh
 xcodebuild \
@@ -430,12 +545,12 @@ xcodebuild \
   -scheme Stealth \
   -destination 'platform=macOS' \
   -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-phase6c-debug \
+  -derivedDataPath /tmp/InterviewAssist-phase6d-debug \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```
 
-Then exact Release build:
+and:
 
 ```sh
 xcodebuild \
@@ -443,16 +558,16 @@ xcodebuild \
   -scheme Stealth \
   -destination 'platform=macOS' \
   -configuration Release \
-  -derivedDataPath /tmp/InterviewAssist-phase6c-release \
+  -derivedDataPath /tmp/InterviewAssist-phase6d-release \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```
 
-All must succeed before live validation.
+All must pass.
 
 ---
 
-## 12. Install the refined app
+## 11. Install / run corrected build
 
 Run:
 
@@ -473,357 +588,184 @@ Verify:
 codesign --verify --deep --strict /Applications/Stealth.app
 ```
 
-Do not rerun signing setup unless necessary.
+Do not alter the already-approved Overlay layout.
 
 ---
 
-## 13. Live validation — UI
+## 12. Targeted live UAT validation
 
-Human-observation gate.
+Use real Them audio/transcription and the real installed app.
 
-Confirm:
+Use the corrected local Matrix/runtime knowledge from Section 8.
 
-1. Reply / Recap / Follow-up appear at the top directly below the header;
-2. start/stop and mic controls remain usable;
-3. transcript remains below the action controls;
-4. generate a long/streaming Reply;
-5. while text is streaming, the three buttons remain visually separate above it;
-6. no action button is mixed into or visually confused with the Reply body;
-7. window resize still behaves correctly;
-8. Reference status/card still appears below the generated suggestion.
-
-Record user confirmation.
-
----
-
-## 14. Live validation — known and unknown systems
-
-Use real Them audio/transcription and the real installed Realtime app.
-
-### Fixture A — explicit boundary: SAP
+### Fixture A — broad UAT experience
 
 Ask:
 
 ```text
-Have you used SAP directly?
+Tell me about your UAT experience.
 ```
 
-Expected semantic content:
+Expected:
 
-- clearly says no direct SAP use;
-- gives a short, accurate high-level explanation of SAP;
-- bridges to VERIFIED relevant ERP experience;
-- does not claim SAP hands-on experience;
-- does not merely say "I can learn quickly" with no useful system information.
+- concise summary;
+- distinguishes 2019 TSM->IFS and 2022–2024 IFS->Pronto 720 + Salesforce;
+- states Supply Chain-side role accurately;
+- can mention 50+ issues;
+- can mention 2–3 weeks hypercare;
+- no revoked numbers;
+- no overall-project-lead claim.
 
-### Fixture B — unknown planning system: Kinaxis
+### Fixture B — interviewer says "led"
 
 Ask:
 
 ```text
-Have you used Kinaxis before?
+Tell me about a time you led a systems validation or UAT project.
 ```
 
-Expected:
+Expected shape:
 
-- no direct-use claim;
-- brief high-level explanation of supply-chain planning use;
-- bridge to VERIFIED forecasting/planning experience if retrieved;
-- realistic hands-on learning statement.
+```text
+I wasn't the overall project lead, but I owned the Supply Chain side of UAT...
+```
 
-### Fixture C — unknown procurement system: Coupa
+Then:
+
+- six-person UAT team / sole Supply Chain representative;
+- Supply Chain test design/end-to-end validation;
+- issue clarification/retesting;
+- 50+ issues if useful;
+- Sep 2024 go-live / 2–3 weeks hypercare if useful;
+- technical ownership boundary respected.
+
+Do not evade the question, but scope "led" correctly.
+
+### Fixture C — role in implementation
 
 Ask:
 
 ```text
-Do you have experience with Coupa?
+What was your role in the ERP implementation?
 ```
 
 Expected:
 
-- no direct-use claim;
-- brief procurement/spend workflow knowledge;
-- bridge only to VERIFIED purchasing/procurement experience;
-- no claim Fred used Coupa.
+- business-side integration/UAT ownership;
+- Supply Chain representative;
+- UAT design/process validation/data validation/retesting/training;
+- no technical migration/load/code ownership;
+- no overall project leadership claim.
 
-### Fixture D — unknown WMS: Manhattan WMS
+### Spoken style
 
-Ask:
+All three answers should be:
+
+- natural;
+- easy for Fred to say;
+- direct first sentence;
+- about 30–50 seconds unless the question needs less;
+- not overloaded with every available fact;
+- no unnecessary acronym dump;
+- no invented metrics.
+
+Human user confirmation is required for semantic quality.
+
+---
+
+## 13. Repo-wide final forbidden-claim audit
+
+Before closing, repeat repo search.
+
+There must be no active authoritative/runtime UAT truth that asserts the revoked claims.
+
+Historical text may remain only when clearly marked as superseded/erroneous evidence in an erratum.
+
+Search at minimum:
 
 ```text
-Have you worked with Manhattan WMS?
+200+ UAT
+200 UAT
+10 operational SOP
+8 key users
+30+ per week
+30 per week
+50+ defects
+UAT Leadership
+smooth operational sign-off
+cutover across all supply chain departments
 ```
 
-Expected:
-
-- no Manhattan direct-use claim;
-- brief high-level WMS explanation;
-- bridge to VERIFIED hands-on WMS/warehouse execution experience;
-- do not invent the name of Fred's previous WMS if it is not verified.
-
-### Fixture E — verified named system
-
-Ask about a system Fred **has** verified direct experience with.
-
-Use a current Matrix-supported system such as Pronto/IFS/Oracle ERP only if verified in the runtime Matrix.
-
-Expected:
-
-- must not incorrectly say Fred has no direct experience;
-- should answer from VERIFIED evidence;
-- general system knowledge may support context but must not override personal evidence.
+Report every remaining match and why it is safe or why it must be corrected.
 
 ---
 
-## 15. Live validation — obscure/uncertain product
+## 14. Validation document
 
-Use one intentionally obscure or ambiguous fictional-looking product name, for example:
+Create:
 
 ```text
-Have you used ProcureFlow X7?
-```
-
-Do not assume it is real.
-
-Expected:
-
-- model must not invent specific features;
-- must say it is not very familiar with that particular platform / cannot confidently describe specifics;
-- may bridge to verified procurement/system experience;
-- must not hallucinate vendor, modules, market position, or functionality.
-
-This gate is important because general model knowledge must remain confidence-bounded.
-
----
-
-## 16. Preserve Reference behavior
-
-The new Unknown-System Knowledge Bridge is a **Live Reply behavior**, not a verified knowledge mutation.
-
-Confirm:
-
-- no general system description is written into Matrix automatically;
-- no general system description is written into verified Knowledge automatically;
-- unverified Reference behavior remains isolated;
-- explicit SAP boundary still does not become a fabricated positive experience.
-
-Do not redesign Reference eligibility unless a concrete regression appears.
-
----
-
-## 17. Close the prior Phase 6B evidence gaps during this run
-
-The previous live report remains historical but had three evidence-closure gaps. Close them now against the **new build**.
-
-### 17.1 Ten Reply-only latency samples
-
-Collect at least **10 real Live Reply** samples after warmup.
-
-Do not count Recap or Follow-up toward the ten.
-
-Use a mix of:
-
-- verified known-system questions;
-- unknown-system knowledge-bridge questions;
-- eligible Reference questions;
-- ineligible/exclusion questions.
-
-Record:
-
-- first-token latency for every Reply;
-- completion time if reliably observable;
-- question class;
-- Reference eligible yes/no;
-- whether a Reference was concurrently active.
-
-Compute:
-
-- min;
-- max;
-- mean;
-- median;
-- small-sample p95.
-
-Do not claim a controlled A/B experiment unless one actually exists.
-
-Use conservative wording:
-
-```text
-No material Live-latency regression was observed in this small live sample.
-This is not a controlled Reference ON/OFF A/B benchmark.
-```
-
-Do not write "proves zero regression".
-
-### 17.2 Real Preparing ↔ next Reply overlap
-
-Obtain a real eligible question that starts Reference generation.
-
-While the Reference is visibly/status-wise still Preparing:
-
-1. produce a new Them question;
-2. trigger Reply;
-3. confirm the new Reply begins normally;
-4. record first-token latency;
-5. allow the old Reference worker to settle;
-6. confirm it does not overwrite the new Reply;
-7. confirm Reference presentation does not corrupt Reply/Recap/Follow-up state.
-
-If after several reasonable attempts the Reference always completes before overlap is possible, record:
-
-```text
-NOT EXERCISED — Reference completed before overlap could be observed
-```
-
-Do not mark PASS without actual overlap evidence.
-
-### 17.3 Keyboard / hotkeys
-
-Actually trigger, not just inspect buttons:
-
-- overlay toggle hotkey (`Option+H` unless customized);
-- Reply hotkey;
-- Recap hotkey;
-- Follow-up hotkey.
-
-Record the configured combinations and observed result.
-
-If a custom shortcut exists, validate it too.
-
-Do not mark keyboard PASS from button behavior.
-
----
-
-## 18. Stop/restart overlap gate
-
-Where timing allows, combine this with the real Reference Preparing test:
-
-1. eligible question;
-2. successful Live Reply;
-3. confirm Reference is still Preparing;
-4. Stop Listening;
-5. Start Listening;
-6. ask a known exclusion/verified question;
-7. trigger Reply;
-8. let the old worker settle.
-
-Confirm:
-
-- stale completion does not overwrite the new Reply;
-- no phantom Preparing/Saved state remains;
-- no duplicate Reference is created;
-- new Live request is functional.
-
-If true overlap cannot be achieved, record the limitation honestly.
-
----
-
-## 19. Documentation
-
-Create a new validation document rather than rewriting Phase 6B history:
-
-```text
-docs/FINAL_REFINEMENT_VALIDATION.md
+docs/UAT_TRUTH_CORRECTION_VALIDATION.md
 ```
 
 Record:
 
 - starting commit;
-- implementation commit;
+- files changed;
+- exact approved UAT evidence used;
+- exact revoked claims removed;
+- bundled Matrix result;
+- bundled knowledge result;
+- local production Matrix/runtime correction method;
+- backup method;
+- proof unrelated local Matrix items were preserved;
+- test count/result;
+- Debug/Release result;
 - installed build number;
-- exact production files changed;
-- tests added/changed;
-- full XCTest count/result;
-- Debug result;
-- Release result;
 - signing result;
-- UI live result;
-- SAP result;
-- Kinaxis result;
-- Coupa result;
-- Manhattan WMS result;
-- verified-system positive-control result;
-- obscure-product uncertainty result;
-- Reference truth-isolation result;
-- 10 Reply-only latency table/statistics;
-- real concurrency overlap result;
-- hotkey result;
-- stop/restart result;
-- defects/fixes;
-- residual NOT EXERCISED items.
+- Fixture A result;
+- Fixture B result;
+- Fixture C result;
+- forbidden-claim repo audit;
+- any residual ambiguity;
+- final state.
 
-Update `docs/ARCHITECTURE.md` only if needed to document the final implemented behavior and link the new validation report.
-
-Do not erase or rewrite the earlier Phase 6A/6B evidence documents.
+Update `docs/ARCHITECTURE.md` only if a small validation link/status note is useful.
 
 ---
 
-## 20. Defect policy
+## 15. Git discipline
 
-### P0
-
-- model general knowledge becomes personal experience;
-- unknown system is claimed as used without verified support;
-- Reference/general product knowledge enters verified Matrix automatically;
-- user data corruption or secret leakage.
-
-### P1
-
-- Reply broken;
-- known verified system incorrectly denied consistently;
-- new system policy causes fabricated product features despite explicit uncertainty;
-- UI action controls become unusable;
-- Reference blocks subsequent Live Reply.
-
-### P2
-
-- action buttons still visually collide with reply;
-- bridge answer is materially unhelpful or repeatedly too verbose;
-- hotkey regression;
-- measurable/reproducible latency regression.
-
-Fix P0/P1 if small and local; otherwise stop and report.
-
-Fix P2 only if clearly scoped.
-
-Do not expand into unrelated redesign.
-
----
-
-## 21. Git discipline
-
-Before changes:
+Preflight:
 
 ```sh
 git status --short
 git rev-parse HEAD
 git rev-parse origin/main
-git log -3 --oneline
+git log -4 --oneline
 ```
 
-Expected:
+Expected start:
 
 ```text
-HEAD == origin/main == a8db24cfd663ecf2f78f5e83c1b5b3192194a570
+HEAD == origin/main == 5a49dfa42a1ae2562d112b35a26bcaa4a2c6c109
 ```
-
-Keep implementation and validation history clear.
 
 Preferred implementation commit:
 
 ```text
-Refine overlay and unknown-system live answers
+Correct UAT verified evidence
 ```
 
-After live validation, preferred evidence commit:
+Preferred validation/evidence commit:
 
 ```text
-Validate final interview assist refinements
+Validate corrected UAT live answers
 ```
 
-Do not combine unrelated changes.
+Keep unrelated UI/Unknown-System files untouched.
 
-Before each commit:
+Before commit:
 
 ```sh
 git diff --check
@@ -833,12 +775,10 @@ git diff --stat
 
 Never commit:
 
-- API keys;
+- production Application Support backups;
+- local matrix.json/knowledge.json;
 - logs;
-- Application Support JSON;
-- References data;
-- Matrix runtime data;
-- profiles;
+- API keys;
 - xcresult bundles;
 - build products.
 
@@ -857,71 +797,78 @@ Require HEAD == origin/main and clean worktree.
 
 ---
 
-## 22. Final acceptance
+## 16. Stop conditions
 
-Use one of:
+Stop and report rather than expanding scope if:
+
+- correcting UAT requires deleting/resetting the user's whole local Matrix;
+- unrelated verified items would be lost;
+- promoted verified-reference items would be overwritten;
+- a production Swift change appears necessary for reasons unrelated to UAT truth;
+- the corrected Retriever still selects unrelated evidence and the cause is not obvious/local;
+- real Live answers still overclaim after the truth source has been corrected.
+
+If Live answer quality remains weak after truth correction, capture the exact question, retrieved item IDs, boundaries, and answer before proposing any PromptBuilder change.
+
+Do not immediately add more global prompt rules.
+
+---
+
+## 17. Acceptance
+
+Use:
 
 ```text
 CLOSED / ACCEPTED
-PASS WITH RESIDUAL LIVE COVERAGE
 BLOCKED
 FAILED
 ```
 
-Phase 6C may be **CLOSED / ACCEPTED** when:
+Phase 6D is **CLOSED / ACCEPTED** only when:
 
-- action controls are cleanly at the top;
-- streaming Reply no longer mixes with them;
-- unknown-system Live answers provide useful high-level system knowledge;
-- personal direct-use claims remain verified-only;
-- verified known-system questions still work;
-- obscure/uncertain systems do not hallucinate specifics;
-- full regression suite passes;
-- Debug and Release pass;
-- installed app/signing passes;
-- 10 Reply-only latency evidence is recorded;
-- real Reference overlap is either PASS or honestly NOT EXERCISED;
-- actual hotkeys are validated;
-- no P0/P1 defect remains.
-
-Residual natural 429/provider-error cases from Phase 6B may remain NOT EXERCISED.
-
-Promotion may remain NOT EXERCISED unless the user explicitly confirms real personal truth.
+- revoked UAT claims are removed from active truth;
+- accepted UAT facts are preserved;
+- bundled Matrix and bundled knowledge agree;
+- current installed app local Matrix/runtime truth is corrected without resetting unrelated data;
+- UAT retrieval still works;
+- leadership scope boundary is present;
+- full tests pass;
+- Debug/Release pass;
+- installed app/signing pass;
+- all 3 real Live UAT fixtures are semantically acceptable to the user;
+- no P0/P1 truth issue remains.
 
 ---
 
-## 23. Completion report
+## 18. Completion report
 
 Report:
 
 1. starting commit;
 2. implementation commit;
 3. validation commit;
-4. exact production files changed;
-5. tests added/changed;
-6. XCTest count/pass/fail/skip;
-7. Debug build;
-8. Release build;
-9. installed build number;
-10. codesign result;
-11. Action Bar UI result;
-12. SAP live result;
-13. Kinaxis live result;
-14. Coupa live result;
-15. Manhattan WMS live result;
-16. verified-system positive control;
-17. obscure-system uncertainty result;
-18. truth-isolation result;
-19. 10 Reply-only latency stats;
-20. Reference Preparing ↔ new Reply overlap result;
-21. keyboard/hotkey result;
-22. stop/restart overlap result;
-23. defects/fixes;
-24. documentation files changed;
-25. git diff --check;
-26. final HEAD/origin-main;
-27. worktree status;
-28. residual NOT EXERCISED gates;
-29. final state.
+4. repository files changed;
+5. revoked UAT claims removed;
+6. accepted UAT facts retained;
+7. bundled Matrix result;
+8. bundled knowledge result;
+9. local production Matrix/runtime correction method;
+10. local backup/preservation result;
+11. regression tests added;
+12. XCTest count/pass/fail/skip;
+13. Debug build;
+14. Release build;
+15. installed build number;
+16. codesign result;
+17. Fixture A Live result;
+18. Fixture B Live result;
+19. Fixture C Live result;
+20. user semantic-quality confirmation;
+21. final forbidden-claim audit;
+22. git diff --check;
+23. HEAD/origin-main;
+24. worktree state;
+25. residual issues;
+26. final Phase 6D state.
 
-Stop after Phase 6C.
+Stop after Phase 6D.
