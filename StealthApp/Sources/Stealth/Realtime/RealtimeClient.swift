@@ -20,7 +20,9 @@ final class RealtimeClient: NSObject, ObservableObject {
         case failed(String)
     }
 
-    @Published private(set) var state: ConnectionState = .disconnected
+    @Published private(set) var state: ConnectionState = .disconnected {
+        didSet { onStateChanged?() }
+    }
 
     /// Which side of the conversation this client transcribes.
     let speaker: Speaker
@@ -41,6 +43,7 @@ final class RealtimeClient: NSObject, ObservableObject {
     var onSuggestionDelta: ((String) -> Void)?
     var onSuggestionDone: (() -> Void)?
     var onError: ((String) -> Void)?
+    var onStateChanged: (() -> Void)?
 
     private let log = Logger(subsystem: "com.stealth.app", category: "realtime")
     private var task: URLSessionWebSocketTask?
@@ -49,10 +52,27 @@ final class RealtimeClient: NSObject, ObservableObject {
 
     // Tracks which response is a user-requested suggestion vs. background activity.
     private var pendingSuggestionResponseID: String?
+    private var pendingRequestID: String?
+    private var hasSuggestionText = false
     private var suggestionRequestedAt: DispatchTime?
+    private var connectionTimeout: Task<Void, Never>?
+    private var suggestionTimeout: Task<Void, Never>?
+    private var reconnectTask: Task<Void, Never>?
+    private var reconnectAttempts = 0
+    private var wantsConnection = false
+    private var connectionGeneration = UUID()
 
-    // Set during an intentional disconnect so the receive-loop failure is silent.
-    private var isClosing = false
+    #if DEBUG
+    /// Tests capture outgoing events without opening sockets or loading credentials.
+    var debugSendEvent: (([String: Any]) -> Void)?
+    func debugSetState(_ value: ConnectionState) { state = value }
+    func debugExpireSuggestion() { suggestionDidTimeOut() }
+    func debugFailConnection(reconnect: Bool = false) {
+        wantsConnection = reconnect
+        failConnection("Test connection lost")
+    }
+    var debugReconnectAttempts: Int { reconnectAttempts }
+    #endif
 
     func setTone(_ tone: ReplyTone) { self.tone = tone }
 
@@ -60,7 +80,15 @@ final class RealtimeClient: NSObject, ObservableObject {
 
     func connect() {
         guard state != .connected, state != .connecting else { return }
+        wantsConnection = true
+        reconnectAttempts = 0
+        openConnection()
+    }
+
+    private func openConnection() {
+        closeTransport()
         guard let apiKey = KeychainStore.load() else {
+            wantsConnection = false
             state = .failed("No API key. Open Settings and paste your OpenAI key.")
             onError?("No API key set.")
             return
@@ -78,19 +106,72 @@ final class RealtimeClient: NSObject, ObservableObject {
         // Do NOT start receiving yet — wait for `didOpenWithProtocol`.
         // Calling receive() before the socket is open throws POSIX 57
         // ("Socket is not connected") and tears the connection down.
-        isClosing = false
         DebugLog.log("[\(speaker.rawValue)] connect(): resuming task")
+        let generation = connectionGeneration
+        connectionTimeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            guard let self, self.connectionGeneration == generation else { return }
+            self.failConnection("Connection timed out.")
+        }
         task.resume()
     }
 
     func disconnect() {
-        // Mark intentional close so the in-flight receive failure is ignored
-        // instead of surfacing "Socket is not connected" to the user.
-        isClosing = true
+        wantsConnection = false
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        closeTransport()
+        clearSuggestion()
+        state = .disconnected
+    }
+
+    private func closeTransport() {
+        connectionGeneration = UUID()
+        connectionTimeout?.cancel()
+        connectionTimeout = nil
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
+        session?.invalidateAndCancel()
         session = nil
-        state = .disconnected
+    }
+
+    private func clearSuggestion() {
+        suggestionTimeout?.cancel()
+        suggestionTimeout = nil
+        pendingRequestID = nil
+        pendingSuggestionResponseID = nil
+        suggestionRequestedAt = nil
+        hasSuggestionText = false
+    }
+
+    private func failSuggestion(_ message: String) {
+        clearSuggestion()
+        onError?(message)
+    }
+
+    private func failConnection(_ message: String, retry: Bool = true) {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        closeTransport()
+        failSuggestion(message)
+        guard wantsConnection, retry, reconnectAttempts < 5 else {
+            state = .failed(message)
+            return
+        }
+        let delay = 1 << reconnectAttempts
+        reconnectAttempts += 1
+        state = .connecting
+        reconnectTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard let self, self.wantsConnection else { return }
+            self.openConnection()
+        }
+    }
+
+    private func suggestionDidTimeOut() {
+        guard pendingRequestID != nil else { return }
+        // Reopen the socket so a late response cannot collide with a manual retry.
+        failConnection("Answer timed out. Reconnecting; press Reply to retry when connected.")
     }
 
     /// Builds the `session.update` payload (GA schema): a realtime session with
@@ -183,15 +264,19 @@ final class RealtimeClient: NSObject, ObservableObject {
 
     /// Transport-level request to generate a text suggestion using explicit instructions and input text.
     func requestSuggestion(instructions: String, inputText: String) {
+        guard pendingRequestID == nil else { return }
         guard state == .connected else {
             onError?("Not connected yet.")
             return
         }
+        let requestID = "suggestion_" + UUID().uuidString
         let event: [String: Any] = [
+            "event_id": requestID,
             "type": "response.create",
             "response": [
                 "output_modalities": ["text"],
                 "instructions": instructions,
+                "metadata": ["request_id": requestID],
                 "input": [[
                     "type": "message",
                     "role": "user",
@@ -199,8 +284,15 @@ final class RealtimeClient: NSObject, ObservableObject {
                 ]],
             ],
         ]
-        pendingSuggestionResponseID = "pending"
+        pendingRequestID = requestID
+        pendingSuggestionResponseID = nil
+        hasSuggestionText = false
         suggestionRequestedAt = DispatchTime.now()
+        suggestionTimeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            guard let self, self.pendingRequestID == requestID else { return }
+            self.suggestionDidTimeOut()
+        }
         send(event)
     }
 
@@ -231,46 +323,45 @@ final class RealtimeClient: NSObject, ObservableObject {
     // MARK: - Send / receive plumbing
 
     private func send(_ json: [String: Any]) {
-        guard let task else { return }
+        #if DEBUG
+        if let debugSendEvent { debugSendEvent(json); return }
+        #endif
+        guard let task else {
+            failConnection("Connection unavailable.")
+            return
+        }
         guard let data = try? JSONSerialization.data(withJSONObject: json),
               let string = String(data: data, encoding: .utf8)
-        else { return }
+        else { failSuggestion("Could not encode the request."); return }
         task.send(.string(string)) { [weak self] error in
             if let error {
                 Task { @MainActor in
-                    self?.log.error("WS send error: \(error.localizedDescription, privacy: .public)")
+                    guard let self, self.task === task else { return }
+                    self.failConnection(error.localizedDescription)
                 }
             }
         }
     }
 
     private func receiveLoop() {
-        task?.receive { [weak self] result in
-            guard let self else { return }
-            switch result {
-            case .failure(let error):
-                Task { @MainActor in
-                    if self.isClosing {
-                        // Expected teardown after disconnect() — stay quiet.
-                        DebugLog.log("[\(self.speaker.rawValue)] receive ended (intentional close)")
-                        return
-                    }
-                    DebugLog.log("[\(self.speaker.rawValue)] receiveLoop FAILURE: \(error.localizedDescription)")
-                    self.state = .failed(error.localizedDescription)
-                    self.onError?(error.localizedDescription)
+        guard let task else { return }
+        task.receive { [weak self] result in
+            Task { @MainActor in
+                guard let self, self.task === task else { return }
+                switch result {
+                case .failure(let error):
+                    self.failConnection(error.localizedDescription)
+                case .success(let message):
+                    if case let .string(text) = message { self.handleEvent(text) }
+                    if self.task === task { self.receiveLoop() }
                 }
-            case .success(let message):
-                if case let .string(text) = message {
-                    Task { @MainActor in self.handleEvent(text) }
-                }
-                self.receiveLoop()
             }
         }
     }
 
     // MARK: - Event handling
 
-    private func handleEvent(_ text: String) {
+    func handleEvent(_ text: String) {
         guard let data = text.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = obj["type"] as? String
@@ -288,6 +379,9 @@ final class RealtimeClient: NSObject, ObservableObject {
             configureSession()
 
         case "session.updated":
+            connectionTimeout?.cancel()
+            connectionTimeout = nil
+            reconnectAttempts = 0
             state = .connected
             DebugLog.log("STATE = connected")
 
@@ -301,41 +395,79 @@ final class RealtimeClient: NSObject, ObservableObject {
             }
 
         // --- Suggestion text streaming back ---
+        case "response.created":
+            guard let response = obj["response"] as? [String: Any],
+                  matchesPendingRequest(response) else { return }
+            pendingSuggestionResponseID = response["id"] as? String
+
         case "response.text.delta", "response.output_text.delta":
+            guard pendingRequestID != nil,
+                  let responseID = obj["response_id"] as? String,
+                  responseID == pendingSuggestionResponseID else { return }
             if let start = suggestionRequestedAt {
                 let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000.0
                 suggestionRequestedAt = nil
                 InterviewDiagnostics.logFirstTokenLatency(latencyMs: elapsedMs)
             }
-            if let delta = obj["delta"] as? String { onSuggestionDelta?(delta) }
-
-        case "response.done", "response.completed":
-            suggestionRequestedAt = nil
-            if pendingSuggestionResponseID != nil {
-                pendingSuggestionResponseID = nil
-                onSuggestionDone?()
+            if let delta = obj["delta"] as? String {
+                hasSuggestionText = hasSuggestionText || !delta.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                onSuggestionDelta?(delta)
             }
 
+        case "response.done", "response.completed":
+            guard let response = obj["response"] as? [String: Any],
+                  matchesPendingRequest(response) else { return }
+            guard response["status"] as? String == "completed", hasSuggestionText else {
+                let details = response["status_details"] as? [String: Any]
+                let error = details?["error"] as? [String: Any]
+                let status = response["status"] as? String ?? "unknown status"
+                let reason = error?["message"] as? String ?? details?["reason"] as? String
+                    ?? (status == "completed" ? "empty answer" : status)
+                failSuggestion("Answer not completed (\(reason)). Press Reply to retry.")
+                return
+            }
+            clearSuggestion()
+            onSuggestionDone?()
+
         case "error":
-            suggestionRequestedAt = nil
-            pendingSuggestionResponseID = nil
             let err = obj["error"] as? [String: Any]
+            if let eventID = err?["event_id"] as? String,
+               eventID.hasPrefix("suggestion_"), eventID != pendingRequestID { return }
             let message = err?["message"] as? String ?? "Unknown realtime error"
             let code = err?["code"] as? String ?? "?"
             let param = err?["param"] as? String ?? "?"
             DebugLog.log("[\(speaker.rawValue)] REALTIME ERROR code=\(code) param=\(param): \(message)")
             log.error("Realtime error: \(message, privacy: .public)")
-            onError?(message)
+            if state == .connecting {
+                failConnection(message, retry: false)
+            } else {
+                failSuggestion(message)
+            }
 
         default:
             break
         }
+    }
+
+    private func matchesPendingRequest(_ response: [String: Any]) -> Bool {
+        guard let pendingRequestID,
+              let metadata = response["metadata"] as? [String: Any],
+              metadata["request_id"] as? String == pendingRequestID else { return false }
+        return pendingSuggestionResponseID == nil || response["id"] as? String == pendingSuggestionResponseID
     }
 }
 
 // MARK: - URLSessionWebSocketDelegate
 
 extension RealtimeClient: URLSessionWebSocketDelegate {
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let error else { return }
+        Task { @MainActor in
+            guard self.task === task else { return }
+            self.failConnection(error.localizedDescription)
+        }
+    }
+
     nonisolated func urlSession(
         _ session: URLSession,
         webSocketTask: URLSessionWebSocketTask,
@@ -343,6 +475,7 @@ extension RealtimeClient: URLSessionWebSocketDelegate {
     ) {
         // Socket is genuinely open now — safe to start receiving.
         Task { @MainActor in
+            guard self.task === webSocketTask else { return }
             self.log.info("WebSocket opened")
             DebugLog.log("WebSocket OPENED — starting receive loop")
             self.receiveLoop()
@@ -357,9 +490,10 @@ extension RealtimeClient: URLSessionWebSocketDelegate {
     ) {
         let reasonText = reason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
         Task { @MainActor in
-            self.state = .disconnected
+            guard self.task === webSocketTask else { return }
             self.log.info("WebSocket closed: \(closeCode.rawValue)")
             DebugLog.log("WebSocket CLOSED code=\(closeCode.rawValue) reason=\(reasonText)")
+            self.failConnection("Connection closed (\(closeCode.rawValue)).")
         }
     }
 }

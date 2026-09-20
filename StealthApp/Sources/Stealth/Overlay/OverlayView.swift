@@ -81,7 +81,7 @@ struct OverlayView: View {
                     Image(systemName: coordinator.isRunning ? "stop.circle.fill" : "play.circle.fill")
                         .font(.system(size: 12))
                         .foregroundStyle(coordinator.isRunning ? Color.red : Color.green)
-                    Text(coordinator.isRunning ? "Listening" : "Idle")
+                    Text(coordinator.statusMessage)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }

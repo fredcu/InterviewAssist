@@ -22,7 +22,7 @@ final class AppCoordinator: ObservableObject {
 
     let knowledgeStore: KnowledgeStore
     let knowledgeRetriever: KnowledgeRetriever
-    let profileStore = InterviewProfileStore()
+    let profileStore: InterviewProfileStore
     let questionAssembler = QuestionAssembler()
     let questionRouter = QuestionRouter()
     let promptBuilder = PromptBuilder()
@@ -40,10 +40,14 @@ final class AppCoordinator: ObservableObject {
 
     /// When the current listening session began (for the saved history record).
     private var sessionStartedAt: Date?
+    private var lifecycleGeneration = UUID()
+    private var isStarting = false
+    private var isStopping = false
 
     /// Consumed interviewer turn marker (ID is primary, timestamp is rollover fallback).
     private var lastConsumedThemLineID: UUID?
     private var lastConsumedThemAt: Date?
+    private var pendingConsumedMarker: (id: UUID, at: Date)?
 
     enum PendingRetrievalDisposition: Equatable {
         case commit(PreviousRetrievalContext)
@@ -60,11 +64,17 @@ final class AppCoordinator: ObservableObject {
     func resetConsumedMarker() {
         lastConsumedThemLineID = nil
         lastConsumedThemAt = nil
+        pendingConsumedMarker = nil
         pendingRetrievalDisposition = nil
         previousRetrievalContext = nil
     }
 
     private func applyPendingRetrievalDispositionOnSuccess() {
+        if let marker = pendingConsumedMarker {
+            lastConsumedThemLineID = marker.id
+            lastConsumedThemAt = marker.at
+        }
+        pendingConsumedMarker = nil
         switch pendingRetrievalDisposition {
         case .commit(var context):
             let text = suggestion.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -75,6 +85,13 @@ final class AppCoordinator: ObservableObject {
         case .none:
             break
         }
+        pendingRetrievalDisposition = nil
+    }
+
+    private func failSuggestion(_ message: String) {
+        statusMessage = "Error: \(message)"
+        suggestion.fail(message)
+        pendingConsumedMarker = nil
         pendingRetrievalDisposition = nil
     }
 
@@ -122,9 +139,7 @@ final class AppCoordinator: ObservableObject {
         applyPendingRetrievalDispositionOnSuccess()
     }
     func debugSimulateSuggestionError(_ message: String) {
-        statusMessage = "Error: \(message)"
-        suggestion.fail(message)
-        pendingRetrievalDisposition = nil
+        failSuggestion(message)
     }
     var debugDisableRealtimeSend: Bool = false
     #endif
@@ -146,8 +161,9 @@ final class AppCoordinator: ObservableObject {
         didSet { systemRealtime.setTone(tone) }
     }
 
-    init(knowledgeStore: KnowledgeStore = KnowledgeStore()) {
+    init(knowledgeStore: KnowledgeStore = KnowledgeStore(), profileStore: InterviewProfileStore? = nil) {
         self.knowledgeStore = knowledgeStore
+        self.profileStore = profileStore ?? InterviewProfileStore()
         self.knowledgeRetriever = KnowledgeRetriever(store: knowledgeStore)
         if case .failed(let reason) = knowledgeStore.state {
             self.statusMessage = "Knowledge warning: \(reason)"
@@ -166,6 +182,12 @@ final class AppCoordinator: ObservableObject {
         }
 
         for client in [systemRealtime, micRealtime] {
+            client.onStateChanged = { [weak self, weak client] in
+                if let client, client.state != .connected {
+                    self?.transcript.clearPartial(client.speaker)
+                }
+                self?.updateListeningStatus()
+            }
             client.onTranscriptDelta = { [weak self] delta, speaker in
                 self?.transcript.appendDelta(delta, speaker: speaker)
             }
@@ -188,49 +210,91 @@ final class AppCoordinator: ObservableObject {
             guard let self = self else { return }
             self.suggestion.finish()
             self.applyPendingRetrievalDispositionOnSuccess()
+            self.updateListeningStatus()
         }
         systemRealtime.onError = { [weak self] message in
-            guard let self = self else { return }
-            self.statusMessage = "Error: \(message)"
-            self.suggestion.fail(message)
-            self.pendingRetrievalDisposition = nil
+            self?.failSuggestion(message)
+        }
+        systemAudio.onError = { [weak self] message in
+            guard let self else { return }
+            self.lifecycleGeneration = UUID()
+            self.isRunning = false
+            self.systemRealtime.disconnect()
+            self.micRealtime.disconnect()
+            self.mic.stop()
+            self.transcript.clearPartial(.them)
+            self.transcript.clearPartial(.you)
+            self.failSuggestion(message)
         }
     }
 
     // MARK: - Lifecycle
 
     func start() async {
-        guard !isRunning else { return }
+        guard !isRunning, !isStarting, !isStopping else { return }
         hasAPIKey = KeychainStore.load() != nil
         guard hasAPIKey else {
             statusMessage = "No API key — open Settings."
             return
         }
-        resetConsumedMarker()
+        isStarting = true
+        defer { isStarting = false }
+        lifecycleGeneration = UUID()
+        let generation = lifecycleGeneration
+        isRunning = true
+        if sessionStartedAt == nil {
+            resetConsumedMarker()
+            sessionStartedAt = Date()
+        }
         statusMessage = "Connecting…"
-        sessionStartedAt = Date()
         systemRealtime.setTone(tone)
-        systemRealtime.connect()
-        if micEnabled { micRealtime.connect() }
 
         await systemAudio.start()
+        guard lifecycleGeneration == generation else { return }
         if let err = systemAudio.lastError {
-            statusMessage = err
+            isRunning = false
+            mic.stop()
+            systemRealtime.disconnect()
+            micRealtime.disconnect()
+            failSuggestion(err)
             return
         }
+        systemRealtime.connect()
         if micEnabled {
+            micRealtime.connect()
             mic.start()   // mic failure is non-fatal — system audio still works
         }
 
-        isRunning = true
-        statusMessage = mic.isCapturing ? "Listening (you + them)" : "Listening (them only)"
+        updateListeningStatus()
+    }
+
+    private func updateListeningStatus() {
+        guard isRunning else { return }
+        switch systemRealtime.state {
+        case .connected:
+            guard systemAudio.isCapturing else {
+                statusMessage = "Audio unavailable — restart listening."
+                return
+            }
+            if micEnabled && (!mic.isCapturing || micRealtime.state != .connected) {
+                statusMessage = "Listening (them only) — microphone unavailable or connecting."
+            } else {
+                statusMessage = micEnabled ? "Listening (you + them)" : "Listening (them only)"
+            }
+        case .connecting:
+            statusMessage = "Connecting / reconnecting…"
+        case .disconnected:
+            statusMessage = "Disconnected — press Reply to reconnect."
+        case .failed(let reason):
+            statusMessage = "Disconnected: \(reason) — press Reply to reconnect."
+        }
     }
 
     /// Turn the user's mic on/off, live if a session is running. Disconnecting the
     /// "You" realtime session when muted avoids an idle socket and stray state.
     func toggleMic() {
         micEnabled.toggle()
-        guard isRunning else { return }
+        guard isRunning, !isStarting else { return }
         if micEnabled {
             micRealtime.connect()
             mic.start()
@@ -239,15 +303,19 @@ final class AppCoordinator: ObservableObject {
             micRealtime.disconnect()
             transcript.clearPartial(.you)
         }
-        statusMessage = mic.isCapturing ? "Listening (you + them)" : "Listening (them only)"
+        updateListeningStatus()
     }
 
     func stop() async {
-        await systemAudio.stop()
+        guard !isStopping else { return }
+        isStopping = true
+        defer { isStopping = false }
+        lifecycleGeneration = UUID()
+        isRunning = false
         mic.stop()
         systemRealtime.disconnect()
         micRealtime.disconnect()
-        isRunning = false
+        await systemAudio.stop()
 
         // Archive this session's transcript, then clear the live view.
         if let startedAt = sessionStartedAt {
@@ -278,10 +346,21 @@ final class AppCoordinator: ObservableObject {
         guard !suggestion.isLoading else {
             return
         }
+        #if DEBUG
+        let bypassConnectionCheck = debugDisableRealtimeSend
+        #else
+        let bypassConnectionCheck = false
+        #endif
+        if !bypassConnectionCheck && systemRealtime.state != .connected {
+            failSuggestion("Not connected. Reconnecting; press Reply again when connected.")
+            systemRealtime.connect()
+            return
+        }
 
         if mode != .reply {
             pendingRetrievalDisposition = nil
             suggestion.begin(mode: mode)
+            statusMessage = "Generating \(mode.label.lowercased())…"
             systemRealtime.requestSuggestion(context: transcript.recentContext(), mode: mode)
             return
         }
@@ -366,10 +445,10 @@ final class AppCoordinator: ObservableObject {
             roleContextChars: request.roleContextChars
         )
 
-        lastConsumedThemLineID = latestThemLine.id
-        lastConsumedThemAt = latestThemLine.at
+        pendingConsumedMarker = (latestThemLine.id, latestThemLine.at)
 
         suggestion.begin(mode: .reply)
+        statusMessage = "Generating reply…"
         #if DEBUG
         if debugDisableRealtimeSend {
             return

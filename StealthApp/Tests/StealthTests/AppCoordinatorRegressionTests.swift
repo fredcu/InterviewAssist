@@ -12,7 +12,11 @@ final class AppCoordinatorRegressionTests: XCTestCase {
         let knowledgeURL = stealthAppDir.appendingPathComponent("Resources/Knowledge/knowledge.json")
         let data = try Data(contentsOf: knowledgeURL)
         let store = KnowledgeStore(jsonData: data)
-        coordinator = AppCoordinator(knowledgeStore: store)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let profiles = InterviewProfileStore(persistence: InterviewProfilePersistence(baseDirectory: directory))
+        coordinator = AppCoordinator(knowledgeStore: store, profileStore: profiles)
         coordinator.isRunning = true
         coordinator.debugDisableRealtimeSend = true
     }
@@ -36,6 +40,104 @@ final class AppCoordinatorRegressionTests: XCTestCase {
         // Guard should block: no new request sent, status message updated
         XCTAssertEqual(coordinator.statusMessage, "No new interviewer question detected yet.")
         XCTAssertEqual(coordinator.debugLastConsumedThemLineID, firstLineID)
+    }
+
+    func testFailedReplyCanRetrySameQuestionWithoutCommittingPartialAnswer() {
+        coordinator.transcript.commit("What ERP systems have you used?", speaker: .them)
+        let questionID = coordinator.transcript.lines.last?.id
+        coordinator.requestSuggestion()
+        coordinator.debugSimulateSuggestionDelta("A partial answer")
+        coordinator.debugSimulateSuggestionError("Network lost")
+        XCTAssertNil(coordinator.debugLastConsumedThemLineID)
+        XCTAssertNil(coordinator.debugPreviousRetrievalContext)
+        XCTAssertFalse(coordinator.suggestion.isLoading)
+
+        coordinator.requestSuggestion()
+        XCTAssertTrue(coordinator.suggestion.isLoading)
+        XCTAssertEqual(coordinator.suggestion.text, "")
+        XCTAssertNil(coordinator.suggestion.error)
+        coordinator.debugSimulateSuggestionDelta("I have used Pronto and IFS.")
+        coordinator.debugSimulateSuggestionDone()
+        XCTAssertEqual(coordinator.debugLastConsumedThemLineID, questionID)
+        XCTAssertEqual(coordinator.debugPreviousRetrievalContext?.completedAnswerText, "I have used Pronto and IFS.")
+    }
+
+    func testCompletionDoesNotConsumeQuestionThatArrivedWhileStreaming() {
+        coordinator.transcript.commit("What ERP systems have you used?", speaker: .them)
+        let firstID = coordinator.transcript.lines.last?.id
+        coordinator.requestSuggestion()
+        // Repeated hotkey while loading must leave the original request intact.
+        coordinator.requestSuggestion()
+        coordinator.transcript.commit("What was your role?", speaker: .them)
+        let secondID = coordinator.transcript.lines.last?.id
+        coordinator.debugSimulateSuggestionDone()
+        XCTAssertEqual(coordinator.debugLastConsumedThemLineID, firstID)
+        coordinator.requestSuggestion()
+        XCTAssertTrue(coordinator.suggestion.isLoading)
+        coordinator.debugSimulateSuggestionDone()
+        XCTAssertEqual(coordinator.debugLastConsumedThemLineID, secondID)
+    }
+
+    func testTransportFailureAndAudioFailureKeepQuestionAvailable() {
+        coordinator.transcript.commit("What ERP systems have you used?", speaker: .them)
+        coordinator.requestSuggestion()
+        coordinator.systemRealtime.debugFailConnection()
+        XCTAssertFalse(coordinator.suggestion.isLoading)
+        XCTAssertNil(coordinator.debugLastConsumedThemLineID)
+        XCTAssertTrue(coordinator.statusMessage.contains("Disconnected"))
+
+        coordinator.systemAudio.onError?("Audio capture stopped")
+        XCTAssertFalse(coordinator.isRunning)
+        XCTAssertEqual(coordinator.transcript.lines.count, 1)
+        XCTAssertNil(coordinator.debugLastConsumedThemLineID)
+        XCTAssertEqual(coordinator.systemRealtime.state, .disconnected)
+        XCTAssertTrue(coordinator.statusMessage.contains("Audio capture stopped"))
+    }
+
+    func testConnectingStateIsVisibleAndDoesNotConsumeQuestion() {
+        coordinator.debugDisableRealtimeSend = false
+        coordinator.systemRealtime.debugSetState(.connecting)
+        coordinator.transcript.commit("What ERP systems have you used?", speaker: .them)
+        XCTAssertTrue(coordinator.statusMessage.contains("Connecting"))
+        coordinator.requestSuggestion()
+        XCTAssertFalse(coordinator.suggestion.isLoading)
+        XCTAssertNil(coordinator.debugLastConsumedThemLineID)
+        XCTAssertNil(coordinator.debugPendingRetrievalDisposition)
+        coordinator.systemRealtime.disconnect()
+    }
+
+    func testFailedServerResponseThenSuccessfulRetryThroughProductionCallbacks() throws {
+        coordinator.debugDisableRealtimeSend = false
+        let client = coordinator.systemRealtime
+        client.debugSetState(.connected)
+        var outgoing: [String: Any] = [:]
+        client.debugSendEvent = { outgoing = $0 }
+        defer { client.disconnect() }
+        coordinator.transcript.commit("What ERP systems have you used?", speaker: .them)
+        let questionID = coordinator.transcript.lines.last?.id
+
+        func emit(_ event: [String: Any]) throws {
+            client.handleEvent(String(decoding: try JSONSerialization.data(withJSONObject: event), as: UTF8.self))
+        }
+        for status in ["failed", "cancelled", "incomplete", "completed"] {
+            coordinator.requestSuggestion()
+            XCTAssertTrue(coordinator.suggestion.isLoading)
+            let request = try XCTUnwrap(outgoing["response"] as? [String: Any])
+            let metadata = try XCTUnwrap(request["metadata"] as? [String: String])
+            let response: [String: Any] = ["id": status, "status": status, "metadata": metadata]
+            try emit(["type": "response.created", "response": response])
+            try emit(["type": "response.output_text.delta", "response_id": status, "delta": "I have used Pronto."])
+            try emit(["type": "response.done", "response": response])
+            XCTAssertFalse(coordinator.suggestion.isLoading)
+            if status == "completed" {
+                XCTAssertEqual(coordinator.debugLastConsumedThemLineID, questionID)
+                XCTAssertEqual(coordinator.debugPreviousRetrievalContext?.completedAnswerText, "I have used Pronto.")
+            } else {
+                XCTAssertNil(coordinator.debugLastConsumedThemLineID)
+                XCTAssertNil(coordinator.debugPreviousRetrievalContext)
+                XCTAssertNil(coordinator.debugPendingRetrievalDisposition)
+            }
+        }
     }
 
     func testTwoDifferentQuestionsUnder8SecondsApart() {
@@ -80,7 +182,10 @@ final class AppCoordinatorRegressionTests: XCTestCase {
 
         coordinator.requestSuggestion(mode: .reply)
 
-        // Marker must have advanced through the latest chunk (chunk 2)
+        // A request does not consume the question until completion.
+        XCTAssertEqual(coordinator.debugLastConsumedThemAt, t0)
+        coordinator.debugSimulateSuggestionDone()
+        // Marker advances through the latest chunk (chunk 2).
         let latestThemLine = coordinator.transcript.lines.last { $0.speaker == .them }
         XCTAssertEqual(coordinator.debugLastConsumedThemLineID, latestThemLine?.id)
         XCTAssertEqual(coordinator.debugLastConsumedThemAt, t2)
@@ -105,6 +210,8 @@ final class AppCoordinatorRegressionTests: XCTestCase {
         let newLine = coordinator.transcript.lines.last
 
         coordinator.requestSuggestion(mode: .reply)
+        XCTAssertEqual(coordinator.debugLastConsumedThemLineID, evictedID)
+        coordinator.debugSimulateSuggestionDone()
         XCTAssertEqual(coordinator.debugLastConsumedThemLineID, newLine?.id)
         XCTAssertEqual(coordinator.debugLastConsumedThemAt, t1)
     }
@@ -304,9 +411,8 @@ final class AppCoordinatorRegressionTests: XCTestCase {
         XCTAssertNotNil(coordinator.debugPreviousRetrievalContext, "If Q2 fails, Q1 context remains intact")
         XCTAssertTrue(coordinator.debugPreviousRetrievalContext?.itemIDs.contains("erp.serial-truncation") == true)
 
-        // Retry Q2 and succeed
+        // Retry Q2 without requiring the interviewer to repeat it.
         let t2 = t1.addingTimeInterval(5)
-        coordinator.transcript.commit("How would you manage fatigue risk in a rail environment?", speaker: .them, now: t2)
         coordinator.requestSuggestion(mode: .reply)
         XCTAssertEqual(coordinator.debugPendingRetrievalDisposition, .clearPreviousOnSuccess)
         coordinator.debugSimulateSuggestionDelta("I approach safety by following fatigue risk management protocols.")
@@ -330,4 +436,3 @@ final class AppCoordinatorRegressionTests: XCTestCase {
         )
     }
 }
-

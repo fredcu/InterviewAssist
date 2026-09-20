@@ -14,11 +14,13 @@ final class AudioCaptureManager: NSObject, ObservableObject {
 
     /// Called on a background queue with PCM16 mono 24kHz audio chunks.
     var onPCM16: ((Data) -> Void)?
+    var onError: ((String) -> Void)?
 
     private let log = Logger(subsystem: "com.stealth.app", category: "audio")
     private var stream: SCStream?
     private var converter: AVAudioConverter?
     private var pcmBufferCount = 0
+    private var captureGeneration = UUID()
     private let outputQueue = DispatchQueue(label: "com.stealth.audio.output")
 
     private lazy var targetFormat: AVAudioFormat = {
@@ -32,6 +34,8 @@ final class AudioCaptureManager: NSObject, ObservableObject {
 
     func start() async {
         guard !isCapturing else { return }
+        captureGeneration = UUID()
+        let generation = captureGeneration
         lastError = nil
         do {
             // Pick the main display as the capture surface. We discard video frames;
@@ -39,6 +43,7 @@ final class AudioCaptureManager: NSObject, ObservableObject {
             let content = try await SCShareableContent.excludingDesktopWindows(
                 false, onScreenWindowsOnly: false
             )
+            guard captureGeneration == generation else { return }
             guard let display = content.displays.first else {
                 throw CaptureError.noDisplay
             }
@@ -58,13 +63,21 @@ final class AudioCaptureManager: NSObject, ObservableObject {
 
             let stream = SCStream(filter: filter, configuration: cfg, delegate: self)
             try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: outputQueue)
-            try await stream.startCapture()
-
             self.stream = stream
+            try await stream.startCapture()
+            guard captureGeneration == generation else {
+                try? await stream.stopCapture()
+                return
+            }
+
             self.isCapturing = true
             log.info("System audio capture started")
             DebugLog.log("AUDIO capture started OK")
         } catch {
+            guard captureGeneration == generation else { return }
+            self.stream = nil
+            self.converter = nil
+            self.isCapturing = false
             lastError = humanReadable(error)
             log.error("Capture start failed: \(error.localizedDescription, privacy: .public)")
             DebugLog.log("AUDIO capture FAILED: \(error.localizedDescription)")
@@ -72,13 +85,14 @@ final class AudioCaptureManager: NSObject, ObservableObject {
     }
 
     func stop() async {
+        captureGeneration = UUID()
         guard let stream else { return }
-        do { try await stream.stopCapture() } catch {
-            log.error("Stop failed: \(error.localizedDescription, privacy: .public)")
-        }
         self.stream = nil
         self.converter = nil
         self.isCapturing = false
+        do { try await stream.stopCapture() } catch {
+            log.error("Stop failed: \(error.localizedDescription, privacy: .public)")
+        }
         log.info("System audio capture stopped")
     }
 
@@ -145,8 +159,13 @@ final class AudioCaptureManager: NSObject, ObservableObject {
 extension AudioCaptureManager: SCStreamDelegate {
     nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {
         Task { @MainActor in
+            guard self.stream === stream else { return }
+            self.captureGeneration = UUID()
             self.lastError = self.humanReadable(error)
+            self.stream = nil
+            self.converter = nil
             self.isCapturing = false
+            self.onError?(self.lastError ?? error.localizedDescription)
         }
     }
 }
@@ -158,7 +177,10 @@ extension AudioCaptureManager: SCStreamOutput {
         of type: SCStreamOutputType
     ) {
         guard type == .audio, sampleBuffer.isValid else { return }
-        Task { @MainActor in self.handleAudio(sampleBuffer) }
+        Task { @MainActor in
+            guard self.stream === stream, self.isCapturing else { return }
+            self.handleAudio(sampleBuffer)
+        }
     }
 }
 
