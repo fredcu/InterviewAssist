@@ -73,18 +73,16 @@ public actor ReferenceWorker {
         isMutating = true
         defer { isMutating = false }
 
-        let normalizedQ = ReferenceDeduplicator.normalizeQuestion(question)
-        guard let existingIndex = currentDocument.references.firstIndex(where: {
-            ReferenceDeduplicator.matches(
-                reference: $0,
-                kind: kind,
-                route: route,
-                profileID: profileID,
-                normalizedQuestion: normalizedQ
-            )
-        }) else {
+        guard let duplicate = ReferenceDeduplicator.findDuplicate(
+            in: currentDocument.references,
+            kind: kind,
+            route: route,
+            profileID: profileID,
+            questionText: question
+        ), let existingIndex = currentDocument.references.firstIndex(where: { $0.id == duplicate.id }) else {
             throw ReferenceStoreError.duplicateNotFound
         }
+        let normalizedQ = ReferenceDeduplicator.normalizeQuestion(question)
 
         var existing = currentDocument.references[existingIndex]
         existing.occurrenceCount = min(existing.occurrenceCount + 1, ReferenceValidator.maxOccurrenceCount)
@@ -122,16 +120,16 @@ public actor ReferenceWorker {
         isMutating = true
         defer { isMutating = false }
 
+        try ReferenceValidator.validateReference(candidate)
+
         let normalizedQ = ReferenceDeduplicator.normalizeQuestion(candidate.originalQuestion)
-        if let existingIndex = currentDocument.references.firstIndex(where: {
-            ReferenceDeduplicator.matches(
-                reference: $0,
-                kind: candidate.kind,
-                route: candidate.route,
-                profileID: candidate.profileID,
-                normalizedQuestion: normalizedQ
-            )
-        }) {
+        if let duplicate = ReferenceDeduplicator.findDuplicate(
+            in: currentDocument.references,
+            kind: candidate.kind,
+            route: candidate.route,
+            profileID: candidate.profileID,
+            questionText: candidate.originalQuestion
+        ), let existingIndex = currentDocument.references.firstIndex(where: { $0.id == duplicate.id }) {
             // Duplicate found: update count and timestamps rather than inserting a duplicate record
             var existing = currentDocument.references[existingIndex]
             existing.occurrenceCount = min(existing.occurrenceCount + 1, ReferenceValidator.maxOccurrenceCount)
