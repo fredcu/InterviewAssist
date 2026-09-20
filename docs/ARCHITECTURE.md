@@ -208,7 +208,7 @@ An unverified Reference becomes runtime truth only through explicit verification
 3. `MatrixStore` compiles and prevalidates the candidate, atomically persists Matrix/runtime knowledge, and activates it in `KnowledgeStore`.
 4. The Reference status/linkage is updated as cleanup after verified runtime activation. If that cleanup fails, the verified Matrix truth remains active and the status update can be retried without rebuilding it.
 
-These concepts remain distinct: VERIFIED knowledge is allowed personal truth; BOUNDARY is verified negative/limiting truth; an unverified Reference is preparation material only; a promoted Reference is an ordinary verified Matrix item. Offline validation is recorded in [UNVERIFIED_REFERENCE_VALIDATION.md](UNVERIFIED_REFERENCE_VALIDATION.md); installed-app, provider, latency, visual, and semantic-quality checks remain separate live gates.
+These concepts remain distinct: VERIFIED knowledge is allowed personal truth; BOUNDARY is verified negative/limiting truth; an unverified Reference is preparation material only; a promoted Reference is an ordinary verified Matrix item. Offline validation is recorded in [UNVERIFIED_REFERENCE_VALIDATION.md](UNVERIFIED_REFERENCE_VALIDATION.md); live installed-app, provider traffic, latency, visual, and semantic-quality evidence is recorded in [UNVERIFIED_REFERENCE_LIVE_VALIDATION.md](UNVERIFIED_REFERENCE_LIVE_VALIDATION.md).
 
 ## Build & signing
 
