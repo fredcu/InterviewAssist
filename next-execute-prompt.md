@@ -1,65 +1,253 @@
-# Next Execute Prompt — Gemini 3.8 Flash Phase 3: Post-Success Live Reference Integration + Overlay
+# Next Execute Prompt — Gemini 3.8 Flash Phase 3 Hardening
 
 ## Objective
 
-Implement **Phase 3 only** of the approved Unverified Reference / Prep Knowledge feature.
+Perform one **small Phase 3 hardening pass only** before Phase 4.
 
-Current accepted baseline:
-
-```text
-e729ab4b86cac3fa6dbcba05135978c5b4193628
-Clarify reference safety boundaries
-```
-
-Authoritative documents:
-
-- `docs/UNVERIFIED_REFERENCE_DESIGN.md`
-- `docs/UNVERIFIED_REFERENCE_IMPLEMENTATION_PLAN.md`
-
-Phases 1 and 2 are now frozen.
-
-This phase integrates the already-approved Reference subsystem into the Live interview flow **without adding latency to the Live answer path**.
-
-The feature goal is interview performance:
+Current implementation baseline:
 
 ```text
-Live Reply first
-→ successful non-empty completion
-→ optional background Reference generation
-→ save UNVERIFIED Reference
-→ lightweight overlay status / read-only view
+44a3caeb6f22a3fa3eba4506464f6e58305f2842
+Enqueue references only after successful live replies
 ```
 
-Do not implement Knowledge Manager browsing, Verify, Delete UI, or Matrix promotion in this phase.
+Phase 3 architecture is accepted.
+
+Do not start Phase 4.
+
+Do not modify Knowledge Manager or Matrix.
+
+This pass fixes:
+
+1. promoted-reference overlay semantics;
+2. missing production Realtime failure regressions for eligible Reference questions;
+3. missing frozen-Live-state tests for Reference failure/cancellation;
+4. optional completed-job bookkeeping cleanup if it can be done without changing semantics.
 
 ---
 
-## 1. Implementation Agent
+## 1. Fix promoted-reference overlay semantics
 
-This task is for **Gemini 3.8 Flash**.
+Current Phase 3 overlay always shows:
 
-Implement one bounded Phase 3 commit only.
+```text
+Reference saved · Unverified
+```
 
-Do not redesign Router, Retriever, PromptBuilder, Realtime, Reference generator, or persistence.
+and ReferenceDetailView always shows:
 
-If a true architecture blocker appears, stop and report it rather than broadening scope.
+```text
+UNVERIFIED — AI-generated from verified background — for preparation only
+```
+
+This is wrong when ReferenceStore dedupe resolves to an existing record whose:
+
+```swift
+status == .promoted
+```
+
+A promoted Reference means a user-confirmed edited version already exists in verified Matrix knowledge.
+
+However, the Reference record itself may still contain the original AI-generated draft. Therefore do NOT label that draft as VERIFIED.
+
+Required semantics:
+
+### Unverified record
+
+Header:
+
+```text
+Reference saved · Unverified
+```
+
+Detail warning:
+
+```text
+UNVERIFIED — AI-generated from verified background — for preparation only
+```
+
+### Promoted record
+
+Header wording equivalent to:
+
+```text
+Reference already promoted
+```
+
+Detail banner wording equivalent to:
+
+```text
+A verified edited version exists in Knowledge.
+This view shows the original AI-generated reference draft.
+```
+
+Do not call the original draft “verified”.
+
+Do not call the verified Matrix version “unverified”.
+
+Keep Phase 3 read-only.
+
+No Verify/Delete controls.
+
+ReferenceDetailView may derive display state from `reference.status`.
+
+OverlayView may resolve the stored Reference from referenceStore before choosing label.
+
+Do not add new status enum cases.
+
+Do not modify ReferenceModels.
 
 ---
 
-## 2. Expected Production Changes
+## 2. Add production Realtime failure regression coverage for an eligible question
 
-Modify:
+Current ReferenceCoordinator tests mainly use:
 
-- `StealthApp/Sources/Stealth/Stores/AppCoordinator.swift`
+```swift
+debugSimulateSuggestionError(...)
+```
+
+That is useful but insufficient.
+
+Add tests using the real RealtimeClient production callback/correlation path for a question that is actually Reference-eligible.
+
+Use an eligible behavioural question such as:
+
+```text
+Tell me about a time you handled an industrial relations dispute on the docks.
+```
+
+The exact wording may change if needed to guarantee current Router/Retriever eligibility, but the test must first assert:
+
+```swift
+coordinator.debugHasPendingReferenceContext == true
+```
+
+Then drive real Realtime events through:
+
+- response.created
+- optional output_text.delta
+- response.done
+
+Cover at minimum:
+
+```text
+status = failed
+status = cancelled
+status = incomplete
+```
+
+For each, assert:
+
+- suggestion.isLoading == false
+- pending Reference context cleared
+- generator call count == 0
+- ReferenceStore remains unchanged
+- consumed marker did not advance
+- same interviewer question remains retryable
+- no stale Reference presentation appears
+
+Also cover a transport/connection failure path for an eligible question, using the existing production debug transport failure helper if available.
+
+Do not alter RealtimeClient production code.
+
+---
+
+## 3. Frozen Live state — Reference generation failure
+
+Add an explicit test proving that once Live Reply itself succeeds, a later Reference generation failure cannot change Live state.
+
+Scenario:
+
+1. eligible question;
+2. Live reply succeeds with non-empty answer;
+3. capture:
+   - suggestion.text
+   - suggestion.mode
+   - suggestion.error
+   - suggestion.isLoading
+   - lastConsumedThemLineID
+   - lastConsumedThemAt
+   - previousRetrievalContext
+   - pendingRetrievalDisposition
+4. fake Reference generator returns failure, for example `.timeout`;
+5. wait for Reference job to settle;
+6. assert all captured Live fields are unchanged;
+7. only Reference presentation changes to `.failed`.
+
+Do not let Reference failure write coordinator.statusMessage in a way that masks Live connection/listening state.
+
+---
+
+## 4. Frozen Live state — Reference cancellation/preemption
+
+Add an explicit test proving cancellation/preemption of an already-running Reference job cannot corrupt the completed Q1 Live state.
+
+Scenario:
+
+1. Q1 eligible;
+2. Q1 Live succeeds;
+3. Reference generator suspends;
+4. capture Q1 completed Live state:
+   - consumed marker
+   - previousRetrievalContext
+   - suggestion.text
+   - suggestion.mode
+   - suggestion.error
+   - suggestion.isLoading
+5. Q2 arrives;
+6. accepted Q2 Reply preempts Q1 Reference without awaiting;
+7. assert Q1 committed marker/context are still exactly what they were immediately before Q2 request processing, except for legitimate new Q2 pending state;
+8. Q1 Reference cancellation does not blank or alter Q1 suggestion text before Q2 suggestion.begin legitimately replaces it.
+
+Be precise about point-in-time assertions so the test does not confuse expected Q2 Live-state changes with forbidden Reference-cancellation changes.
+
+A simpler equivalent test is acceptable if it cleanly isolates the cancellation function and proves cancellation itself changes only Reference-owned state.
+
+---
+
+## 5. Clear completed Reference job bookkeeping if safe
+
+Current successful/failed Reference completion may leave:
+
+- referenceTask
+- activeReferenceJobID
+
+non-nil until the next cancellation/preemption.
+
+This is not currently a correctness bug, but it makes state less explicit.
+
+If it can be done safely, after a current matching Reference job reaches terminal success/failure:
+
+- set `referenceTask = nil`
+- set `activeReferenceJobID = nil`
+
+Only do this when the terminal callback still matches the active job/epoch.
+
+Do not change:
+
+- saved/failed presentation
+- stale completion protection
+- admitted persistence semantics
+
+If this introduces awkward task self-reference or weakens stale checks, do not force it; report why it was intentionally left unchanged.
+
+---
+
+## 6. Scope
+
+Expected production changes:
+
 - `StealthApp/Sources/Stealth/Overlay/OverlayView.swift`
-
-Add:
-
 - `StealthApp/Sources/Stealth/Reference/ReferenceDetailView.swift`
+- `StealthApp/Sources/Stealth/Stores/AppCoordinator.swift` only if needed for safe terminal bookkeeping
 
-You may add a small private/helper type in AppCoordinator.swift or ReferenceDetailView.swift if needed.
+Expected test changes:
 
-Do not modify production code in:
+- `StealthApp/Tests/StealthTests/ReferenceCoordinatorRegressionTests.swift`
+- `StealthApp/Tests/StealthTests/AppCoordinatorRegressionTests.swift` if useful for production Realtime callback coverage
+
+Do NOT modify:
 
 - RealtimeClient.swift
 - PromptBuilder.swift
@@ -72,787 +260,76 @@ Do not modify production code in:
 - ReferenceStore.swift
 - ReferencePersistence.swift
 - ReferenceModels.swift
-- MatrixStore.swift
-- MatrixPersistence.swift
-- MatrixCompiler.swift
-- EditableMatrixDocument.swift
+- Matrix code
 - KnowledgeManagerView.swift
-- InterviewProfile persistence/editor code
+- Interview Profile production code
 - Config.swift
 - run.sh
-- Info.plist
 
-No Phase 4 or Phase 5 code.
+No Phase 4 code.
 
----
+No Verify/Delete.
 
-## 3. AppCoordinator Dependencies
-
-Add retained dependencies to AppCoordinator:
-
-```swift
-let referenceStore: ReferenceStore
-private let referenceGenerator: any ReferenceGenerating
-```
-
-Update initializer so both are injectable.
-
-Recommended shape:
-
-```swift
-init(
-    knowledgeStore: KnowledgeStore = KnowledgeStore(),
-    profileStore: InterviewProfileStore? = nil,
-    referenceStore: ReferenceStore? = nil,
-    referenceGenerator: (any ReferenceGenerating)? = nil
-)
-```
-
-Production defaults may use:
-
-```swift
-ReferenceStore()
-ReferenceGenerator()
-```
-
-Tests must inject:
-
-- in-memory / fake `ReferencePersisting` through ReferenceStore;
-- fake `ReferenceGenerating`.
-
-Existing AppCoordinator regression tests must not start real Reference HTTP or write real Application Support.
-
-Do not create a second coordinator.
+No Matrix promotion.
 
 ---
 
-## 4. Reference Presentation State
+## 7. Required tests
 
-Add an AppCoordinator-owned independent presentation state.
+Add or extend tests for:
 
-Recommended:
+### Promoted overlay/detail semantics
 
-```swift
-enum ReferencePresentation: Equatable {
-    case idle
-    case preparing(attemptID: UUID)
-    case saved(attemptID: UUID, referenceID: UUID)
-    case failed(attemptID: UUID, message: String)
-}
-```
+- unverified record -> Unverified wording
+- promoted record -> promoted wording
+- promoted detail clearly says verified edited version exists elsewhere and current view is original AI draft
+- original promoted draft is never labelled VERIFIED
 
-Publish it independently:
+### Production Realtime failure path
 
-```swift
-@Published private(set) var referencePresentation: ReferencePresentation = .idle
-```
+Eligible Reference question +:
 
-Reference state must never mutate:
+- failed response.done
+- cancelled response.done
+- incomplete response.done
+- transport/connection failure
 
-- `SuggestionStore.text`
-- `SuggestionStore.mode`
-- `SuggestionStore.error`
-- `SuggestionStore.isLoading`
-- Live consumed marker
-- pendingConsumedMarker
-- pendingRetrievalDisposition
-- previousRetrievalContext
-- RealtimeClient request/response correlation
-
-Reference errors are **Reference-only** errors.
-
-Do not put Reference errors into `statusMessage` if doing so would replace the important Live connection/listening state.
-
----
-
-## 5. Pending Reference Context
-
-Add a private immutable snapshot type, for example:
-
-```swift
-private struct PendingReferenceContext: Sendable
-```
-
-It must capture at Live request time:
-
-- attemptID
-- original question text
-- ReferenceRoute
-- QuestionRoute if needed locally
-- ReferenceKind
-- ReferenceGapReason
-- verifiedEvidence
-- verifiedOutcomes
-- verifiedBridges
-- grouped ReferenceGenerationCandidate values
-- boundaries
-- sourceKnowledgeItemIDs
-- sourceBoundaryItemIDs
-- immutable ActiveInterviewContext snapshot or equivalent compact fields
-- the interviewer consumed-marker ID/time associated with this Live request
-
-It must not contain a full JD.
-
-It must not retain mutable Retriever/Transcript state as its source of truth.
-
-The completed Live answer is added only after successful Live completion.
-
-### Source mapping
-
-Use the already-retrieved `RetrievedKnowledge` from the Live request. Do not retrieve again later.
-
-For grouped candidates:
-
-```swift
-retrieved.exampleCandidates
-→ ReferenceGenerationCandidate
-```
-
-Preserve candidate boundaries; do not flatten different candidates into one synthetic factual event.
-
-For source knowledge IDs:
-
-- use retrieved item IDs relevant to the snapshot;
-- exclude `profile.core` from personal provenance;
-- keep max bounds compatible with Phase 2 generator.
-
-For source boundary IDs:
-
-- derive from source item IDs whose current KnowledgeItem is boundary-backed / `isBoundary == true`;
-- preserve all boundary constraints supplied to the generator;
-- explicit boundary-trigger cases should already be ineligible via ReferenceEligibilityEvaluator.
-
-Role/profile context is relevance context only.
-
----
-
-## 6. Eligibility Timing
-
-For Reply only, after:
-
-```text
-assemble
-→ route
-→ retrieve
-```
-
-evaluate:
-
-```swift
-ReferenceEligibilityEvaluator.evaluate(
-    question: assembled,
-    route: route,
-    retrieved: retrieved,
-    knowledgeAvailable: ...
-)
-```
-
-`knowledgeAvailable` is true only when KnowledgeStore is ready.
-
-If eligibility is nil:
-
-- do not create PendingReferenceContext;
-- normal Live behavior remains unchanged.
-
-If eligible:
-
-- create the immutable pending snapshot before Live streaming begins;
-- do **not** call ReferenceGenerator yet;
-- do **not** access disk;
-- do **not** encode Reference JSON;
-- do **not** wait on ReferenceStore.
-
-Reference work must not enter the Live request latency path.
-
-Recap and Follow-up do not create Reference eligibility.
-
----
-
-## 7. Live Success Gate
-
-Reference generation may start only after the existing Live suggestion completes successfully and has a **non-empty final answer**.
-
-The existing successful Live behavior must remain first and authoritative:
-
-```text
-suggestion.finish()
-→ commit consumed marker
-→ apply pending retrieval disposition
-→ update normal listening status
-```
-
-Then, and only then, consider starting Reference work.
-
-Do not start Reference generation on:
-
-- failed response
-- cancelled response
-- incomplete response
-- timeout
-- transport error
-- empty successful response
-- audio failure
-- connection failure
-
-Every Live failure path must clear that attempt's pending Reference snapshot.
-
-A Retry of the same interviewer question must be able to succeed later and then generate at most one saved Reference, subject to exact dedupe.
-
----
-
-## 8. Suppress Stale Post-Success Generation When a Newer Completed Interviewer Line Already Exists
-
-This is mandatory.
-
-Scenario:
-
-```text
-Q1 interviewer line
-→ Reply for Q1 starts streaming
-→ interviewer asks Q2 before Q1 answer finishes
-→ Q2 completed Them line is already in transcript
-→ Q1 Live answer finishes
-```
-
-Expected:
-
-- Q1 Live success still commits its normal consumed marker and retrieval context;
-- **do not start Q1 Reference generation**, because the interview has already moved on and Live performance for Q2 is now higher priority;
-- Q2 remains available for the next Reply.
-
-Use the immutable consumed marker snapshot and current completed transcript lines to detect a newer completed `.them` line.
-
-Do not use partial transcript alone for this suppression.
-
-Do not consume or delete Q2.
-
-Add a direct regression test.
-
----
-
-## 9. Background Reference Job State
-
-Add private job state such as:
-
-```swift
-private var pendingReferenceContext: PendingReferenceContext?
-private var referenceTask: Task<Void, Never>?
-private var activeReferenceJobID: UUID?
-private var referenceEpoch = UUID()
-```
-
-Names may differ, but semantics must be explicit.
-
-Only one active optional Reference generation job is needed in v1.
-
-### Start
-
-On eligible successful Live completion:
-
-1. capture the final non-empty Live answer;
-2. create `ReferenceGenerationRequest` from the immutable pending snapshot;
-3. set `referencePresentation = .preparing(attemptID)`;
-4. start a background Task;
-5. immediately return to normal Live behavior.
-
-Do not await generation in the Live completion callback.
-
----
-
-## 10. Preemption Rules
-
-Interview performance always wins.
-
-### Do NOT cancel merely because interviewer speech starts
-
-These events alone do not cancel an already-running Reference:
-
-- `.them` transcript delta
-- new partial Them transcript
-- new completed Them line by itself
-
-This allows a useful Reference to finish while the interviewer gives a short acknowledgement or begins the next question.
-
-### Cancel/preempt only when a new higher-priority assistant action is actually accepted
-
-Before starting a newly accepted:
-
-- Reply
-- Recap
-- Follow-up
-
-cancel/invalidate an active Reference job **without awaiting cancellation**.
-
-For Reply, cancel only after all guards prove there is an actual new question and the new Live request is about to begin.
-
-A Reply press with:
-
-```text
-No new interviewer question detected yet.
-```
-
-must not destroy useful Reference work.
-
-For Recap/Follow-up, cancel when the action passes the normal running/loading/connection guards and is about to start.
-
-Also cancel/invalidate Reference work on:
-
-- Stop
-- restart/lifecycle invalidation
-- fatal system-audio failure
-- session termination
-- connection teardown when cleanup requires it
-
-Mic-only failure remains nonfatal as today.
-
-Do not await Reference cancellation before starting Live model work.
-
----
-
-## 11. Stale Completion Protection
-
-A fake or real Reference generator may ignore cancellation and return late.
-
-Late/stale completion must not:
-
-- update current Reference overlay state;
-- attach to a newer interviewer question;
-- alter Live suggestion;
-- alter consumed marker;
-- alter previousRetrievalContext.
-
-Use attemptID/jobID/referenceEpoch/lifecycle tokens.
-
-Before:
-
-- starting generation;
-- accepting generated output;
-- admitting store mutation;
-- updating presentation;
-
-validate the current tokens.
-
-### Persistence admission
-
-Once a valid generated result has already been admitted into `ReferenceStore.saveGenerated` before preemption, its atomic save may finish.
-
-That saved old Reference is allowed to remain associated with its original immutable question.
-
-However, a late old save must not overwrite the overlay state for a newer attempt.
-
-Do not build a waiting queue.
-
----
-
-## 12. Constructing UnverifiedReference
-
-After generator returns valid `ReferenceGeneratedContent`, construct an app-owned `UnverifiedReference`.
-
-Required:
-
-- new UUID for a new Reference record;
-- status = `.unverified`;
-- kind from eligibility;
-- title from generated content;
-- originalQuestion from immutable snapshot;
-- associatedQuestions initially empty;
-- ReferenceRoute from immutable route;
-- referenceAnswer from generated content;
-- STAR from generated content;
-- sourceKnowledgeItemIDs from snapshot;
-- sourceBoundaryItemIDs from snapshot;
-- profile metadata from immutable profile snapshot;
-- gapReason from eligibility;
-- occurrenceCount = 1;
-- createdAt / updatedAt / lastSeenAt = same whole-second timestamp;
-- promotedKnowledgeItemID = nil.
-
-Pass it through:
-
-```swift
-await referenceStore.saveGenerated(reference)
-```
-
-ReferenceStore owns exact dedupe.
-
-Do not duplicate dedupe logic in AppCoordinator.
-
-If ReferenceStore merges with an existing exact duplicate, determine the saved/reference row for presentation using the store's exact dedupe lookup after save.
-
-Do not assume the newly-created UUID survived dedupe.
-
----
-
-## 13. Profile Snapshot Semantics
-
-Profile switching after a Live request starts must not change the Reference context for that request.
-
-Example:
-
-```text
-Q1 starts under Profile A
-→ user switches to Profile B
-→ Q1 Live completes
-→ Reference saved
-```
-
-Expected Reference metadata remains Profile A.
-
-If Profile A is later deleted, the saved Reference still retains its historical profile metadata.
-
-Do not re-read active profile during background generation.
-
----
-
-## 14. Reference Store Failure
-
-Reference persistence/generation failure must not fail the interview answer.
-
-Expected:
-
-```text
-Live Reply succeeds
-Reference generation/save fails
-→ Live suggestion remains successful
-→ consumed marker remains committed
-→ previousRetrievalContext remains committed
-→ referencePresentation = failed(...)
-```
-
-Use a short non-sensitive failure message.
-
-Never expose:
-
-- API key
-- Authorization header
-- full model request body
-
-Do not replace coordinator Live connection status.
-
----
-
-## 15. Overlay UX
-
-Extend the existing OverlayView below/after the normal suggestion card.
-
-Reference UI is strictly secondary.
-
-### Preparing
-
-Show compact non-blocking state:
-
-```text
-Preparing reference…
-```
-
-with a small progress indicator.
-
-It must not disable:
-
-- Reply
-- Recap
-- Follow-up
-- Copy
-- Start/Stop
-
-### Saved
-
-Show:
-
-```text
-Reference saved · Unverified
-[View]
-```
-
-### Failed
-
-Show small secondary text:
-
-```text
-Reference unavailable
-```
-
-Optionally include a short safe reason.
-
-Do not show it as the Live suggestion error.
-
-### View
-
-Add/reuse:
-
-```swift
-ReferenceDetailView
-```
-
-In Phase 3 it is read-only.
-
-Inline expansion in the existing overlay only.
-
-Collapsed by default.
-
-Bounded scroll height approximately 220 pt.
-
-Required persistent warning:
-
-```text
-UNVERIFIED — AI-generated from verified background — for preparation only
-```
-
-Display:
-
-- Original Question
-- Reference Answer
-- for STAR: labelled Situation / Task / Action / Result
-
-No Verify button in Phase 3.
-
-No Delete button in Phase 3.
-
-No separate new window.
-
-No Knowledge Manager integration yet.
-
-### Copy behavior
-
-The existing footer Copy action must continue to copy **only**:
-
-```swift
-suggestion.text
-```
-
-Never copy Reference text automatically.
-
----
-
-## 16. Overlay Stale-State Behavior
-
-Clear/collapse old Reference presentation when a new accepted assistant action begins.
-
-But do not cancel a background job merely because new interviewer speech arrives.
-
-If an older already-admitted store save completes after a newer attempt starts:
-
-- stored record may remain;
-- overlay must stay on the newer attempt state.
-
-If Reference record is unavailable/deleted later, View must fail gracefully.
-
----
-
-## 17. Test Infrastructure
-
-Add:
-
-- `StealthApp/Tests/StealthTests/ReferenceCoordinatorRegressionTests.swift`
-
-Extend:
-
-- `StealthApp/Tests/StealthTests/AppCoordinatorRegressionTests.swift`
-
-Existing AppCoordinator test setup must inject:
-
-- in-memory Reference persistence or equivalent test-only fake;
-- fake ReferenceGenerating.
-
-No AppCoordinator test may:
-
-- write real Application Support references.json;
-- use real Keychain for Reference generation;
-- make HTTP calls.
-
-A controlled fake generator must support:
-
-- immediate success;
-- immediate failure;
-- suspend until explicitly released;
-- cancellation observation;
-- intentionally ignore cancellation and complete late.
-
----
-
-## 18. Required Regression Tests — Live Success / Failure
-
-Must prove:
-
-### Successful eligible Live
-
-```text
-eligible question
-→ Live completion with non-empty answer
-→ normal marker/context commit occurs
-→ generator called exactly once after Live success
-→ Reference saved
-→ presentation saved
-```
-
-### Failed Live
-
-For each relevant failure path:
-
-- failed
-- cancelled
-- incomplete
-- timeout / transport failure
-
-Expected:
+All produce:
 
 ```text
 0 generator calls
-0 Reference records
-pending Reference snapshot cleared
-same interviewer question remains retryable
+0 saved Reference records
+no consumed-marker advancement
+question retryable
 ```
 
-### Empty completion
+### Frozen state after Reference failure
 
-Successful completion with empty/whitespace final suggestion:
+Prove Live state unchanged.
 
-- no generator call;
-- no saved Reference.
+### Frozen state after Reference cancellation/preemption
 
-### Retry
+Prove Reference cancellation itself cannot corrupt committed Live state.
 
-```text
-attempt 1 fails
-→ no Reference
-attempt 2 same question succeeds
-→ exactly one generation/save
-```
+### Existing regressions
 
----
+Keep all current Phase 3 tests green:
 
-## 19. Required Regression Tests — Frozen Live State
+- suspended Reference does not block Live
+- interviewer speech alone does not cancel
+- accepted Reply/Recap/Follow-up preempts
+- no-new-question Reply does not cancel
+- stale generator completion does not mutate overlay/store
+- admitted persistence may finish safely
+- newer completed interviewer line suppresses old Reference
+- profile snapshot preserved
+- dedupe winner resolved correctly
 
-Capture these immediately before and after Reference success/failure/cancel:
-
-- consumed marker ID/date
-- pending retrieval disposition
-- previousRetrievalContext
-- suggestion.text
-- suggestion.mode
-- suggestion.error
-- suggestion.isLoading
-- Live Realtime outgoing event state/count where practical
-
-Reference activity must not change them.
-
-The only Reference-owned changes are:
-
-- ReferenceStore
-- referencePresentation
-- Reference task/token state
+Do not weaken existing assertions.
 
 ---
 
-## 20. Required Regression Tests — Concurrency / Priority
-
-### Suspended Reference must not block new Live Reply
-
-1. Q1 eligible Live succeeds.
-2. fake Reference generator suspends indefinitely.
-3. Q2 completed interviewer question arrives.
-4. press Reply.
-5. assert Q2 Live request begins/emits without releasing Q1 Reference generator.
-6. Q1 Reference job is cancelled/invalidated without awaiting.
-7. Q2 Live state remains normal.
-
-### New interviewer speech alone does not cancel
-
-1. Q1 Reference generation is suspended.
-2. append Them partial/delta and/or commit a new interviewer line.
-3. do not request Reply yet.
-4. assert Reference generator has not been cancelled merely because speech arrived.
-
-### New accepted Recap / Follow-up preempts
-
-- active Reference suspended;
-- request Recap or Follow-up;
-- Reference invalidated/cancelled;
-- Live action starts immediately.
-
-### No-new-question Reply does not cancel
-
-- active Reference suspended;
-- press Reply with no new completed Them line;
-- normal “No new interviewer question detected yet.” behavior;
-- Reference remains active.
-
----
-
-## 21. Required Regression Tests — Stale Completion
-
-### Generator ignores cancellation
-
-1. old Reference job starts;
-2. new accepted Live action preempts it;
-3. fake ignores cancellation and returns old content late;
-4. assert no stale overlay overwrite;
-5. assert no mutation if old result had not been admitted before preemption.
-
-### Admitted persistence may finish
-
-Use a controlled delayed Reference persistence:
-
-1. generated result admitted to `saveGenerated`;
-2. persistence suspends;
-3. a newer Live action starts;
-4. release old persistence;
-5. old record may be saved with old immutable question;
-6. newer overlay state must not be overwritten.
-
----
-
-## 22. Required Regression Test — Newer Completed Interviewer Line Before Old Live Completion
-
-This is mandatory.
-
-```text
-Q1 → Reply starts
-Q2 completed Them line arrives before Q1 response.done
-Q1 response.done succeeds
-```
-
-Assert:
-
-- Q1 normal Live marker/context commit remains correct;
-- Q2 remains unconsumed and available;
-- Q1 Reference generator call count remains zero;
-- no Q1 Reference record is created.
-
-This suppression is about interview pace, not truth safety.
-
----
-
-## 23. Required Regression Tests — Profile Snapshot
-
-- eligible Q1 under Profile A;
-- switch active profile to B before Reference generation completes;
-- saved Reference retains A metadata.
-
-Also test no active profile:
-
-- all profile metadata stays nil.
-
-Do not persist full JD.
-
----
-
-## 24. Required Regression Tests — Overlay/Presentation State
-
-At coordinator-state level prove:
-
-- idle → preparing → saved
-- idle → preparing → failed
-- new accepted attempt clears old saved/failed presentation
-- stale old completion cannot replace newer presentation
-- saved reference ID resolves to actual stored record
-- dedupe save presentation resolves the existing winner, not necessarily the candidate UUID
-
-For SwiftUI, keep tests at small pure/helper/state level if possible; do not add a UI-testing framework.
-
----
-
-## 25. Existing Regression Scope
+## 8. Verification
 
 Run focused:
 
@@ -868,24 +345,6 @@ Run focused:
 
 Then run the full XCTest suite.
 
-Do not weaken old tests.
-
----
-
-## 26. Build Verification
-
-From `StealthApp`:
-
-```sh
-xcodegen generate
-```
-
-Then:
-
-```sh
-xcodebuild -project Stealth.xcodeproj -scheme Stealth -destination 'platform=macOS' -configuration Debug CODE_SIGNING_ALLOWED=NO test
-```
-
 Then Debug and Release builds with signing disabled.
 
 Do not run `./run.sh`.
@@ -896,73 +355,63 @@ Do not make live OpenAI calls.
 
 ---
 
-## 27. Pre-Commit Audit
+## 9. Pre-Commit Audit
 
-Verify:
+Confirm:
 
-1. Reference generation starts only after successful non-empty Live completion
-2. no failed/cancelled/incomplete/timeout Live creates Reference
-3. newer completed interviewer line suppresses old post-success Reference generation
-4. ordinary interviewer speech alone does not cancel Reference
-5. accepted new Reply/Recap/Follow-up preempts without awaiting
-6. no-new-question Reply does not cancel Reference
-7. suspended Reference never blocks Live
-8. stale generator completion cannot mutate current overlay
-9. admitted old persistence may finish without overlay corruption
-10. Reference never mutates suggestion state
-11. Reference never mutates consumed marker/retrieval context
-12. immutable old profile snapshot is preserved
-13. exact dedupe remains ReferenceStore-owned
-14. Overlay warning clearly says UNVERIFIED/preparation-only
-15. Copy remains Live-suggestion-only
-16. no RealtimeClient change
-17. no PromptBuilder/Router/Retriever change
-18. no Matrix/Knowledge Manager change
-19. tests use fake generator + non-production Reference persistence
-20. no live Reference HTTP call in tests
+1. promoted Reference draft is not mislabeled Unverified as if the verified Matrix item were unverified
+2. promoted Reference draft is not mislabeled Verified
+3. eligible production Realtime failed/cancelled/incomplete paths call generator zero times
+4. eligible transport failure calls generator zero times
+5. same failed question remains retryable
+6. Reference failure cannot mutate completed Live suggestion/marker/context
+7. Reference cancellation cannot mutate completed Live suggestion/marker/context
+8. no RealtimeClient production changes
+9. no Retriever/PromptBuilder/Router changes
+10. no ReferenceStore/Generator/Persistence changes
+11. no Matrix/Knowledge Manager changes
+12. no live API calls
+13. no Phase 4 work
 
 ---
 
-## 28. Commit
+## 10. Commit
 
 Commit message:
 
 ```text
-Enqueue references only after successful live replies
+Harden live reference presentation and failures
 ```
 
 Push to main.
+
+Stop after this hardening pass.
 
 Do not start Phase 4.
 
 ---
 
-## 29. Completion Report
+## 11. Completion Report
 
 Report:
 
 1. commit SHA
-2. exact changed/new files
-3. AppCoordinator dependency injection design
-4. PendingReferenceContext fields
-5. exact eligibility timing
-6. exact Live success gate
-7. newer-buffered-question suppression logic
-8. preemption/cancellation logic
-9. stale-completion protection
-10. generated Reference construction and dedupe handling
-11. profile snapshot handling
-12. overlay state/UI behavior
-13. focused test counts/results
-14. full XCTest count/result
-15. Debug build result
-16. Release build result
-17. proof no RealtimeClient/PromptBuilder/Router/Retriever/Matrix/Knowledge Manager changes
-18. proof tests made no live OpenAI calls
-19. HEAD/origin-main sync
-20. working-tree status
-21. deviations from this prompt
+2. exact changed files
+3. promoted vs unverified overlay wording
+4. promoted detail-view wording
+5. production Realtime failed/cancelled/incomplete test behavior
+6. eligible transport-failure test behavior
+7. frozen-Live-state failure test
+8. frozen-Live-state cancellation/preemption test
+9. terminal Reference job bookkeeping decision
+10. focused test results
+11. full XCTest result
+12. Debug build result
+13. Release build result
+14. proof no RealtimeClient/PromptBuilder/Router/Retriever/ReferenceStore/Matrix/Knowledge Manager production changes
+15. proof no live OpenAI calls
+16. HEAD/origin-main sync
+17. working-tree status
+18. deviations from this prompt
 
-Stop after Phase 3.
-
-Do not start Phase 4.
+Stop.
