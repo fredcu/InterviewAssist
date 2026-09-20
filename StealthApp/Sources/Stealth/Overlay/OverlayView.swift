@@ -281,12 +281,15 @@ struct OverlayView: View {
             }
             .padding(.vertical, 2)
         case .saved(_, let referenceID):
+            let ref = coordinator.referenceStore.reference(for: referenceID)
+            let isPromoted = ref?.status == .promoted
+            let headerTitle = OverlayView.savedHeaderTitle(for: ref?.status)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    Image(systemName: "checkmark.circle.fill")
+                    Image(systemName: isPromoted ? "checkmark.seal.fill" : "checkmark.circle.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(.green)
-                    Text("Reference saved · Unverified")
+                    Text(headerTitle)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -300,7 +303,7 @@ struct OverlayView: View {
                     .buttonStyle(.plain)
                 }
                 if isReferenceExpanded {
-                    if let ref = coordinator.referenceStore.reference(for: referenceID) {
+                    if let ref {
                         ReferenceDetailView(reference: ref)
                     } else {
                         Text("Reference unavailable")
@@ -344,6 +347,14 @@ struct OverlayView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    static func savedHeaderTitle(for status: ReferenceStatus?) -> String {
+        if status == .promoted {
+            return "Reference already promoted"
+        } else {
+            return "Reference saved · Unverified"
         }
     }
 }

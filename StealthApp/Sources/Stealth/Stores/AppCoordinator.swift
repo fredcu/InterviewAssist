@@ -212,6 +212,9 @@ final class AppCoordinator: ObservableObject {
     var debugReferenceEpoch: UUID {
         referenceEpoch
     }
+    func debugCancelActiveReferenceJob(clearPresentation: Bool = true) {
+        cancelActiveReferenceJob(clearPresentation: clearPresentation)
+    }
     #endif
 
     /// Set by the AppDelegate so Settings can rebind global hotkeys live.
@@ -726,6 +729,10 @@ final class AppCoordinator: ObservableObject {
         if !saved {
             let msg = referenceStore.lastError ?? "Failed to save reference"
             self.referencePresentation = .failed(attemptID: pending.attemptID, message: msg)
+            if self.referenceEpoch == epoch && self.activeReferenceJobID == jobID {
+                self.referenceTask = nil
+                self.activeReferenceJobID = nil
+            }
             return
         }
 
@@ -742,6 +749,10 @@ final class AppCoordinator: ObservableObject {
         }
 
         self.referencePresentation = .saved(attemptID: pending.attemptID, referenceID: resolvedID)
+        if self.referenceEpoch == epoch && self.activeReferenceJobID == jobID {
+            self.referenceTask = nil
+            self.activeReferenceJobID = nil
+        }
     }
 
     private func handleReferenceFailed(
@@ -760,6 +771,10 @@ final class AppCoordinator: ObservableObject {
             message = "Reference generation unavailable."
         }
         self.referencePresentation = .failed(attemptID: attemptID, message: message)
+        if self.referenceEpoch == epoch && self.activeReferenceJobID == jobID {
+            self.referenceTask = nil
+            self.activeReferenceJobID = nil
+        }
     }
 
     func refreshKeyState() {
