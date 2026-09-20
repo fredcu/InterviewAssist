@@ -23,13 +23,23 @@ final class AppCoordinator: ObservableObject {
     let knowledgeStore: KnowledgeStore
     let knowledgeRetriever: KnowledgeRetriever
     let profileStore: InterviewProfileStore
+    let referenceStore: ReferenceStore
+    private let referenceGenerator: any ReferenceGenerating
     let questionAssembler = QuestionAssembler()
     let questionRouter = QuestionRouter()
     let promptBuilder = PromptBuilder()
 
+    enum ReferencePresentation: Equatable {
+        case idle
+        case preparing(attemptID: UUID)
+        case saved(attemptID: UUID, referenceID: UUID)
+        case failed(attemptID: UUID, message: String)
+    }
+
     @Published var isRunning = false
     @Published var hasAPIKey: Bool = KeychainStore.load() != nil
     @Published var statusMessage: String = "Idle"
+    @Published private(set) var referencePresentation: ReferencePresentation = .idle
 
     /// Whether the user's mic is captured. Off = "Them" only (no speaker bleed
     /// being double-transcribed as "You"; also useful on speakerphone). Persists
@@ -61,12 +71,52 @@ final class AppCoordinator: ObservableObject {
     /// In-memory state retained from previous successful retrieval turn for follow-up continuity.
     private var previousRetrievalContext: PreviousRetrievalContext?
 
+    private struct PendingReferenceContext: Sendable {
+        let attemptID: UUID
+        let originalQuestion: String
+        let route: ReferenceRoute
+        let questionRoute: QuestionRoute
+        let kind: ReferenceKind
+        let gapReason: ReferenceGapReason
+        let verifiedEvidence: [String]
+        let verifiedOutcomes: [String]
+        let verifiedBridges: [String]
+        let groupedCandidates: [ReferenceGenerationCandidate]
+        let boundaries: [String]
+        let sourceKnowledgeItemIDs: [String]
+        let sourceBoundaryItemIDs: [String]
+        let profileID: UUID?
+        let profileName: String?
+        let company: String?
+        let roleTitle: String?
+        let roleSummaryLines: [String]
+        let profileNotes: String?
+        let consumedMarker: (id: UUID, at: Date)
+    }
+
+    private var pendingReferenceContext: PendingReferenceContext?
+    private var referenceTask: Task<Void, Never>?
+    private var activeReferenceJobID: UUID?
+    private var referenceEpoch = UUID()
+
+    private func cancelActiveReferenceJob(clearPresentation: Bool = true) {
+        referenceTask?.cancel()
+        referenceTask = nil
+        activeReferenceJobID = nil
+        referenceEpoch = UUID()
+        pendingReferenceContext = nil
+        if clearPresentation {
+            referencePresentation = .idle
+        }
+    }
+
     func resetConsumedMarker() {
         lastConsumedThemLineID = nil
         lastConsumedThemAt = nil
         pendingConsumedMarker = nil
         pendingRetrievalDisposition = nil
         previousRetrievalContext = nil
+        pendingReferenceContext = nil
     }
 
     private func applyPendingRetrievalDispositionOnSuccess() {
@@ -93,6 +143,7 @@ final class AppCoordinator: ObservableObject {
         suggestion.fail(message)
         pendingConsumedMarker = nil
         pendingRetrievalDisposition = nil
+        pendingReferenceContext = nil
     }
 
     #if DEBUG
@@ -137,11 +188,30 @@ final class AppCoordinator: ObservableObject {
     func debugSimulateSuggestionDone() {
         suggestion.finish()
         applyPendingRetrievalDispositionOnSuccess()
+        handleLiveSuggestionSuccess()
     }
     func debugSimulateSuggestionError(_ message: String) {
         failSuggestion(message)
     }
     var debugDisableRealtimeSend: Bool = false
+    var debugHasPendingReferenceContext: Bool {
+        pendingReferenceContext != nil
+    }
+    var debugPendingReferenceAttemptID: UUID? {
+        pendingReferenceContext?.attemptID
+    }
+    var debugPendingReferenceOriginalQuestion: String? {
+        pendingReferenceContext?.originalQuestion
+    }
+    var debugReferenceTask: Task<Void, Never>? {
+        referenceTask
+    }
+    var debugActiveReferenceJobID: UUID? {
+        activeReferenceJobID
+    }
+    var debugReferenceEpoch: UUID {
+        referenceEpoch
+    }
     #endif
 
     /// Set by the AppDelegate so Settings can rebind global hotkeys live.
@@ -161,9 +231,16 @@ final class AppCoordinator: ObservableObject {
         didSet { systemRealtime.setTone(tone) }
     }
 
-    init(knowledgeStore: KnowledgeStore = KnowledgeStore(), profileStore: InterviewProfileStore? = nil) {
+    init(
+        knowledgeStore: KnowledgeStore = KnowledgeStore(),
+        profileStore: InterviewProfileStore? = nil,
+        referenceStore: ReferenceStore? = nil,
+        referenceGenerator: (any ReferenceGenerating)? = nil
+    ) {
         self.knowledgeStore = knowledgeStore
         self.profileStore = profileStore ?? InterviewProfileStore()
+        self.referenceStore = referenceStore ?? ReferenceStore()
+        self.referenceGenerator = referenceGenerator ?? ReferenceGenerator()
         self.knowledgeRetriever = KnowledgeRetriever(store: knowledgeStore)
         if case .failed(let reason) = knowledgeStore.state {
             self.statusMessage = "Knowledge warning: \(reason)"
@@ -211,12 +288,14 @@ final class AppCoordinator: ObservableObject {
             self.suggestion.finish()
             self.applyPendingRetrievalDispositionOnSuccess()
             self.updateListeningStatus()
+            self.handleLiveSuggestionSuccess()
         }
         systemRealtime.onError = { [weak self] message in
             self?.failSuggestion(message)
         }
         systemAudio.onError = { [weak self] message in
             guard let self else { return }
+            self.cancelActiveReferenceJob(clearPresentation: true)
             self.lifecycleGeneration = UUID()
             self.isRunning = false
             self.systemRealtime.disconnect()
@@ -244,6 +323,7 @@ final class AppCoordinator: ObservableObject {
         isRunning = true
         if sessionStartedAt == nil {
             resetConsumedMarker()
+            cancelActiveReferenceJob(clearPresentation: true)
             sessionStartedAt = Date()
         }
         statusMessage = "Connecting…"
@@ -310,6 +390,7 @@ final class AppCoordinator: ObservableObject {
         guard !isStopping else { return }
         isStopping = true
         defer { isStopping = false }
+        cancelActiveReferenceJob(clearPresentation: true)
         lifecycleGeneration = UUID()
         isRunning = false
         mic.stop()
@@ -358,9 +439,15 @@ final class AppCoordinator: ObservableObject {
         }
 
         if mode != .reply {
+            cancelActiveReferenceJob(clearPresentation: true)
             pendingRetrievalDisposition = nil
             suggestion.begin(mode: mode)
             statusMessage = "Generating \(mode.label.lowercased())…"
+            #if DEBUG
+            if debugDisableRealtimeSend {
+                return
+            }
+            #endif
             systemRealtime.requestSuggestion(context: transcript.recentContext(), mode: mode)
             return
         }
@@ -383,6 +470,9 @@ final class AppCoordinator: ObservableObject {
             statusMessage = "No new interviewer question detected yet."
             return
         }
+
+        // Cancel active reference job once Reply is accepted
+        cancelActiveReferenceJob(clearPresentation: true)
 
         let route = questionRouter.classify(assembled.text)
         // One in-memory snapshot per answer request — no disk I/O and no full JD access
@@ -410,6 +500,59 @@ final class AppCoordinator: ObservableObject {
             isSafeMode: isSafeMode,
             interviewContext: interviewContext
         )
+
+        let knowledgeAvailable: Bool
+        if case .ready = knowledgeStore.state {
+            knowledgeAvailable = true
+        } else {
+            knowledgeAvailable = false
+        }
+
+        if let eligibility = ReferenceEligibilityEvaluator.evaluate(
+            question: assembled,
+            route: route,
+            retrieved: retrieved,
+            knowledgeAvailable: knowledgeAvailable
+        ) {
+            let sourceKnowledgeIDs = retrieved.itemIDs.filter { $0 != knowledgeRetriever.profileFallbackItemID }
+            let sourceBoundaryIDs = sourceKnowledgeIDs.filter { id in
+                knowledgeStore.index.byID[id]?.isBoundary ?? false
+            }
+            let groupedCandidates = retrieved.exampleCandidates.map { cand in
+                ReferenceGenerationCandidate(
+                    itemID: cand.itemID,
+                    title: cand.title,
+                    evidence: cand.evidence,
+                    outcomes: cand.outcomes,
+                    bridges: cand.bridges,
+                    boundaries: cand.boundaries
+                )
+            }
+            self.pendingReferenceContext = PendingReferenceContext(
+                attemptID: UUID(),
+                originalQuestion: assembled.text,
+                route: ReferenceRoute(route: route),
+                questionRoute: route,
+                kind: eligibility.kind,
+                gapReason: eligibility.gapReason,
+                verifiedEvidence: retrieved.evidence,
+                verifiedOutcomes: retrieved.outcomes,
+                verifiedBridges: retrieved.bridges,
+                groupedCandidates: groupedCandidates,
+                boundaries: retrieved.boundaries,
+                sourceKnowledgeItemIDs: sourceKnowledgeIDs,
+                sourceBoundaryItemIDs: sourceBoundaryIDs,
+                profileID: interviewContext?.profileID,
+                profileName: interviewContext?.profileName,
+                company: interviewContext?.company,
+                roleTitle: interviewContext?.roleTitle,
+                roleSummaryLines: interviewContext?.roleContextLines ?? [],
+                profileNotes: interviewContext?.interviewNotes,
+                consumedMarker: (id: latestThemLine.id, at: latestThemLine.at)
+            )
+        } else {
+            self.pendingReferenceContext = nil
+        }
 
         let substantiveIDs = retrieved.itemIDs.filter { $0 != knowledgeRetriever.profileFallbackItemID }
         if !substantiveIDs.isEmpty {
@@ -458,6 +601,165 @@ final class AppCoordinator: ObservableObject {
             instructions: request.instructions,
             inputText: request.inputText
         )
+    }
+
+    // MARK: - Post-Success Live Reference Generation
+
+    private func handleLiveSuggestionSuccess() {
+        let answerText = suggestion.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !answerText.isEmpty else {
+            pendingReferenceContext = nil
+            return
+        }
+
+        guard let pending = pendingReferenceContext else {
+            return
+        }
+        pendingReferenceContext = nil
+
+        let unconsumed = QuestionAssembler.unconsumedLines(
+            from: transcript.lines,
+            lastConsumedID: pending.consumedMarker.id,
+            lastConsumedAt: pending.consumedMarker.at
+        )
+        if unconsumed.contains(where: { $0.speaker == .them }) {
+            return
+        }
+
+        startReferenceGeneration(pending: pending, answerText: answerText)
+    }
+
+    private func startReferenceGeneration(pending: PendingReferenceContext, answerText: String) {
+        let jobID = UUID()
+        self.activeReferenceJobID = jobID
+        let currentEpoch = self.referenceEpoch
+        self.referencePresentation = .preparing(attemptID: pending.attemptID)
+
+        let request = ReferenceGenerationRequest(
+            attemptID: pending.attemptID,
+            jobID: jobID,
+            originalQuestion: pending.originalQuestion,
+            route: pending.route,
+            kind: pending.kind,
+            gapReason: pending.gapReason,
+            verifiedEvidence: pending.verifiedEvidence,
+            verifiedOutcomes: pending.verifiedOutcomes,
+            verifiedBridges: pending.verifiedBridges,
+            groupedCandidates: pending.groupedCandidates,
+            boundaries: pending.boundaries,
+            sourceKnowledgeItemIDs: pending.sourceKnowledgeItemIDs,
+            sourceBoundaryItemIDs: pending.sourceBoundaryItemIDs,
+            completedLiveAnswer: answerText,
+            profileID: pending.profileID,
+            profileName: pending.profileName,
+            company: pending.company,
+            roleTitle: pending.roleTitle,
+            roleSummaryLines: pending.roleSummaryLines,
+            profileNotes: pending.profileNotes
+        )
+
+        referenceTask = Task { [weak self, referenceGenerator] in
+            do {
+                let generated = try await referenceGenerator.generate(request)
+                await self?.handleReferenceGenerated(
+                    generated: generated,
+                    pending: pending,
+                    jobID: jobID,
+                    epoch: currentEpoch
+                )
+            } catch {
+                if Task.isCancelled { return }
+                await self?.handleReferenceFailed(
+                    error: error,
+                    attemptID: pending.attemptID,
+                    jobID: jobID,
+                    epoch: currentEpoch
+                )
+            }
+        }
+    }
+
+    private func handleReferenceGenerated(
+        generated: ReferenceGeneratedContent,
+        pending: PendingReferenceContext,
+        jobID: UUID,
+        epoch: UUID
+    ) async {
+        // Stale completion check before admitting store mutation
+        guard self.referenceEpoch == epoch && self.activeReferenceJobID == jobID else {
+            return
+        }
+
+        let now = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970))
+        let candidateID = UUID()
+        let unverified = UnverifiedReference(
+            id: candidateID,
+            status: .unverified,
+            kind: pending.kind,
+            title: generated.title,
+            originalQuestion: pending.originalQuestion,
+            associatedQuestions: [],
+            route: pending.route,
+            referenceAnswer: generated.referenceAnswer,
+            star: generated.star,
+            sourceKnowledgeItemIDs: pending.sourceKnowledgeItemIDs,
+            sourceBoundaryItemIDs: pending.sourceBoundaryItemIDs,
+            profileID: pending.profileID,
+            profileName: pending.profileName,
+            company: pending.company,
+            roleTitle: pending.roleTitle,
+            gapReason: pending.gapReason,
+            occurrenceCount: 1,
+            createdAt: now,
+            updatedAt: now,
+            lastSeenAt: now,
+            promotedKnowledgeItemID: nil
+        )
+
+        let saved = await referenceStore.saveGenerated(unverified)
+
+        // Stale completion check after store save before updating presentation
+        guard self.referenceEpoch == epoch && self.activeReferenceJobID == jobID else {
+            return
+        }
+
+        if !saved {
+            let msg = referenceStore.lastError ?? "Failed to save reference"
+            self.referencePresentation = .failed(attemptID: pending.attemptID, message: msg)
+            return
+        }
+
+        let resolvedID: UUID
+        if let winner = referenceStore.findDuplicate(
+            question: pending.originalQuestion,
+            route: pending.route,
+            kind: pending.kind,
+            profileID: pending.profileID
+        ) {
+            resolvedID = winner.id
+        } else {
+            resolvedID = candidateID
+        }
+
+        self.referencePresentation = .saved(attemptID: pending.attemptID, referenceID: resolvedID)
+    }
+
+    private func handleReferenceFailed(
+        error: Error,
+        attemptID: UUID,
+        jobID: UUID,
+        epoch: UUID
+    ) {
+        guard self.referenceEpoch == epoch && self.activeReferenceJobID == jobID else {
+            return
+        }
+        let message: String
+        if let refError = error as? ReferenceGenerationError {
+            message = refError.localizedDescription
+        } else {
+            message = "Reference generation unavailable."
+        }
+        self.referencePresentation = .failed(attemptID: attemptID, message: message)
     }
 
     func refreshKeyState() {

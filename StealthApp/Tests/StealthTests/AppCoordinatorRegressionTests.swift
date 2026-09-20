@@ -16,7 +16,14 @@ final class AppCoordinatorRegressionTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
         let profiles = InterviewProfileStore(persistence: InterviewProfilePersistence(baseDirectory: directory))
-        coordinator = AppCoordinator(knowledgeStore: store, profileStore: profiles)
+        let refStore = ReferenceStore(persistence: InMemoryReferencePersistence(), preload: false)
+        let fakeGenerator = FakeReferenceGenerator()
+        coordinator = AppCoordinator(
+            knowledgeStore: store,
+            profileStore: profiles,
+            referenceStore: refStore,
+            referenceGenerator: fakeGenerator
+        )
         coordinator.isRunning = true
         coordinator.debugDisableRealtimeSend = true
     }

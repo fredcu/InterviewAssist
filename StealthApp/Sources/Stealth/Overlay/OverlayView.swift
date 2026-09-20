@@ -10,6 +10,7 @@ struct OverlayView: View {
 
     /// Window size captured at the start of a resize drag (cumulative-translation baseline).
     @State private var lastDragSize: CGSize?
+    @State private var isReferenceExpanded: Bool = false
 
     init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
@@ -24,6 +25,7 @@ struct OverlayView: View {
             Divider().overlay(Color.white.opacity(0.12))
             actionRow
             suggestionCard
+            referenceCard
             footer
         }
         .padding(14)
@@ -36,6 +38,18 @@ struct OverlayView: View {
         )
         .overlay(alignment: .bottomTrailing) { resizeHandle }
         .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
+        .onChange(of: coordinator.referencePresentation) { oldPresentation, newPresentation in
+            switch newPresentation {
+            case .saved(let attemptID, _):
+                if case .saved(let oldAttemptID, _) = oldPresentation, oldAttemptID == attemptID {
+                    // Retain user's current expansion state for the same attempt
+                } else {
+                    isReferenceExpanded = false
+                }
+            default:
+                isReferenceExpanded = false
+            }
+        }
     }
 
     /// Bottom-right drag handle that resizes the window (borderless panels hide
@@ -250,6 +264,63 @@ struct OverlayView: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var referenceCard: some View {
+        switch coordinator.referencePresentation {
+        case .idle:
+            EmptyView()
+        case .preparing:
+            HStack(spacing: 6) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Preparing reference…")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 2)
+        case .saved(_, let referenceID):
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.green)
+                    Text("Reference saved · Unverified")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button {
+                        isReferenceExpanded.toggle()
+                    } label: {
+                        Text(isReferenceExpanded ? "Hide" : "View")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.blue)
+                    }
+                    .buttonStyle(.plain)
+                }
+                if isReferenceExpanded {
+                    if let ref = coordinator.referenceStore.reference(for: referenceID) {
+                        ReferenceDetailView(reference: ref)
+                    } else {
+                        Text("Reference unavailable")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+        case .failed(_, let message):
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                Text(message.isEmpty ? "Reference unavailable" : "Reference unavailable · \(message)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 2)
+        }
     }
 
     private var footer: some View {
