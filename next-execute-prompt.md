@@ -1,623 +1,466 @@
-# Next Execute Prompt — GPT-5.6 Sol Phase 6A: Offline End-to-End Hardening & Validation
+# Next Execute Prompt — Gemini 3.8 Flash — Phase 6A Evidence Closure Only
 
-## Objective
+## 0. Execution model and scope
 
-Perform the **offline/static portion of Phase 6 only** for the Unverified Reference / Prep Knowledge feature.
+Use **Gemini 3.8 Flash**.
 
-Current accepted baseline:
+This is a **very narrow Phase 6A evidence-closure task** for InterviewAssist.
+
+Phase 6A implementation has already been completed, independently audited, and accepted at:
 
 ```text
-d79bfa9a79673a76ed963b3b11284420a1ac65b7
-Harden reference promotion truth guards
+59ad9d78df58406c35d92d6de3481a746a6e3169
+Validate offline unverified reference workflow
 ```
 
-Phases 1–5 are now frozen.
+The independent audit found:
 
-Use **GPT-5.6 Sol, Medium reasoning**.
+- no P0/P1 defects;
+- no production defect;
+- no truth-contamination defect;
+- no required Swift/code change;
+- Phase 6A implementation, isolation, restart/corruption, promotion, and regression coverage are accepted;
+- the only remaining work is to close **two minor validation-evidence issues**.
 
-This task must:
+Do **not** redesign, reimplement, refactor, or extend the feature.
 
-1. run the complete offline regression/build gate;
-2. add end-to-end truth-contamination regressions;
-3. add restart/corruption/integration regressions where still missing;
-4. fix only concrete focused defects found by those regressions;
-5. create the offline validation evidence document;
-6. update architecture documentation only to describe behavior that actually exists.
-
-This task must **not** perform installed-app/live validation yet.
-
-Do not run `./run.sh`.
-
-Do not launch `/Applications/Stealth.app`.
-
-Do not make live OpenAI calls.
-
-Do not use real production Application Support files.
-
-A separate reviewed live-validation gate will follow only after this commit is audited.
+Do **not** start Phase 6B.
 
 ---
 
-## 1. Core acceptance invariant
+## 1. Exact objectives
 
-The most important Phase 6 invariant is:
+Complete only these two corrections:
+
+### Objective A — rerun the exact required Release build gate
+
+The Phase 6A validation document currently records a successful Release build, but its recorded command omitted:
 
 ```text
-UNVERIFIED Reference text
-must never become
-Live evidence / Live prompt truth / Profile truth / compiled verified JSON
-unless the user explicitly confirms a verification draft and promotion succeeds.
+-destination 'platform=macOS'
 ```
 
-Phase 6A must prove this offline.
+Run the exact Release build command required by the Phase 6A gate and record the real result.
 
-Do not infer safety merely because stores are in different files.
+### Objective B — close the candidate-SHA evidence gap
 
-Exercise actual production components.
-
----
-
-## 2. Expected production scope
-
-No planned new subsystem.
-
-Production changes are allowed **only** for focused defects discovered by the Phase 6A regressions.
-
-Likely documentation/test-only changes:
-
-- `docs/UNVERIFIED_REFERENCE_VALIDATION.md` — add
-- `docs/ARCHITECTURE.md` or existing architecture document — update only if that is the established file
-- test files under `StealthApp/Tests/StealthTests/`
-
-Do not proactively redesign:
-
-- AppCoordinator
-- RealtimeClient
-- Router
-- Retriever scoring
-- PromptBuilder
-- ReferenceGenerator
-- Matrix compiler/persistence
-- Reference persistence
-- Interview Profile model
-
-If a test exposes a genuine defect, make the smallest production correction and document it.
-
-No Matrix journal/startup recovery framework.
-
-No database.
-
-No new network dependency.
-
----
-
-## 3. Add an end-to-end truth-contamination regression suite
-
-Add a focused suite, recommended name:
+Update:
 
 ```text
-UnverifiedReferenceIsolationTests.swift
+docs/UNVERIFIED_REFERENCE_VALIDATION.md
 ```
 
-Use a unique sentinel string that cannot accidentally occur elsewhere, for example:
+so that its Candidate/evidence section clearly identifies:
 
 ```text
-UNVERIFIED_SENTINEL_DO_NOT_GROUND_6A
+59ad9d78df58406c35d92d6de3481a746a6e3169
 ```
 
-Create an unverified Reference whose:
+as the **Phase 6A implementation candidate whose source/test tree was validated**.
 
-- title contains the sentinel;
-- Reference Answer contains the sentinel;
-- STAR fields contain the sentinel;
-- original question contains a second unique sentinel if useful.
+The document must make clear that:
 
-Save it through the real in-memory/test `ReferenceStore`.
+- `59ad9d78...` is the implementation/test candidate under review;
+- the existing 428/428 XCTest result applies to that Phase 6A candidate tree;
+- this evidence-closure task changes documentation only;
+- no production source or test behavior is changed by this closure pass.
 
-### Before promotion prove the sentinel is absent from verified runtime truth
-
-Using actual production components, assert the unverified sentinel does **not** appear in:
-
-- `KnowledgeStore.items`;
-- `KnowledgeStore.index`;
-- Matrix runtime items/facts;
-- a `MatrixCompiler.compile(...)` result;
-- Retriever evidence/outcomes/boundaries/bridges/item titles returned for matching questions;
-- PromptBuilder output/instructions/input generated from normal verified retrieval;
-- Interview Profile focus/support selectable knowledge items or profile runtime snapshot, using the existing profile APIs/tests where practical.
-
-Do not add test-only Reference filtering to production components; the test should prove they never read ReferenceStore in the first place.
-
-### Live pipeline isolation
-
-Construct an AppCoordinator with:
-
-- in-memory ReferenceStore containing the sentinel;
-- normal/fixed KnowledgeStore without the sentinel;
-- fake ReferenceGenerator;
-- no real Realtime network send.
-
-Request a normal Reply and inspect the outgoing captured request/prompt using existing debug test seams.
-
-Assert the unverified sentinel is absent.
-
-Do not change PromptBuilder just to expose internals if an existing request-capture seam already exists.
+Do not make claims stronger than the available evidence.
 
 ---
 
-## 4. Promotion contamination boundary
+## 2. Frozen accepted evidence — do not redo unnecessarily
 
-In the same or separate tests, verify the truth gate.
-
-Start with an unverified Reference containing:
+The following Phase 6A evidence is already accepted and should remain recorded accurately:
 
 ```text
-UNVERIFIED_SENTINEL_DO_NOT_GROUND_6A
+XCTest: 428 / 428 passed
+failures: 0
+skipped: 0
+xcresult: /tmp/InterviewAssist-reference-phase6-tests.xcresult
+Debug build: BUILD SUCCEEDED
+Release build: BUILD SUCCEEDED
 ```
 
-Open/build a verification draft and replace the content with a different confirmed value, for example:
+Accepted Phase 6A findings also include:
+
+- UNVERIFIED sentinel absent from KnowledgeStore;
+- sentinel absent from Matrix runtime/compiled knowledge;
+- sentinel absent from Retriever output;
+- sentinel absent from PromptBuilder output;
+- sentinel absent from Interview Profile runtime truth;
+- sentinel absent from captured AppCoordinator Live request;
+- only user-confirmed edited content enters Matrix/Knowledge after promotion;
+- original AI Answer/original question/reference metadata do not become verified facts;
+- unverified restart round-trip passes;
+- promoted restart round-trip passes;
+- corrupt `references.json` becomes read-only while verified Live remains functional;
+- ERP precise match, SAP boundary, and open-ended questions do not generate Reference;
+- eligible hypothetical/scenario paths save Answer References;
+- Reply/Recap/Follow-up preemption and Stop/restart stale-completion protection are covered;
+- production source audit found no Reference reads in PromptBuilder, KnowledgeRetriever, QuestionRouter, Interview Profile truth construction, KnowledgeStore, or MatrixCompiler;
+- no production defect was found in Phase 6A.
+
+Do not rerun the full 428-test suite unless you unexpectedly change source/test code. You should not change source/test code in this task.
+
+---
+
+## 3. Hard scope restrictions
+
+### Allowed modification
+
+Expected modification:
 
 ```text
-CONFIRMED_VERIFIED_REPLACEMENT_6A
+docs/UNVERIFIED_REFERENCE_VALIDATION.md
 ```
 
-Promote through the real:
+No production source modification is expected or authorized.
+
+### Do not modify
+
+Do not edit any production Swift file, including but not limited to:
 
 ```text
-ReferencePromotionService
-→ MatrixStore
-→ MatrixCompiler
-→ MatrixPersistence
-→ KnowledgeStore apply
+StealthApp/Sources/Stealth/**
 ```
 
-Assert:
+Do not edit Phase 6A XCTest files unless a genuine evidence contradiction is discovered. If that happens, **stop and report instead of fixing it**.
 
-- the stable verified runtime item exists;
-- the confirmed replacement exists in Matrix/Knowledge;
-- the original unverified sentinel does not exist anywhere in the promoted item's evidence/outcomes/title unless the user explicitly left and confirmed that exact field;
-- original question/profile/source IDs/gap reason do not become verified facts;
-- future Retriever can retrieve the confirmed replacement normally;
-- no special Retriever rule exists for `verified-reference.*`.
+Do not modify architecture/design behavior merely for wording cleanup.
 
-For an Answer reference, explicitly prove original AI Reference Answer is absent after the user replaces it before confirmation.
+Do not add:
 
-For STAR, prove only edited Situation/Task/Action/Result mapping enters verified Matrix.
+- new tests;
+- new abstractions;
+- new subsystems;
+- journal/recovery systems;
+- databases;
+- network dependencies;
+- retrieval rules;
+- prompt rules;
+- model changes.
 
----
-
-## 5. Reference restart round-trip
-
-Using temporary or in-memory persistence only:
-
-### Unverified restart
-
-1. save an unverified Reference;
-2. construct a new ReferenceStore over the same test persistence;
-3. load;
-4. assert:
-   - same ID;
-   - status unverified;
-   - answer/STAR preserved;
-   - occurrence count preserved;
-   - profile metadata preserved;
-   - no KnowledgeStore mutation.
-
-### Promoted restart
-
-1. promote a confirmed Reference;
-2. reload MatrixStore/KnowledgeStore from temporary persisted files;
-3. reload ReferenceStore from its test persistence;
-4. assert:
-   - deterministic stable ID exists in Matrix and KnowledgeStore;
-   - Reference status/linkage are promoted and correct;
-   - no duplicate item/facts;
-   - ordinary retrieval still sees confirmed verified item;
-   - deleting the promoted Reference after restart still leaves Matrix/Knowledge truth intact.
-
-Do not introduce automatic promotion reconciliation beyond the frozen Phase 5 rules.
+This is evidence closure, not implementation.
 
 ---
 
-## 6. Corrupt Reference storage isolation
+## 4. Strict Live/production prohibitions
 
-Use a temporary References file/persistence fixture with malformed data.
-
-Prove:
-
-- ReferenceStore becomes read-only / warning state according to existing contract;
-- corrupt bytes are preserved;
-- Live AppCoordinator can still produce/capture a normal Reply request from verified Knowledge;
-- verified KnowledgeStore stays ready;
-- Matrix editor/runtime data stay unchanged;
-- Reference generation/save is suppressed/fails secondarily;
-- no Live suggestion/marker/retrieval state is contaminated by the Reference storage failure.
-
-Use fake Realtime/generator seams; no network.
-
----
-
-## 7. Cross-feature regression matrix
-
-Ensure direct coverage exists for all of these integrated transitions; add a missing test only where current suites do not already prove it.
-
-### Live / Reference
-
-- precise verified ERP question -> no Reference
-- explicit SAP boundary -> no Reference
-- introduction/open-ended -> no Reference
-- eligible unknown behavioural -> Live success then Reference
-- eligible hypothetical/scenario -> Answer Reference
-- failed/cancelled/incomplete/transport Live -> zero Reference
-- successful retry -> at most one Reference
-- exact duplicate -> zero new generator call + occurrence increment
-- new interviewer speech alone -> does not cancel Reference
-- accepted new Reply/Recap/Follow-up -> preempts without waiting
-- late cancelled generator -> no stale overlay/store mutation
-- profile switch during generation -> old immutable metadata preserved
-- Stop/restart invalidates optional in-flight work
-- Reference store full/read-only/busy -> Live unaffected
-
-### Knowledge Manager
-
-- References count = unverified only
-- promoted hidden by default
-- search/filter/sort deterministic
-- filtered selection never shows hidden detail
-- delete failure preserves row/selection
-- promoted deletion does not delete verified Matrix item
-- Overlay observes shared ReferenceStore deletion/promotion
-
-### Promotion
-
-- confirmation required
-- edit resets confirmation
-- submission/cleanup editor lock
-- active Live blocks promotion
-- Matrix unavailable/dirty/busy blocks promotion
-- stable ID collision safe
-- prevalidation before disk write
-- persistence failure atomic
-- status-cleanup retry Reference-only
-- promoted linkage requires both Matrix + Knowledge
-- existing boundaries preserved
-
-Prefer existing tests; do not duplicate equivalent scenarios unnecessarily.
-
----
-
-## 8. Prompt/Profile isolation source audit
-
-Perform a source audit in addition to tests.
-
-Search production code for reads of:
-
-- `ReferenceStore`
-- `UnverifiedReference`
-- `references.json`
-
-Classify every production reader.
-
-Expected allowed categories:
-
-- Reference generation/post-processing coordinator code
-- Overlay Reference presentation
-- Reference Manager/detail/verification UI
-- Reference promotion service
-- Reference persistence/store
-
-Flag any reader inside:
-
-- PromptBuilder
-- KnowledgeRetriever
-- QuestionRouter
-- InterviewProfile focus/support truth construction
-- normal KnowledgeStore load/index logic
-
-unless it is strictly part of explicit verified promotion.
-
-Do not merely grep and report; fix a real truth leak if one exists.
-
-Record the audit in the validation document.
-
----
-
-## 9. Offline local-path latency/state audit
-
-Do not claim real network latency from unit tests.
-
-Instead prove structurally and with deterministic tests that:
+Do **not** run:
 
 ```text
-Live request assembly/send path
-does not await
-Reference lookup persistence / Reference HTTP / Reference save
+./run.sh
 ```
 
-Use existing suspended fake generator/persistence tests.
-
-If practical, add a local elapsed-time assertion only around a suspended Reference worker proving a new Live request begins before the suspended Reference is released.
-
-Do **not** use a brittle millisecond threshold as the primary correctness assertion.
-
-In the validation document mark real first-token/median/p95 latency as:
+Do **not** launch:
 
 ```text
-LIVE GATE — NOT YET EXECUTED
+/Applications/Stealth.app
+```
+
+Do **not**:
+
+- start installed-app validation;
+- start Phase 6B;
+- capture real microphone/system audio;
+- perform real transcription validation;
+- call OpenAI Reference HTTP;
+- make any real OpenAI/API request;
+- test provider 429/permission behavior;
+- perform first-token/median/p95 latency testing;
+- perform visual/keyboard manual validation;
+- assess live Reference semantic quality;
+- read, modify, delete, reset, or migrate production Application Support data.
+
+Do not touch:
+
+```text
+~/Library/Application Support/InterviewAssist/
+```
+
+All Phase 6B/live gates must remain explicitly:
+
+```text
+NOT YET EXECUTED
 ```
 
 ---
 
-## 10. Full offline test command
+## 5. Preflight
 
-From `StealthApp`:
+Before editing anything, run read-only Git checks and record the results:
 
 ```sh
-xcodegen generate
+git status --short
+git rev-parse HEAD
+git rev-parse origin/main
+git log -1 --oneline
 ```
 
-Then run the complete Debug test suite with an explicit result bundle:
+Expected baseline:
 
-```sh
-rm -rf /tmp/InterviewAssist-reference-phase6-tests.xcresult
-xcodebuild \
-  -project Stealth.xcodeproj \
-  -scheme Stealth \
-  -destination 'platform=macOS' \
-  -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-reference-phase6-debug \
-  -resultBundlePath /tmp/InterviewAssist-reference-phase6-tests.xcresult \
-  CODE_SIGNING_ALLOWED=NO \
-  test
+```text
+HEAD = 59ad9d78df58406c35d92d6de3481a746a6e3169
+origin/main = 59ad9d78df58406c35d92d6de3481a746a6e3169
 ```
 
-Record:
+If HEAD/origin-main do not match this baseline, inspect why before continuing.
 
-- exact command;
-- exit status;
-- test count;
-- failures/skips;
-- result-bundle path.
+If there are unrelated working-tree changes, do not overwrite, discard, stash, or include them. Report them and keep the closure change isolated.
 
-Do not claim PASS unless command exits successfully.
+Read:
+
+```text
+next-execute-prompt.md
+docs/UNVERIFIED_REFERENCE_VALIDATION.md
+```
+
+Do not alter accepted Phase 6A facts without evidence.
 
 ---
 
-## 11. Debug / Release build gate
+## 6. Run the exact Release build gate
 
-Run:
+From:
+
+```text
+StealthApp
+```
+
+run exactly:
 
 ```sh
 xcodebuild \
   -project Stealth.xcodeproj \
   -scheme Stealth \
   -destination 'platform=macOS' \
-  -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-reference-phase6-debug \
-  CODE_SIGNING_ALLOWED=NO \
-  build
-```
-
-Then:
-
-```sh
-xcodebuild \
-  -project Stealth.xcodeproj \
-  -scheme Stealth \
   -configuration Release \
   -derivedDataPath /tmp/InterviewAssist-reference-phase6-release \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```
 
-Record exact exit results.
+Record:
 
-Do not run `./run.sh`.
+- exact command;
+- exit status;
+- final build result (`BUILD SUCCEEDED` or failure);
+- any material warning that affects validity.
 
----
+Do not claim PASS unless the command exits successfully.
 
-## 12. No production data writes
+If this exact Release command fails:
 
-Tests and validation must not write to:
-
-```text
-~/Library/Application Support/InterviewAssist/
-```
-
-Use:
-
-- temporary MatrixPersistence directories;
-- in-memory/test ReferencePersisting;
-- injected KnowledgeStore data/files;
-- fake ReferenceGenerating;
-- debug Realtime test seams.
-
-Add a test/source assertion if needed to prove new Phase 6 tests use injected storage.
-
-Do not delete/reset the user's real Matrix or References.
+1. do not change production code;
+2. do not weaken the command;
+3. do not substitute a different build;
+4. stop and report the failure with the relevant error output.
 
 ---
 
-## 13. Add validation document
+## 7. Update the validation document
 
-Create:
+Edit only what is necessary in:
 
 ```text
 docs/UNVERIFIED_REFERENCE_VALIDATION.md
 ```
 
-Include:
+### 7.1 Candidate section
 
-### Candidate
-
-- candidate commit SHA used for the run;
-- date/time;
-- macOS version if available from local command;
-- compiler/Xcode version if available.
-
-### Offline test evidence
-
-- exact test command;
-- exit status;
-- total tests;
-- failed/skipped count;
-- result-bundle path.
-
-### Build evidence
-
-- Debug build command/result;
-- Release build command/result.
-
-### Truth isolation audit
-
-Record PASS/FAIL for:
-
-- Reference -> KnowledgeStore direct leakage
-- Reference -> Retriever direct leakage
-- Reference -> PromptBuilder direct leakage
-- Reference -> Profile truth leakage
-- Reference -> Matrix without confirmed promotion
-- confirmed promotion edited-text-only mapping
-
-### Integrated regression matrix
-
-Summarize covered automated scenarios and point to test suites.
-
-### Remaining live gates
-
-Explicitly state:
+Replace/clarify the current wording so it unambiguously records:
 
 ```text
-NOT YET EXECUTED
+Phase 6A implementation candidate:
+59ad9d78df58406c35d92d6de3481a746a6e3169
 ```
 
-for:
+Use precise language such as:
+
+```text
+- Phase 6A implementation candidate validated: `59ad9d78df58406c35d92d6de3481a746a6e3169` (`Validate offline unverified reference workflow`).
+- This SHA contains the final Phase 6A test/document changes whose source/test tree is covered by the recorded offline regression evidence.
+- The subsequent evidence-closure pass is documentation-only and does not change production or test behavior.
+```
+
+Adapt wording to fit the document naturally; do not blindly paste if it would be misleading.
+
+Do not remove useful historical baseline information if it helps auditability, but make the validated candidate explicit.
+
+### 7.2 Release build evidence
+
+Replace the Release command with the exact command from Section 6, including:
+
+```text
+-destination 'platform=macOS'
+```
+
+Record the actual exit status/result from this run.
+
+### 7.3 Preserve the live-gate boundary
+
+The document must continue to state that these remain **NOT YET EXECUTED**:
 
 - installed signed app;
 - real transcription/audio;
 - real OpenAI Reference HTTP;
-- real provider errors/429/model permission;
-- first-token and completion latency comparison;
+- real provider errors / 429 / model permission;
+- first-token/completion/median/p95 latency comparison;
 - visual/keyboard manual validation;
 - semantic quality of generated Reference STAR/Answer.
 
-Do not turn offline tests into a claim that these live gates passed.
+Do not convert any offline evidence into a live-validation claim.
 
----
+### 7.4 Preserve the prior tool deviation accurately
 
-## 14. Architecture documentation
-
-Update the existing architecture document only if it already exists.
-
-Document implemented architecture factually:
+Keep the already documented deviation that the execution environment rejected the requested `rm -rf` and the previous xcresult was instead moved to:
 
 ```text
-Live verified path
-Reference eligibility
-post-success background generation
-separate references persistence
-Knowledge Manager References
-explicit user verification
-deterministic verified-reference.<UUID> promotion
-Matrix compiler/persistence/runtime activation
-Reference status cleanup
+/tmp/InterviewAssist-reference-phase6-tests.xcresult.previous
 ```
 
-Clearly distinguish:
-
-- VERIFIED knowledge;
-- BOUNDARY;
-- unverified Reference;
-- promoted verified Matrix item.
-
-Do not document future Phase 6B live results as completed.
+This deviation is accepted and requires no further action.
 
 ---
 
-## 15. Focused fixes only
+## 8. Documentation audit
 
-If regressions uncover a defect:
+After editing, verify the validation document does **not** contain any of these stale/misleading states:
 
-- write a failing regression first where practical;
-- make the smallest fix;
-- rerun relevant focused suite;
-- rerun full suite;
-- document the defect/fix.
+- final full-suite result still described as pending;
+- Debug or Release result described as pending;
+- implication that Phase 6B/live validation passed;
+- implication that production source changed in the closure task;
+- implication that the old uncommitted base SHA is the only candidate identifier;
+- Release build command missing `-destination 'platform=macOS'`.
 
-Do not refactor stable Router/Retriever/Realtime code for style.
-
-Do not tune retrieval scoring based on Phase 6 fixtures unless there is a systematic product defect and you stop for review first.
-
-Do not hard-code unknown-question phrases to stories.
+Do not rewrite unrelated sections just for style.
 
 ---
 
-## 16. Pre-commit audit
+## 9. Required closure checks
+
+Run:
+
+```sh
+git diff --check
+git diff -- docs/UNVERIFIED_REFERENCE_VALIDATION.md
+git status --short
+```
 
 Confirm:
 
-1. no unverified sentinel enters KnowledgeStore before promotion
-2. no unverified sentinel enters Retriever output before promotion
-3. no unverified sentinel enters PromptBuilder/Live request before promotion
-4. no unverified sentinel enters profile truth/focus context
-5. no unverified sentinel enters compiled Matrix JSON before promotion
-6. confirmed replacement enters Matrix only after explicit confirmation
-7. AI original is absent when user replaced it before confirmation
-8. restart preserves Reference and promoted truth correctly
-9. corrupt Reference storage cannot break Live verified flow
-10. full regression suite passes
-11. Debug build passes
-12. Release build passes
-13. tests use no production Application Support
-14. no live OpenAI call occurred
-15. `./run.sh` was not run
-16. live evidence remains explicitly unverified
-17. no new subsystem/journal/database was added
+1. validation doc is the only intended product/project file changed by this closure pass;
+2. no `.swift` file changed;
+3. no test file changed;
+4. no Application Support file changed;
+5. no live app was launched;
+6. no live OpenAI request occurred;
+7. exact Release build with macOS destination passed;
+8. all Phase 6B gates still say NOT YET EXECUTED.
+
+If any unexpected source/test change appears, stop and report rather than committing it.
 
 ---
 
-## 17. Commit
+## 10. Commit and push
 
-Commit message:
+After all checks pass, commit the evidence closure.
+
+Preferred commit message:
 
 ```text
-Validate offline unverified reference workflow
+Close Phase 6A validation evidence
 ```
 
-Push to `main`.
+Push to:
 
-Do not start installed/live validation.
+```text
+main
+```
+
+Then run:
+
+```sh
+git rev-parse HEAD
+git rev-parse origin/main
+git status --short
+git log -2 --oneline
+```
+
+Required end state:
+
+- `HEAD == origin/main`;
+- working tree clean, except for any pre-existing unrelated user change that was explicitly left untouched;
+- the closure commit contains no production Swift change;
+- Phase 6B has not started.
+
+Do not amend/rewrite `59ad9d78...`.
 
 ---
 
-## 18. Completion report
+## 11. Stop conditions
 
-Report:
+Stop and report instead of expanding scope if any of these occur:
 
-1. commit SHA
-2. exact changed/new files
-3. truth-contamination test design/results
-4. AppCoordinator Live prompt isolation result
-5. Profile isolation result
-6. confirmed-promotion replacement result
-7. restart round-trip results
-8. corrupt Reference storage isolation result
-9. any production defects found/fixed
-10. full XCTest command/result/test count
-11. xcresult path
-12. Debug build result
-13. Release build result
-14. production Application Support write proof
-15. source audit of Reference readers
-16. validation-document summary
-17. architecture-doc update summary
-18. explicit list of live gates still NOT EXECUTED
-19. proof `./run.sh` was not run
-20. proof no live OpenAI calls
-21. HEAD/origin-main sync
-22. working-tree status
-23. deviations
+- exact Release build fails;
+- production/test code appears to require a fix;
+- current source no longer matches the audited `59ad9d78...` baseline unexpectedly;
+- evidence in the validation document contradicts the repository;
+- an unrelated working-tree change prevents an isolated commit;
+- anything would require `./run.sh`, installed app launch, live OpenAI, real audio, or production Application Support access.
 
-Stop after Phase 6A.
+Do not solve a new product defect in this task.
 
-Do not run Phase 6B/live validation.
+---
+
+## 12. Completion report
+
+Report concisely:
+
+1. starting HEAD and origin/main;
+2. exact Release command used;
+3. Release exit status/result;
+4. exact file changed;
+5. candidate-SHA wording added/updated;
+6. confirmation that 428/428 prior offline XCTest evidence remains unchanged;
+7. confirmation that no Swift/test files changed;
+8. `git diff --check` result;
+9. closure commit SHA;
+10. HEAD/origin-main sync;
+11. working-tree status;
+12. explicit statement that Phase 6B/live validation is still NOT YET EXECUTED;
+13. explicit statement that `./run.sh` was not run;
+14. explicit statement that `/Applications/Stealth.app` was not launched;
+15. explicit statement that no live OpenAI call occurred;
+16. explicit statement that production Application Support was not touched;
+17. any deviation.
+
+---
+
+## 13. Definition of done
+
+This task is complete only when:
+
+```text
+Phase 6A implementation candidate 59ad9d78... is explicitly recorded
++
+exact macOS Release gate passes with -destination 'platform=macOS'
++
+validation document records that exact evidence
++
+no production/test code changes
++
+closure commit is pushed to main
++
+HEAD == origin/main
++
+working tree is clean
++
+Phase 6B remains untouched
+```
+
+Stop after this evidence closure.
+
+**Do not start Phase 6B or any live validation.**
