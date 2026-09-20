@@ -23,12 +23,14 @@ struct OverlayView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
-            transcriptStrip            // expands to fill available height
-            Divider().overlay(Color.white.opacity(0.12))
             actionRow
+            Divider().overlay(Color.white.opacity(0.12))
+            transcriptStrip
+                .frame(maxHeight: !suggestion.text.isEmpty ? 100 : .infinity)
+            if !suggestion.text.isEmpty {
+                Divider().overlay(Color.white.opacity(0.12))
+            }
             suggestionCard
-            referenceCard
-            footer
         }
         .padding(14)
         // Fill the whole (resizable) window instead of a fixed size.
@@ -54,11 +56,10 @@ struct OverlayView: View {
                 isReferenceExpanded = false
             }
         }
-        .onChange(of: referenceStore.references) { _, _ in
-            if case .saved(_, let referenceID) = coordinator.referencePresentation {
-                if referenceStore.reference(for: referenceID) == nil {
-                    isReferenceExpanded = false
-                }
+        .onChange(of: suggestion.text) { _, newText in
+            if !newText.isEmpty {
+                let desired: CGFloat = newText.count > 300 ? 680 : (newText.count > 150 ? 580 : 500)
+                (NSApp.windows.first(where: { $0 is OverlayWindow }) as? OverlayWindow)?.autoExpandHeight(to: desired)
             }
         }
     }
@@ -244,37 +245,54 @@ struct OverlayView: View {
         }
     }
 
+    @ViewBuilder
     private var suggestionCard: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if !suggestion.text.isEmpty || suggestion.isLoading {
+        if let error = suggestion.error {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(error)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.red)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        } else if suggestion.isLoading && suggestion.text.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
                 Label(suggestion.mode.label, systemImage: suggestion.mode.systemImage)
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(.tertiary)
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Thinking…").font(.system(size: 12)).foregroundStyle(.secondary)
+                }
             }
-            Group {
-                if let error = suggestion.error {
-                    Text(error)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.red)
-                } else if suggestion.isLoading && suggestion.text.isEmpty {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text("Thinking…").font(.system(size: 12)).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        } else if !suggestion.text.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Label(suggestion.mode.label, systemImage: suggestion.mode.systemImage)
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.tertiary)
+                    Spacer()
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(suggestion.text, forType: .string)
+                    } label: {
+                        Label("Copy", systemImage: "doc.on.doc")
+                            .font(.system(size: 10))
                     }
-                } else if suggestion.text.isEmpty {
-                    Text("Tap Reply, Recap, or Follow-up above.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                } else {
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                }
+                ScrollView {
                     Text(suggestion.text)
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(.primary)
                         .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .layoutPriority(1)
         }
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 
     @ViewBuilder
@@ -289,8 +307,15 @@ struct OverlayView: View {
                 Text("Preparing reference…")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
+                Spacer()
             }
-            .padding(.vertical, 2)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+            )
         case .saved(_, let referenceID):
             if let ref = referenceStore.reference(for: referenceID) {
                 let isPromoted = ref.status == .promoted
@@ -314,10 +339,17 @@ struct OverlayView: View {
                         .buttonStyle(.plain)
                     }
                     if isReferenceExpanded {
+                        Divider().overlay(Color.white.opacity(0.08))
                         ReferenceDetailView(reference: ref)
                     }
                 }
-                .padding(.vertical, 2)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                )
             } else {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle")
@@ -326,8 +358,15 @@ struct OverlayView: View {
                     Text(OverlayView.savedHeaderTitle(for: nil))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
+                    Spacer()
                 }
-                .padding(.vertical, 2)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                )
             }
         case .failed(_, let message):
             HStack(spacing: 6) {
@@ -337,32 +376,15 @@ struct OverlayView: View {
                 Text(message.isEmpty ? "Reference unavailable" : "Reference unavailable · \(message)")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
+                Spacer()
             }
-            .padding(.vertical, 2)
-        }
-    }
-
-    private var footer: some View {
-        HStack {
-            Text("Tone: \(coordinator.tone.label)")
-                .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
-            Text("·").font(.system(size: 10)).foregroundStyle(.tertiary)
-            Text(AppInfo.display)
-                .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
-            Spacer()
-            if !suggestion.text.isEmpty {
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(suggestion.text, forType: .string)
-                } label: {
-                    Label("Copy", systemImage: "doc.on.doc")
-                        .font(.system(size: 10))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+            )
         }
     }
 

@@ -141,7 +141,109 @@ final class PromptBuilderTests: XCTestCase {
         for word in topicWords {
             XCTAssertFalse(instructions.contains(word), "Answer Policy must stay generic; found topic-specific text: \(word)")
         }
-        XCTAssertLessThan(instructions.count, 2500, "Answer Policy should stay compact, got \(instructions.count) characters")
+        XCTAssertLessThan(instructions.count, 4500, "Answer Policy should stay compact, got \(instructions.count) characters")
+    }
+
+    // MARK: - Unknown-System Knowledge Bridge & Named Software Policy
+
+    func testUnknownSystemKnowledgeBridgeContractAssertions() {
+        let instructions = builder.buildInstructions(tone: .professional)
+
+        // Assertion 1: general knowledge about a named system is allowed
+        XCTAssertTrue(
+            instructions.contains("General knowledge about a named system is allowed"),
+            "Assertion 1: General model knowledge about a named system must be allowed"
+        )
+
+        // Assertion 2: that knowledge is not personal evidence
+        XCTAssertTrue(
+            instructions.contains("That knowledge is not personal evidence"),
+            "Assertion 2: Model knowledge must not be treated as personal evidence"
+        )
+
+        // Assertion 3: direct system use requires verified support
+        XCTAssertTrue(
+            instructions.contains("Direct system use requires verified support"),
+            "Assertion 3: Direct system use must require verified support"
+        )
+
+        // Assertion 4: when no direct-use evidence is available for a named system/tool question, the model must conservatively avoid claiming use
+        XCTAssertTrue(
+            instructions.contains("When no direct-use evidence is available for a named system/tool question") &&
+            instructions.contains("conservatively avoid claiming use"),
+            "Assertion 4: Conservative no-direct-use when unverified for named system/tool questions"
+        )
+
+        // Assertion 5: the answer should bridge to closest verified experience
+        XCTAssertTrue(
+            instructions.contains("The answer should bridge to closest verified experience"),
+            "Assertion 5: Must bridge to closest verified experience"
+        )
+
+        // Assertion 6: uncertain product knowledge must not be invented
+        XCTAssertTrue(
+            instructions.contains("Uncertain product knowledge must not be invented"),
+            "Assertion 6: Uncertain product knowledge must not be invented"
+        )
+
+        // Assertion 7: version-specific/current/product-commercial details must not be invented
+        XCTAssertTrue(
+            instructions.contains("Version-specific/current/product-commercial details must not be invented"),
+            "Assertion 7: Version-specific/current/product-commercial details must not be invented"
+        )
+
+        // Assertion 8: the rule is specific to software/system/tool questions and does not globally turn absence into a negative claim
+        XCTAssertTrue(
+            instructions.contains("specific to software, ERP, WMS, planning, procurement, business systems, or technical tools") &&
+            instructions.contains("does not globally turn absence into a negative claim"),
+            "Assertion 8: Scope must be specific to software/systems and not generalize absence into negative claim globally"
+        )
+    }
+
+    func testExplicitSAPBoundaryPreservesNoDirectUseWithSystemBridge() {
+        let question = AssembledQuestion(
+            text: "Have you used SAP directly?",
+            lineCount: 1,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = QuestionRoute(primary: .gapBridge, secondary: [.personalExperience])
+        let retrieved = RetrievedKnowledge(
+            itemIDs: ["boundaries.systems", "erp.systems.core"],
+            evidence: [
+                "Worked extensively with Pronto 720 and later Pronto Xi.",
+                "Worked with IFS."
+            ],
+            outcomes: [],
+            boundaries: [
+                "No hands-on SAP experience."
+            ],
+            bridges: [
+                "Deep cross-system experience across Pronto Xi and IFS makes onboarding to a new ERP such as SAP fast and straightforward."
+            ]
+        )
+
+        let request = builder.buildRequest(
+            question: question,
+            route: route,
+            retrieved: retrieved
+        )
+
+        XCTAssertTrue(request.instructions.contains("I haven't used SAP directly"))
+        XCTAssertTrue(request.instructions.contains("General knowledge about a named system is allowed"))
+        XCTAssertTrue(request.instructions.contains("The answer should bridge to closest verified experience"))
+        XCTAssertTrue(request.inputText.contains("No hands-on SAP experience."))
+        XCTAssertTrue(request.inputText.contains("Pronto"))
+    }
+
+    func testVerifiedSystemPositiveControlDoesNotDenyExperience() {
+        let instructions = builder.buildInstructions(tone: .professional)
+
+        XCTAssertTrue(
+            instructions.contains("if VERIFIED EVIDENCE explicitly supports direct use, answer positively from verified experience; do not deny experience."),
+            "Expected explicit instruction not to deny experience when verified evidence exists"
+        )
     }
 
     // MARK: - Grouped Candidates Formatting (Retriever Generalization v2)
