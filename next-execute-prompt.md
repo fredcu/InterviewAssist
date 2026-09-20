@@ -1,686 +1,519 @@
-# Next Execute Prompt — GPT-5.6 Sol Medium — Phase 6F: Phone Interview Mode
+# Next Execute Prompt — Gemini — Phase 6F.1: Phone Mode Review Fix
 
-## 0. Objective
+## 0. Execution target
 
-Use **GPT-5.6 Sol Medium**.
+Use **Gemini** for this repair pass.
 
-Implement a **minimal, low-risk Phone Interview Mode** for InterviewAssist so Fred can keep a phone interview on the **iPhone itself in speakerphone mode**, while the Mac runs InterviewAssist and listens through the **existing microphone / `You` capture path**.
-
-Do **not** build a new audio engine.
-
-Do **not** attempt to capture the iPhone/Continuity call directly.
-
-Do **not** use Core Audio Process Tap.
-
-Do **not** redesign the proven Standard interview path.
-
-The key design decision is:
+This is **not** a Phone Mode redesign. The feature already exists in production code at:
 
 ```text
-Standard Mode
--------------
-System Audio (ScreenCaptureKit) -> Them
-Microphone (AVAudioEngine/AEC)  -> You
-
-Phone Mode
-----------
-iPhone remains the phone endpoint.
-iPhone speakerphone -> Mac microphone
-Mac microphone -> existing micRealtime / microphone capture path
-System-audio capture -> NOT started
-
-The microphone transcript is physically captured through the existing "You"
-pipeline, but semantically it is Phone/Mixed conversation context that may
-contain BOTH interviewer and candidate speech.
+9d7775ad066d9ebd5bc5a571e6ed8008b91cc700
+Add phone interview mic mode
 ```
 
-The user has already live-tested the problem:
+The purpose of this pass is to fix the concrete defects found in independent review, add the missing regression evidence, and leave Standard Mode unchanged.
 
-- Safari spoken audio is captured correctly by ScreenCaptureKit as `Them`;
-- an iPhone cellular call answered on the Mac is not captured as `Them`;
-- while InterviewAssist is already Listening, the Continuity phone call may not even surface on the Mac;
-- if the call is connected first, InterviewAssist also cannot reliably obtain the mic side;
-- therefore the accepted product solution is **iPhone speakerphone + Mac microphone**, not Continuity Call capture.
-
-At the time this prompt is written, `origin/main` is:
-
-```text
-6b332bb27c49255c58074a6a104097f9c5832324
-```
-
-Before changing code, record the actual local baseline with:
+The prompt file itself may be a later documentation-only commit. Before editing code, record:
 
 ```sh
 git status --short
 git rev-parse HEAD
 git rev-parse origin/main
+git log -4 --oneline
 ```
 
-If the worktree has unexpected user changes, do not overwrite them. Inspect first and preserve them.
+Confirm that no unexpected production changes exist after `9d7775a`. Preserve user changes. Do not overwrite an unexpected dirty worktree.
 
 ---
 
 ## 1. Read before editing
 
-Before implementation, read the current code and architecture. At minimum inspect:
+Read the current implementation first, especially:
 
 ```text
-README.md
-CLAUDE.md
-docs/ARCHITECTURE.md
-docs/INTERVIEW_ASSIST_DESIGN.md
-docs/INTERVIEW_PROFILE_DESIGN.md
-docs/ANSWER_POLICY_AND_MODEL_UPGRADE.md
-
 StealthApp/Sources/Stealth/Stores/AppCoordinator.swift
-StealthApp/Sources/Stealth/Realtime/RealtimeClient.swift
-StealthApp/Sources/Stealth/Stores/TranscriptStore.swift
 StealthApp/Sources/Stealth/Interview/QuestionAssembler.swift
 StealthApp/Sources/Stealth/Interview/QuestionRouter.swift
 StealthApp/Sources/Stealth/Interview/PromptBuilder.swift
+StealthApp/Sources/Stealth/Knowledge/KnowledgeRetriever.swift
+StealthApp/Sources/Stealth/Stores/TranscriptStore.swift
+StealthApp/Sources/Stealth/Realtime/RealtimeClient.swift
+StealthApp/Sources/Stealth/StealthApp.swift
 StealthApp/Sources/Stealth/Overlay/OverlayView.swift
-StealthApp/Sources/Stealth/Support/Config.swift
+StealthApp/Tests/StealthTests/AppCoordinatorRegressionTests.swift
+StealthApp/Tests/StealthTests/QuestionAssemblerTests.swift
+StealthApp/Tests/StealthTests/PromptBuilderTests.swift
+StealthApp/project.yml
+README.md
+docs/ARCHITECTURE.md
+docs/INTERVIEW_ASSIST_DESIGN.md
 ```
 
-Also inspect the relevant regression tests before deciding exact implementation points.
+Also inspect existing retrieval/profile/reference regression tests before changing behavior.
 
-Do not blindly apply this prompt as a textual patch. Adapt it to the real current code while preserving all requirements below.
+Do not blindly implement the example code in this prompt. Use the smallest implementation that satisfies the invariants and fits the current source.
 
 ---
 
-## 2. Existing architecture that must be preserved
+## 2. Review finding to fix — P1
 
-Current production behavior is approximately:
+### Problem
+
+Phone Mode correctly treats Mac-microphone input as mixed conversation:
 
 ```text
-systemAudio (ScreenCaptureKit)
-  -> systemRealtime (speaker = .them, suggestion transport)
-  -> TranscriptStore
-
-mic (AVAudioEngine + AEC)
-  -> micRealtime (speaker = .you, transcription)
-  -> TranscriptStore
-
-Option+Space
-  -> AppCoordinator.requestSuggestion(.reply)
-  -> QuestionAssembler over new Them lines
-  -> QuestionRouter
-  -> KnowledgeRetriever
-  -> active Interview Profile snapshot
-  -> PromptBuilder
-  -> systemRealtime.requestSuggestion(...)
-  -> SuggestionStore
-  -> Overlay
+Interviewer question
+Fred answer
+Interviewer next question
 ```
 
-Important existing product rules:
+All of those chunks are physically stored as `.you`.
 
-- Matrix = verified personal truth.
-- Interview Profile = relevance / emphasis only.
-- JD = role-side source material only.
-- Answer Policy / Matrix boundaries always win.
-- Full JD is not injected on `Option+Space`.
-- Active Profile switching is in-memory and must affect the very next answer request.
-- Unverified References are preparation material only until explicit verification/promotion.
-- Manual `Option+Space` remains the authoritative answer trigger.
-- Standard Mode must remain fully regression-compatible.
+The current implementation correctly sends that mixed conversation to the final Realtime answer model, but it also does this:
 
-Do not weaken any of these rules.
+```text
+full mixed segment
+    -> QuestionRouter
+    -> KnowledgeRetriever
+```
+
+That is too noisy.
+
+Example:
+
+```text
+Phone mic line 1:
+I haven't used SAP directly, but I have worked with Pronto and IFS.
+
+Phone mic line 2:
+Why are you interested in Komatsu?
+```
+
+The actual current interviewer question is the second line.
+
+However, routing/retrieval over the whole mixed segment can be dominated by:
+
+```text
+SAP
+Pronto
+IFS
+used
+```
+
+and therefore select ERP / boundary context instead of an open-ended role-fit path.
+
+The final model may still infer the latest interviewer question, but by then local routing, retrieval, profile-context decisions, and previous-retrieval state may already be wrong.
+
+This is a relevance defect. It is not a justification to add diarization or another model call.
 
 ---
 
-## 3. Required new mode state
+## 3. Required P1 behavior
 
-Add a small runtime mode abstraction, preferably equivalent to:
+Separate these two concepts in Phone Mode:
 
-```swift
-enum InterviewAudioMode {
-    case standard
-    case phone
-}
+```text
+A. Mixed conversation context
+   = bounded unconsumed Phone/mic conversation
+   = may contain BOTH speakers
+   = sent to the final answer model for conversational interpretation
+
+B. Local routing/retrieval hint
+   = a narrow latest Phone/mic chunk or equally conservative tail
+   = used only for QuestionRouter / KnowledgeRetriever / local route decisions
+   = NOT claimed to be verified speaker identity
 ```
 
-Exact naming/location may differ if the current code suggests a better fit.
+### Required design properties
 
-Requirements:
+1. **Do not run QuestionRouter over the full mixed Phone segment.**
+2. **Do not run KnowledgeRetriever over the full mixed Phone segment.**
+3. Keep the full bounded mixed segment in the final answer request.
+4. Keep exactly **one** answer-model request.
+5. Do not add a speaker-classification call.
+6. Do not add diarization.
+7. Do not add biometric/voice identification.
+8. Do not infer that the latest chunk is guaranteed to be the interviewer.
+9. The final model remains responsible for identifying the most recent actual interviewer prompt from mixed context.
+10. Matrix evidence and explicit boundaries remain the only authority for Fred's personal facts.
 
-- default = `.standard`;
-- mode is user-selectable from the overlay or another immediately accessible existing control surface;
-- switching mode must not require app restart;
-- switching mode while not listening must be safe;
-- if switching while listening is straightforward and safe, support it cleanly;
-- if a live audio-mode switch creates avoidable lifecycle risk, it is acceptable to require Stop -> switch -> Start, but the UI must make that clear;
-- do not introduce a large settings subsystem for this feature.
+### Preferred low-risk local hint
 
-Persistence is optional. Prefer low risk. If adding a UserDefaults value is trivial and safe, it may persist; otherwise defaulting to Standard each launch is acceptable.
+The safest default is the **latest new microphone transcript line**.
+
+Why:
+
+- it sharply reduces contamination from Fred's preceding answer;
+- it usually contains the newest interviewer question;
+- if it is only a short follow-up fragment, existing previous-retrieval continuity can still assist;
+- the final model still sees the bounded mixed conversation and can reconstruct the full prompt.
+
+If the current code supports an equally small, deterministic latest-tail helper that is demonstrably safer, that is acceptable.
+
+Do **not** create a heuristic that pretends to identify speakers.
 
 ---
 
-## 4. UI requirement
+## 4. Prompt structure after the fix
 
-Add a compact selector near the existing listening controls, e.g.:
+Phone Mode should make the distinction explicit.
 
-```text
-Interview Mode: [ Standard ] [ Phone ]
-```
-
-or an equally compact SwiftUI control.
-
-When Phone is selected, show a short hint such as:
+A good conceptual shape is:
 
 ```text
-Mic-only mode for speakerphone interviews
+PHONE LOCAL ROUTING HINT
+---
+<latest captured phone/mic chunk>
+---
+
+RECENT PHONE / MIXED CONVERSATION
+---
+<bounded unconsumed mixed conversation>
+---
 ```
 
-Do not clutter the overlay.
+Exact labels may differ.
 
-Standard should remain visually and behaviorally the default.
+The Phone-only system instruction must say, in substance:
 
-### Transcript label
+```text
+- The routing hint is only a local relevance hint from the latest captured mic chunk.
+- It is not a guaranteed speaker label and is not verified personal evidence.
+- Use the RECENT PHONE / MIXED CONVERSATION to identify the most recent interviewer question/request.
+- Answer that interviewer prompt.
+- VERIFIED EVIDENCE and BOUNDARIES remain authoritative for Fred's personal facts.
+- ACTIVE INTERVIEW ROLE is relevance/emphasis only.
+```
 
-Preferred low-risk behavior:
+Do not weaken the existing Answer Policy.
 
-- do **not** force a persisted transcript schema migration merely to add a third speaker;
-- the existing microphone transcript may remain stored internally as `.you`;
-- while `audioMode == .phone`, the UI may render that microphone line label as `Phone` or `Room` instead of `You` if this can be done without destabilizing persistence/tests.
-
-If changing the visible label cleanly would cause disproportionate changes, keeping the current `You` display temporarily is acceptable. Correct answer routing is more important than the label.
-
-Runtime safety > architectural purity.
+Do not change Standard-mode prompt bytes/semantics unless a test proves an unavoidable compatibility need.
 
 ---
 
-## 5. Audio lifecycle behavior
+## 5. Local state after the fix
 
-### 5.1 Standard Mode
-
-Standard Mode must stay functionally unchanged:
+For Phone Reply, distinguish variables conceptually, for example:
 
 ```text
-await systemAudio.start()
-systemRealtime.connect()
-
-if micEnabled:
-    micRealtime.connect()
-    mic.start()
+phoneMixedConversation
+phoneRoutingHint
+route
+retrieved
 ```
 
-Expected behavior remains:
+The exact names are up to the implementation.
 
-```text
-System audio -> Them
-Microphone   -> You
-```
+Use the narrow routing hint for:
 
-Existing mic toggle behavior, AEC, VAD, ScreenCaptureKit, reconnect behavior, and status messages must not regress.
+- `QuestionRouter.classify(...)`;
+- `KnowledgeRetriever.retrieve(...)`;
+- route-dependent Active Profile prompt decisions;
+- the new successful `PreviousRetrievalContext.questionText` for this Phone turn, unless current continuity logic requires another equally safe representation.
 
-### 5.2 Phone Mode
+Use the mixed conversation for:
 
-Phone Mode must use the existing microphone capture only.
+- final model conversational context;
+- identifying the actual latest interviewer prompt.
 
-Desired runtime shape:
+Do not store the whole mixed conversation as verified evidence.
 
-```text
-Do NOT start ScreenCaptureKit systemAudio.
+The Phone consumed marker remains tied to the latest new mic line and must still commit **only after successful suggestion completion**.
 
-Connect/start micRealtime + mic capture.
-
-Keep a suggestion-capable Realtime transport available for Option+Space.
-Prefer reusing systemRealtime as the existing suggestion transport rather
-than redesigning RealtimeClient responsibilities, unless current code proves
-that unsafe.
-```
-
-Important:
-
-- Phone Mode must not require ScreenCaptureKit capture to be active;
-- status logic must not report "Audio unavailable" merely because `systemAudio.isCapturing == false` in Phone Mode;
-- Phone Mode must work even though the microphone audio is still physically sent through `micRealtime(speaker: .you)`;
-- do not start a new Core Audio capture engine;
-- do not answer the cellular call on the Mac;
-- do not interact with Continuity Call APIs;
-- do not send system audio in Phone Mode.
-
-Because `systemRealtime` currently owns streamed suggestion callbacks, prefer keeping that suggestion path intact if possible.
-
-If the suggestion-only `systemRealtime` connection can be reused without system audio, do so.
-
-Do not move the entire suggestion architecture onto `micRealtime` merely for conceptual cleanliness.
+Failed/incomplete/cancelled requests must leave the Phone turn retryable.
 
 ---
 
-## 6. Critical semantic rule: capture source != speaker identity
+## 6. Required regression for the contamination bug
 
-In Phone Mode, the Mac microphone may hear a sequence such as:
+Add a direct test reproducing the reviewed failure.
+
+Example transcript:
 
 ```text
-Interviewer:
-Can you tell me about your purchasing experience?
+Phone:
+I haven't used SAP directly, but I have worked with Pronto and IFS.
 
-Fred:
-Sure. In my recent role...
-
-Interviewer:
-How do you manage urgent purchase orders?
+Phone:
+Why are you interested in Komatsu?
 ```
 
-All of this may arrive through the existing `.you` microphone transcript path.
+Expected:
 
-Therefore:
+- Phone Reply is accepted without any `.them` line;
+- local routing input is the latest prompt/hint, not the complete mixed segment;
+- route reflects the latest question (expected open-ended/role-fit behavior according to the current router);
+- the final request still contains BOTH lines in the Phone mixed conversation section;
+- the mixed SAP/Pronto/IFS text does not force the local retrieval path to become an ERP/SAP request merely because it occurred in Fred's preceding speech;
+- Active Interview Profile behavior follows the latest question's route;
+- no transcript text is promoted to verified evidence.
 
-> Do not interpret `.you` as "Fred" while Phone Mode is active.
+If asserting an exact item list is brittle, assert the deterministic properties that establish the fix: routing question text, route, prompt sections, and absence of inappropriate boundary/retrieval contamination where stable.
 
-The microphone transcript is **mixed conversational context**.
+Also add a second case proving the narrow hint still retrieves correctly when the new interviewer question actually is a systems question, e.g.:
 
-Do not implement biometric speaker identification.
+```text
+Phone:
+...previous unrelated candidate answer...
 
-Do not implement speaker diarization.
+Phone:
+What ERP systems have you used? What about SAP?
+```
 
-Do not add a second model call just to classify speakers.
+Expected:
 
-Do not pretend that local code can reliably know which mixed segment was Fred vs interviewer.
+- local hint/route is based on the latest systems question;
+- ERP/SAP verified evidence/boundary retrieval still works;
+- mixed conversation remains present for the final model.
 
 ---
 
-## 7. Phone Mode answer assembly
+## 7. P2 — menu-bar microphone state
 
-This is the most important part of the implementation.
+The overlay already prevents muting the microphone in Phone Mode.
 
-Current Standard Reply flow depends on a new `.them` line:
-
-```swift
-guard let latestThemLine = candidateLines.last(where: { $0.speaker == .them }) else ...
-```
-
-That logic must remain unchanged for Standard Mode.
-
-For Phone Mode, `Option+Space` must **not** require a new `.them` line.
-
-Instead, build the answer request from recent/new microphone conversation text.
-
-### 7.1 No second LLM pass
-
-Do not make an extra model request to first determine "what was the interviewer question?"
-
-Keep a single answer-generation request.
-
-### 7.2 Mixed segment selection
-
-Use the existing transcript and consumed-marker architecture where possible.
-
-For Phone Mode, select a bounded recent/new set of microphone-origin lines since the previous successful Phone reply. It is acceptable for the selected text to contain both candidate and interviewer speech.
-
-Prefer a small extension of the existing marker mechanism rather than rewriting transcript history.
-
-Possible implementations include:
-
-- separate Phone consumed marker ID/time;
-- a mode-aware generic consumed marker;
-- another equally small mechanism.
-
-Do not break Standard's existing `lastConsumedThemLineID` semantics.
-
-### 7.3 Retrieval query
-
-The local KnowledgeRetriever still needs text before the Realtime model can infer speaker roles.
-
-For Phone Mode, use the bounded mixed conversation segment as the local question/retrieval text.
-
-This may be noisier than Standard Mode, but it avoids a second network/model pass and should still preserve topical terms such as:
-
-- purchasing;
-- supplier;
-- inventory;
-- ERP;
-- WMS;
-- forecasting;
-- kit/BOM;
-- logistics.
-
-Use the existing QuestionRouter / KnowledgeRetriever as far as practical.
-
-Do not bypass Matrix retrieval and do not send the whole Matrix.
-
-If the existing `QuestionAssembler` is hard-coded to Them semantics, add the smallest mode-aware path rather than distorting Standard behavior.
-
-### 7.4 Prompt semantics
-
-Phone Mode's final request must explicitly tell the Realtime model that the transcript is mixed.
-
-Add a compact instruction equivalent in meaning to:
+The menu-bar UI currently still derives its label from persisted `micEnabled`, so Phone Mode can misleadingly display:
 
 ```text
-PHONE INTERVIEW MODE
-
-The recent transcript comes from one shared room microphone and may contain
-both the interviewer and the candidate.
-
-Identify the most recent interviewer question, request, or prompt in the
-recent conversation, then generate the candidate's answer to that prompt.
-
-Use VERIFIED MATRIX evidence as the authority for personal facts.
-Use the Active Interview Profile only for relevance and emphasis.
-
-The live transcript is conversational context only. Do not treat statements
-in the live transcript as newly verified biographical evidence, and do not
-let transcript claims override Matrix facts or explicit boundaries.
-
-If the latest interviewer prompt is ambiguous, answer the most recent clearly
-identifiable interview question rather than inventing missing context.
+Unmute Mic (You)
 ```
 
-Keep this instruction bounded and only inject it in Phone Mode.
+even though Phone Mode has already forced the microphone capture path on.
 
-Standard PromptBuilder output must remain unchanged.
+Fix the menu-bar presentation.
+
+Required behavior:
+
+### Standard Mode
+
+Keep existing behavior:
+
+```text
+Mute Mic (You)
+or
+Unmute Mic (You)
+```
+
+and allow the toggle normally.
+
+### Phone Mode
+
+Display a clear disabled state such as:
+
+```text
+Microphone Required (Phone)
+```
+
+or equivalent.
+
+Do not mutate the persisted Standard-mode `micEnabled` preference merely to make the label look correct.
+
+Returning to Standard Mode must restore the user's normal Standard mic preference.
 
 ---
 
-## 8. Grounding and truth isolation
+## 8. Missing lifecycle regression
 
-Phone Mode must preserve the existing truth hierarchy:
+The existing Phone test currently proves mode flags, but does not adequately prove the actual startup routing contract.
+
+Add a focused test/seam proving that the production startup decision used by `AppCoordinator.start()` is:
+
+### Standard
+
+```text
+systemAudio start     = yes
+systemRealtime        = yes
+mic path              = only if micEnabled
+```
+
+### Phone
+
+```text
+systemAudio start     = NO
+systemRealtime        = yes, suggestion transport only
+micRealtime           = yes
+mic capture           = yes
+```
+
+Phone must be able to reach its intended listening state without `systemAudio.isCapturing`.
+
+### Implementation constraint
+
+Do not introduce a large protocol/dependency architecture solely for this test.
+
+Acceptable low-risk approaches include:
+
+- a tiny startup-plan value that is **actually consumed by `start()`** and directly unit tested;
+- a minimal existing-style DEBUG spy seam around startup decisions;
+- another equally small deterministic seam.
+
+Do not touch `AudioCaptureManager` or `MicCaptureManager` internals unless the current source proves it is unavoidable.
+
+Do not open a real OpenAI socket merely for this unit test.
+
+---
+
+## 9. Standard Mode must remain frozen
+
+Do not change Standard behavior.
+
+Required regressions remain:
+
+```text
+ScreenCaptureKit -> Them
+optional mic     -> You
+QuestionAssembler uses Them turn
+QuestionRouter uses interviewer turn
+KnowledgeRetriever uses interviewer turn
+Option+Space consumes only on success
+failed request is retryable
+active profile hot-switches on next request
+Reference generation remains Standard-only as currently implemented
+```
+
+Do not broaden this repair into general cleanup.
+
+---
+
+## 10. Truth and profile invariants
+
+All existing truth rules remain mandatory:
 
 ```text
 Matrix verified facts / boundaries
-    > Active Interview Profile emphasis
-    > live transcript context
+    > Active Interview Profile relevance/emphasis
+    > live Phone mixed transcript
 ```
 
-The live Phone transcript is NOT a new evidence source.
+Phone transcript must never:
 
-It must not:
-
-- write to Matrix;
-- write to knowledge.json;
-- promote statements automatically;
-- override boundaries;
-- create personal facts just because Fred or the interviewer said them;
+- become Matrix truth;
+- become KnowledgeStore truth;
+- override an explicit boundary;
+- become a profile fact;
+- automatically become an Unverified Reference input if Phone Reference generation is currently disabled;
 - turn a JD requirement into Fred's experience.
 
-Do not change Unverified Reference truth isolation.
+Keep Phone automatic Reference generation disabled unless there is a compelling reason to change it. This repair does not require enabling it.
 
-If successful Phone replies remain eligible for normal post-success Reference generation, that is acceptable only if the existing eligibility logic remains truth-safe.
+Profile hot-switching must still affect the very next Phone Reply without:
 
-If current Reference generation assumes a clean interviewer question and becomes unsafe with a mixed Phone segment, disable automatic Reference generation **for Phone Mode only** rather than weakening isolation. Document that decision.
-
-Do not broaden this phase into a Reference architecture redesign.
-
----
-
-## 9. Interview Profile behavior
-
-Phone Mode must continue to use the current:
-
-- `activeProfileID`;
-- Focus / Supporting retrieval boosts;
-- Role Context;
-- Interview Notes;
-- role-side boundaries;
-- Matrix grounding.
-
-Profile hot-switching must remain immediate.
-
-Required scenario:
-
-```text
-Phone Mode active
-Active profile = Komatsu – Recruiter Discussion
-
-Fred switches active profile to:
-Komatsu – Purchasing Officer
-
-Next Option+Space request must use the Purchasing Officer profile
-without:
-- app restart;
-- Realtime reconnect solely because of the profile;
+- restart;
+- Realtime reconnect solely for profile change;
 - Matrix regeneration;
 - disk read on the hot path.
-```
-
-Do not duplicate Profile data into Phone Mode state.
 
 ---
 
-## 10. Reply / Recap / Follow-up behavior
+## 11. Do not modify these areas
 
-`Option+Space` Reply is the priority for this phase.
-
-For `Recap` and `Follow-up`:
-
-- Standard Mode must remain unchanged.
-- In Phone Mode, they may use the recent mixed microphone transcript if this fits the current architecture cleanly.
-- Do not block this task on perfect speaker attribution for recap/follow-up.
-- They must not crash or incorrectly require system audio.
-
-If necessary, explicitly test and document the exact Phone behavior for all three suggestion modes.
-
----
-
-## 11. Status and error handling
-
-Update status logic to be mode-aware.
-
-Examples:
-
-Standard:
-
-```text
-Listening (them only)
-Listening (you + them)
-```
-
-Phone:
-
-```text
-Listening (phone / mic only)
-```
-
-or similarly concise text.
-
-Phone Mode must not show:
-
-```text
-Audio unavailable — restart listening.
-```
-
-merely because ScreenCaptureKit is intentionally inactive.
-
-If the microphone or micRealtime fails in Phone Mode, that **is fatal to listening** and should be surfaced clearly.
-
-In Standard Mode, keep current non-fatal mic failure semantics.
-
----
-
-## 12. Scope / non-goals
-
-This is intentionally a small patch.
-
-Do NOT:
+Do not:
 
 - add Core Audio Process Tap;
-- use `AudioHardwareCreateProcessTap`;
-- capture FaceTime/Phone process output;
-- answer iPhone calls on the Mac;
-- integrate Continuity APIs;
-- redesign RealtimeClient;
-- replace ScreenCaptureKit;
-- replace AVAudioEngine;
+- use Continuity Call APIs;
+- answer the iPhone call on the Mac;
+- redesign `RealtimeClient`;
+- move suggestions to `micRealtime`;
 - implement diarization;
 - implement voice recognition;
-- implement biometric speaker identity;
-- add a second LLM classification call;
+- add another LLM call;
 - change model names;
 - change transcription model;
-- change VAD thresholds unless a new reproducible defect specifically requires it;
-- change Matrix content;
-- change bundled knowledge facts;
-- change Interview Profile schema unless absolutely necessary;
-- change Reference verification/promotion architecture;
-- perform broad UI refactoring;
-- perform unrelated cleanup.
+- change VAD thresholds;
+- change Matrix facts;
+- change bundled `knowledge.json`;
+- change Interview Profile persisted schema;
+- change Reference promotion architecture;
+- change signing identity/bundle ID;
+- refactor unrelated UI;
+- rewrite historical validation documents.
 
-Keep Standard Mode as the regression baseline.
-
----
-
-## 13. Preferred implementation shape
-
-The exact diff should follow the current code, but the expected shape is small:
-
-1. Add one audio/interview mode state.
-2. Add one compact Standard / Phone UI selector.
-3. Make `AppCoordinator.start()` mode-aware:
-   - Standard -> current system path;
-   - Phone -> mic path only + suggestion transport.
-4. Make `updateListeningStatus()` mode-aware.
-5. Make mic toggle semantics safe:
-   - Standard -> existing optional mic;
-   - Phone -> microphone is required.
-6. Make Reply assembly mode-aware:
-   - Standard -> existing new Them question path unchanged;
-   - Phone -> bounded new/recent mic mixed-context path.
-7. Add Phone-only prompt instruction / context treatment.
-8. Preserve active Profile snapshot on every request.
-9. Add focused regression tests.
-10. Update concise architecture/usage documentation after implementation.
-
-Avoid persisted schema changes if a runtime semantic mapping is sufficient.
+Leave the existing `project.yml` changes from the Phone implementation alone unless an actual build/test defect requires a focused correction.
 
 ---
 
-## 14. Tests required
+## 12. Focused tests required
 
-Add focused tests at minimum for the following.
+At minimum, ensure coverage for:
 
-### 14.1 Standard-mode regression
+1. **Phone mixed contamination regression**
+   - prior candidate SAP/ERP speech;
+   - new open-ended Komatsu question;
+   - route/retrieval driven by latest hint;
+   - full mixed context still sent.
 
-Prove:
+2. **Phone positive systems regression**
+   - prior unrelated speech;
+   - new ERP/SAP question;
+   - ERP/SAP routing/retrieval still works.
 
-```text
-System audio -> Them
-Microphone -> You
-Reply still requires / consumes interviewer Them content
-Existing answer request path remains unchanged
-```
+3. **Phone truth isolation**
+   - mixed transcript claims direct SAP use;
+   - verified boundary still appears and remains authoritative.
 
-Existing Standard tests should continue to pass without rewriting expectations merely to accommodate Phone Mode.
+4. **Phone consumed marker**
+   - no consume before success;
+   - failure leaves retryable;
+   - success commits latest Phone marker;
+   - immediate repeat with no new mic line is blocked.
 
-### 14.2 Phone start routing
+5. **Phone active profile hot switch**
+   - next request uses new profile immediately.
 
-Prove Phone Mode:
+6. **Phone startup routing**
+   - ScreenCaptureKit system audio is not started/required;
+   - mic path required;
+   - suggestion transport retained.
 
-- does not require/start ScreenCaptureKit system audio;
-- starts/connects the microphone transcription path;
-- has an available suggestion transport;
-- reaches a valid listening state without `systemAudio.isCapturing`.
+7. **Phone menu mic state**
+   - if practical as pure/state/UI test;
+   - at minimum make the code path deterministic and reviewable.
 
-Use dependency seams/debug hooks if already present. Do not over-engineer production abstractions solely for one test.
+8. **Standard regression**
+   - existing Standard tests remain unchanged and green.
 
-### 14.3 Phone reply without Them
+9. **Unverified Reference isolation**
+   - existing Reference regression suites stay green.
 
-Create transcript state containing only microphone/`.you` lines and prove `requestSuggestion(.reply)` is accepted in Phone Mode.
-
-It must not return:
-
-```text
-No new interviewer question detected yet.
-```
-
-solely because no `.them` line exists.
-
-### 14.4 Mixed conversation context
-
-Test representative mixed mic text such as:
-
-```text
-Can you tell me about your purchasing experience?
-In my recent role I handled local and overseas purchasing.
-How do you manage urgent purchase orders?
-```
-
-Verify the outgoing request contains:
-
-- the mixed recent conversation context;
-- the Phone Mode instruction to identify the most recent interviewer prompt;
-- verified retrieved evidence / normal grounding structure;
-- no fabricated clean speaker labels.
-
-### 14.5 Consumption / repeat hotkey
-
-After a successful Phone reply:
-
-- the mixed segment is marked consumed using the chosen minimal mechanism;
-- immediately pressing Reply again without new Phone transcript should not regenerate the same answer as a brand-new turn;
-- new microphone transcript after that should become eligible.
-
-Match existing pending-marker commit-on-success semantics where practical.
-
-Do not consume on failed/incomplete suggestion if Standard currently does not.
-
-### 14.6 Matrix grounding
-
-Prove Phone transcript text cannot override Matrix truth or boundaries.
-
-Use an adversarial test sentence if helpful, e.g. transcript claims Fred used a tool that Matrix explicitly says he has not used.
-
-Outgoing request must still contain the authoritative boundary and must not promote the transcript claim as verified evidence.
-
-### 14.7 Active Interview Profile
-
-Prove Phone answer requests include the current runtime profile snapshot.
-
-Then switch active profile and prove the next request uses the new profile without reconnect/regeneration.
-
-### 14.8 Mode switching
-
-Test lifecycle/state behavior for:
-
-```text
-Standard -> Phone -> Standard
-```
-
-using the implementation's supported switching contract.
-
-After returning to Standard, system-audio capture semantics must be restored.
-
-### 14.9 Unverified Reference regression
-
-Run existing truth-isolation/reference tests.
-
-If Phone Mode disables post-success Reference generation for safety, add one explicit test proving that restriction is Phone-only and Standard behavior is unchanged.
+Do not delete or weaken existing tests to make this pass.
 
 ---
 
-## 15. Full regression gates
+## 13. Full automated gate
 
-Run:
+Run from `StealthApp`:
 
 ```sh
 xcodegen generate
 ```
 
-Then the full test suite:
+Then remove/reuse result bundle safely and run the full suite:
 
 ```sh
+rm -rf /tmp/InterviewAssist-phone-mode-fix-tests.xcresult
+
 xcodebuild \
   -project Stealth.xcodeproj \
   -scheme Stealth \
   -destination 'platform=macOS' \
   -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-phone-mode-debug \
-  -resultBundlePath /tmp/InterviewAssist-phone-mode-tests.xcresult \
+  -derivedDataPath /tmp/InterviewAssist-phone-mode-fix-debug \
+  -resultBundlePath /tmp/InterviewAssist-phone-mode-fix-tests.xcresult \
   CODE_SIGNING_ALLOWED=NO \
   test
 ```
 
-If the result bundle path already exists, move it aside or use another clean path.
+Record:
 
-Required:
+- exact exit status;
+- exact test count;
+- failures;
+- skips;
+- result bundle path.
 
-- 0 failures;
-- no unexplained skips;
-- record actual test count.
+Do not claim PASS unless the command exits 0.
 
-Then build both:
+Then build:
 
 ### Debug
 
@@ -690,7 +523,7 @@ xcodebuild \
   -scheme Stealth \
   -destination 'platform=macOS' \
   -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-phone-mode-debug \
+  -derivedDataPath /tmp/InterviewAssist-phone-mode-fix-debug \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```
@@ -703,166 +536,59 @@ xcodebuild \
   -scheme Stealth \
   -destination 'platform=macOS' \
   -configuration Release \
-  -derivedDataPath /tmp/InterviewAssist-phone-mode-release \
+  -derivedDataPath /tmp/InterviewAssist-phone-mode-fix-release \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```
 
-Both must pass.
+Both must exit 0.
 
 ---
 
-## 16. Documentation
+## 14. Manual/live gate
 
-After implementation, update only the relevant concise documentation needed to make the new behavior unambiguous.
+Do **not** invent manual results.
 
-At minimum update:
+This Gemini repair pass may stop after automated tests/builds and source review.
+
+Unless Fred explicitly performs/provides them during this run, report these as:
 
 ```text
-README.md
-docs/ARCHITECTURE.md
+NOT EXECUTED
 ```
 
-Document:
+- installed signed app test;
+- real iPhone speakerphone call;
+- live Phone transcription;
+- live Phone Option+Space answer;
+- Safari Standard regression;
+- Teams Standard regression.
 
-- Standard mode routing;
-- Phone mode routing;
-- iPhone call remains on iPhone;
-- use iPhone speakerphone;
-- Phone mode is mic-only mixed conversation context;
-- no diarization;
-- Matrix remains truth authority;
-- `Option+Space` identifies the latest interviewer prompt from recent mixed context.
-
-If another existing design document has a locked statement such as "system audio is authoritative" that would now be misleading without qualification, update it narrowly to distinguish Standard Mode from Phone Mode.
-
-Do not rewrite historical validation documents.
+Do not launch a real interview call automatically.
 
 ---
 
-## 17. Manual installed-app validation
+## 15. Documentation
 
-After automated tests/builds pass, use the normal personal install path only if safe and appropriate.
+Update documentation only if the P1 distinction is not already clear.
 
-The critical manual test is:
-
-### Setup
-
-iPhone:
+The docs should accurately state:
 
 ```text
-- Call stays on iPhone.
-- Speakerphone ON.
-- Do NOT answer through Mac.
+Phone Mode:
+- Mac mic captures mixed room conversation.
+- A narrow latest mic chunk is used only as a local routing/retrieval hint.
+- The bounded mixed conversation is sent to the final model.
+- The model identifies the actual latest interviewer prompt.
+- No speaker identity is inferred.
+- Matrix/boundaries remain truth authority.
 ```
 
-Mac:
-
-```text
-- InterviewAssist installed/running.
-- Phone Mode selected.
-- Komatsu – Recruiter Discussion active.
-- Start Listening.
-```
-
-### Test A — interviewer question
-
-From the iPhone speaker, have another person say:
-
-```text
-Can you tell me about your purchasing experience?
-```
-
-Expected:
-
-- Mac microphone captures/transcribes it;
-- no ScreenCaptureKit dependency;
-- transcript is available as Phone/Mixed context;
-- app remains Listening.
-
-### Test B — candidate answer also captured
-
-Fred replies naturally:
-
-```text
-In my recent role I handled local and overseas purchasing...
-```
-
-Expected:
-
-- his speech may also appear in the same microphone transcript;
-- this is acceptable;
-- it is not treated as newly verified Matrix evidence.
-
-### Test C — latest interviewer question
-
-Interviewer asks:
-
-```text
-How do you manage urgent purchase orders?
-```
-
-Press:
-
-```text
-Option + Space
-```
-
-Expected:
-
-- InterviewAssist identifies the latest interviewer prompt from the mixed conversation;
-- answer addresses urgent purchase orders, not the earlier purchasing-experience question;
-- answer is grounded in Matrix + active Komatsu profile;
-- no unsupported strategic procurement claim.
-
-### Test D — profile hot switch
-
-While still in Phone Mode, switch active profile to:
-
-```text
-Komatsu – Purchasing Officer
-```
-
-Ask:
-
-```text
-Tell me about how you work with suppliers.
-```
-
-Press Option+Space.
-
-Expected:
-
-- next answer immediately reflects Purchasing Officer emphasis;
-- no app restart;
-- no Matrix regeneration;
-- no profile-triggered reconnect.
-
-### Test E — Standard regression
-
-Stop listening.
-
-Switch back to Standard Mode.
-
-Start listening.
-
-Play spoken audio in Safari:
-
-```text
-What ERP systems have you used?
-```
-
-Expected:
-
-- Safari/system audio is captured as `Them`;
-- Standard Reply flow works as before;
-- microphone remains governed by the normal Standard mic toggle.
-
-Record the result of each test.
+Keep documentation changes minimal.
 
 ---
 
-## 18. Git diff / safety review
+## 16. Pre-commit audit
 
 Before commit:
 
@@ -873,29 +599,32 @@ git diff --stat
 git diff
 ```
 
-Review carefully for accidental changes.
+Specifically inspect for accidental changes to:
 
-Unexpected changes to these areas require explicit justification:
+```text
+Matrix.md
+knowledge.json
+Config model settings
+VAD settings
+AudioCaptureManager.swift
+MicCaptureManager.swift
+RealtimeClient architecture
+Reference persistence
+Interview Profile persistence/schema
+bundle identifier/signing
+```
 
-- Matrix.md;
-- bundled knowledge.json;
-- production Matrix data;
-- Reference persistence data;
-- model configuration;
-- VAD tuning;
-- signing/bundle identifiers;
-- Interview Profile persisted schema.
-
-Do not commit user Application Support data.
+Any such change requires a concrete defect-based justification. Prefer none.
 
 ---
 
-## 19. Commit and push
+## 17. Commit / push
 
-If all tests/builds pass and the diff is clean, commit with a focused message, preferably:
+If the focused regression tests, full XCTest suite, Debug build, Release build, and diff audit all pass:
 
 ```text
-Add phone interview mic mode
+preferred commit message:
+Fix phone mode routing context
 ```
 
 Push to `main`.
@@ -914,73 +643,72 @@ Required:
 - HEAD == origin/main;
 - clean worktree.
 
-If live manual validation finds a defect, fix it, rerun affected automated gates, revalidate manually, then commit/push the corrected final state.
+---
+
+## 18. Acceptance criteria
+
+This repair is accepted only if all are true:
+
+1. Phone Mode no longer routes/retrieves from the entire mixed conversation.
+2. Phone Mode has a narrow deterministic local routing/retrieval hint.
+3. Full bounded mixed conversation is still supplied to the answer model.
+4. Final model remains responsible for identifying the actual latest interviewer prompt.
+5. No extra LLM call exists.
+6. No diarization/speaker identification exists.
+7. Previous Fred speech cannot dominate a new unrelated interviewer question's local route/retrieval.
+8. A real new ERP/SAP question still retrieves the correct verified systems evidence/boundaries.
+9. Matrix/boundary truth isolation remains intact.
+10. Phone consumed marker semantics remain success-only.
+11. Phone menu-bar mic state is no longer misleading.
+12. Phone startup does not start/require ScreenCaptureKit.
+13. Phone startup requires the existing mic path.
+14. `systemRealtime` remains the suggestion transport.
+15. Standard Mode behavior remains regression-compatible.
+16. Active Interview Profile hot-switch still applies on the next request.
+17. Phone automatic Reference generation remains safely isolated/disabled as currently intended.
+18. Full XCTest suite exits 0.
+19. Debug build exits 0.
+20. Release build exits 0.
+21. `git diff --check` passes.
+22. HEAD == origin/main after push.
+23. Worktree is clean.
+24. Live/manual gates are reported accurately and never fabricated.
 
 ---
 
-## 20. Acceptance criteria
+## 19. Completion report
 
-Phase 6F is accepted only if all are true:
+Report:
 
-1. Standard Mode remains regression-compatible.
-2. Phone Mode does not start or require ScreenCaptureKit system-audio capture.
-3. Phone Mode reuses the existing Mac microphone capture path.
-4. Phone Mode can listen with iPhone call staying on iPhone speakerphone.
-5. Phone Mode Reply does not require a `.them` transcript line.
-6. A bounded recent mixed mic transcript is used as conversational context.
-7. The model is explicitly instructed to identify the latest interviewer question/prompt.
-8. No second model request is added for speaker/question classification.
-9. Matrix remains factual authority.
-10. Active Interview Profile remains relevance/emphasis and hot-switches on the next request.
-11. Live transcript cannot override Matrix facts/boundaries.
-12. No diarization/biometric speaker identification is introduced.
-13. No Core Audio Process Tap/Continuity capture is introduced.
-14. Repeat Reply without new Phone content does not incorrectly replay the same turn as new.
-15. Failed suggestions do not incorrectly consume the pending Phone turn.
-16. Existing Unverified Reference isolation remains safe.
-17. Full XCTest suite passes.
-18. Debug build passes.
-19. Release build passes.
-20. Manual iPhone-speakerphone Phone Mode test passes.
-21. Manual Standard Safari regression test passes.
-22. Relevant docs are updated.
-23. `git diff --check` passes.
-24. HEAD == origin/main after push.
-25. Worktree is clean.
+1. starting production commit;
+2. execution HEAD before edits;
+3. final commit;
+4. exact files changed;
+5. exact P1 root cause;
+6. exact routing-hint implementation;
+7. exact mixed-context implementation;
+8. which text enters QuestionRouter;
+9. which text enters KnowledgeRetriever;
+10. which text enters PromptBuilder/final Realtime request;
+11. what is stored in PreviousRetrievalContext for Phone;
+12. consumed-marker behavior;
+13. menu-bar mic-state fix;
+14. Phone startup test/seam design;
+15. contamination regression result;
+16. positive ERP/SAP Phone regression result;
+17. Matrix/boundary isolation result;
+18. active-profile hot-switch result;
+19. Standard regression result;
+20. Reference isolation result;
+21. full XCTest command + count + pass/fail/skip;
+22. xcresult path;
+23. Debug build result;
+24. Release build result;
+25. docs changed;
+26. `git diff --check` result;
+27. manual/live gates still NOT EXECUTED;
+28. HEAD / origin-main;
+29. worktree status;
+30. residual risks.
 
----
-
-## 21. Completion report
-
-Report all of the following:
-
-1. starting commit;
-2. final commit;
-3. exact files changed;
-4. exact mode state/type added;
-5. UI selector implementation;
-6. Standard Mode runtime flow after the patch;
-7. Phone Mode runtime flow after the patch;
-8. how Phone mixed transcript is represented internally;
-9. how Phone recent/new transcript is selected;
-10. consumed-marker strategy;
-11. how the local retrieval query is built from mixed context;
-12. exact Phone-only prompt instruction behavior;
-13. suggestion transport used in Phone Mode;
-14. whether successful Phone replies generate Unverified References and why;
-15. active Profile hot-switch test result;
-16. Matrix/boundary truth-isolation test result;
-17. Standard regression test result;
-18. full XCTest count/pass/fail/skip;
-19. Debug build result;
-20. Release build result;
-21. manual iPhone speakerphone Test A–D results;
-22. manual Standard Safari Test E result;
-23. documentation changed;
-24. `git diff --check` result;
-25. HEAD / origin-main;
-26. worktree status;
-27. residual risks or limitations;
-28. final Phase 6F state.
-
-Stop after Phase 6F.
+Stop after this repair pass.
