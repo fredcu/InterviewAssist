@@ -12,7 +12,7 @@ sudo ./setup-signing.sh   # ONCE only — creates stable signing cert (see Signi
 ./run.sh                  # build + sign + install to /Applications + launch
 ```
 
-`run.sh` stamps a fresh build number (`YYYYMMDD.HHMM` in `CFBundleVersion`), regenerates the Xcode project, builds **Release**, signs, installs to `/Applications/Stealth.app`, and launches. The build number shows in the UI (menu bar, overlay footer, settings) — use it to confirm the running app reflects your latest code.
+`run.sh` stamps a fresh build number (`YYYYMMDD.HHMM` in `CFBundleVersion`), regenerates the Xcode project, builds **Release**, signs, installs to `/Applications/InterviewAssist.app`, and launches. The build number shows in the UI (menu bar, overlay footer, settings) — use it to confirm the running app reflects your latest code.
 
 - **App is a menu-bar agent** (`LSUIElement`) — no dock icon. Look for the waveform icon top-right.
 - **Debug log:** `~/Library/Logs/Stealth/stealth.log` (OSLog wasn't surfacing reliably; `DebugLog` writes here — invaluable for diagnosis).
