@@ -7,6 +7,7 @@ struct OverlayView: View {
     @ObservedObject var coordinator: AppCoordinator
     @ObservedObject var transcript: TranscriptStore
     @ObservedObject var suggestion: SuggestionStore
+    @ObservedObject var referenceStore: ReferenceStore
 
     /// Window size captured at the start of a resize drag (cumulative-translation baseline).
     @State private var lastDragSize: CGSize?
@@ -16,6 +17,7 @@ struct OverlayView: View {
         self.coordinator = coordinator
         self.transcript = coordinator.transcript
         self.suggestion = coordinator.suggestion
+        self.referenceStore = coordinator.referenceStore
     }
 
     var body: some View {
@@ -40,14 +42,23 @@ struct OverlayView: View {
         .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
         .onChange(of: coordinator.referencePresentation) { oldPresentation, newPresentation in
             switch newPresentation {
-            case .saved(let attemptID, _):
-                if case .saved(let oldAttemptID, _) = oldPresentation, oldAttemptID == attemptID {
+            case .saved(let attemptID, let referenceID):
+                if referenceStore.reference(for: referenceID) == nil {
+                    isReferenceExpanded = false
+                } else if case .saved(let oldAttemptID, _) = oldPresentation, oldAttemptID == attemptID {
                     // Retain user's current expansion state for the same attempt
                 } else {
                     isReferenceExpanded = false
                 }
             default:
                 isReferenceExpanded = false
+            }
+        }
+        .onChange(of: referenceStore.references) { _, _ in
+            if case .saved(_, let referenceID) = coordinator.referencePresentation {
+                if referenceStore.reference(for: referenceID) == nil {
+                    isReferenceExpanded = false
+                }
             }
         }
     }
@@ -281,38 +292,43 @@ struct OverlayView: View {
             }
             .padding(.vertical, 2)
         case .saved(_, let referenceID):
-            let ref = coordinator.referenceStore.reference(for: referenceID)
-            let isPromoted = ref?.status == .promoted
-            let headerTitle = OverlayView.savedHeaderTitle(for: ref?.status)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Image(systemName: isPromoted ? "checkmark.seal.fill" : "checkmark.circle.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.green)
-                    Text(headerTitle)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button {
-                        isReferenceExpanded.toggle()
-                    } label: {
-                        Text(isReferenceExpanded ? "Hide" : "View")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.blue)
-                    }
-                    .buttonStyle(.plain)
-                }
-                if isReferenceExpanded {
-                    if let ref {
-                        ReferenceDetailView(reference: ref)
-                    } else {
-                        Text("Reference unavailable")
+            if let ref = referenceStore.reference(for: referenceID) {
+                let isPromoted = ref.status == .promoted
+                let headerTitle = OverlayView.savedHeaderTitle(for: ref.status)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Image(systemName: isPromoted ? "checkmark.seal.fill" : "checkmark.circle.fill")
                             .font(.system(size: 11))
+                            .foregroundStyle(.green)
+                        Text(headerTitle)
+                            .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(.secondary)
+                        Spacer()
+                        Button {
+                            isReferenceExpanded.toggle()
+                        } label: {
+                            Text(isReferenceExpanded ? "Hide" : "View")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.blue)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if isReferenceExpanded {
+                        ReferenceDetailView(reference: ref)
                     }
                 }
+                .padding(.vertical, 2)
+            } else {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    Text(OverlayView.savedHeaderTitle(for: nil))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 2)
             }
-            .padding(.vertical, 2)
         case .failed(_, let message):
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.triangle")
@@ -351,9 +367,13 @@ struct OverlayView: View {
     }
 
     static func savedHeaderTitle(for status: ReferenceStatus?) -> String {
-        if status == .promoted {
+        guard let status else {
+            return "Reference unavailable"
+        }
+        switch status {
+        case .promoted:
             return "Reference already promoted"
-        } else {
+        case .unverified:
             return "Reference saved · Unverified"
         }
     }

@@ -731,7 +731,7 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
         // 1. Pure helper semantics
         XCTAssertEqual(OverlayView.savedHeaderTitle(for: ReferenceStatus.unverified), "Reference saved · Unverified")
         XCTAssertEqual(OverlayView.savedHeaderTitle(for: ReferenceStatus.promoted), "Reference already promoted")
-        XCTAssertEqual(OverlayView.savedHeaderTitle(for: nil as ReferenceStatus?), "Reference saved · Unverified")
+        XCTAssertEqual(OverlayView.savedHeaderTitle(for: nil as ReferenceStatus?), "Reference unavailable")
 
         let unverifiedBanner = ReferenceDetailView.bannerText(for: .unverified)
         XCTAssertEqual(unverifiedBanner, "UNVERIFIED — AI-generated from verified background — for preparation only")
@@ -806,6 +806,91 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
         XCTAssertTrue(banner.contains("A verified edited version exists in Knowledge."))
         XCTAssertTrue(banner.contains("This view shows the original AI-generated reference draft."))
         XCTAssertFalse(banner.contains("VERIFIED — AI-generated"))
+    }
+
+    // MARK: - Phase 4 Hardening: Overlay Shared-Store Observation Semantics
+
+    func testOverlaySharedStoreObservationAndDeletedMissingReferenceSemantics() async throws {
+        // 1. Source audit: OverlayView directly observes the shared coordinator.referenceStore
+        let overlay = OverlayView(coordinator: coordinator)
+        XCTAssertTrue(overlay.referenceStore === coordinator.referenceStore, "OverlayView must observe the shared coordinator.referenceStore")
+
+        // 2. Pure helper semantics
+        XCTAssertEqual(OverlayView.savedHeaderTitle(for: ReferenceStatus.unverified), "Reference saved · Unverified")
+        XCTAssertEqual(OverlayView.savedHeaderTitle(for: ReferenceStatus.promoted), "Reference already promoted")
+        XCTAssertEqual(OverlayView.savedHeaderTitle(for: nil as ReferenceStatus?), "Reference unavailable")
+
+        // 3. Saved existing unverified record
+        let question = "Tell me about a time you handled an industrial relations dispute on the docks."
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let unverifiedRef = UnverifiedReference(
+            id: UUID(),
+            status: .unverified,
+            kind: .star,
+            title: "Unverified Dock IR Reference",
+            originalQuestion: question,
+            associatedQuestions: [],
+            route: ReferenceRoute(primary: .behavioural),
+            referenceAnswer: "Unverified AI draft.",
+            star: ReferenceSTAR(situation: "S", task: "T", action: "A", result: "R"),
+            sourceKnowledgeItemIDs: [],
+            sourceBoundaryItemIDs: [],
+            profileID: nil,
+            profileName: nil,
+            company: nil,
+            roleTitle: nil,
+            gapReason: .groupedBehaviouralFallback,
+            occurrenceCount: 1,
+            createdAt: now,
+            updatedAt: now,
+            lastSeenAt: now
+        )
+        let saved = await coordinator.referenceStore.saveGenerated(unverifiedRef)
+        XCTAssertTrue(saved)
+
+        // Generate presentation for unverifiedRef
+        fakeGenerator.setResult(.success(ReferenceGeneratedContent(
+            title: "Newer Title",
+            referenceAnswer: "Newer Draft",
+            star: ReferenceSTAR(situation: "S2", task: "T2", action: "A2", result: "R2")
+        )))
+        coordinator.transcript.commit(question, speaker: .them)
+        coordinator.requestSuggestion(mode: .reply)
+        let attemptID = try XCTUnwrap(coordinator.debugPendingReferenceAttemptID)
+        coordinator.debugSimulateSuggestionDelta("Live response.")
+        coordinator.debugSimulateSuggestionDone()
+        await awaitReferenceTask()
+
+        XCTAssertEqual(coordinator.referencePresentation, .saved(attemptID: attemptID, referenceID: unverifiedRef.id))
+
+        // Existing unverified record -> "Reference saved · Unverified"
+        let unverifiedResolved = try XCTUnwrap(overlay.referenceStore.reference(for: unverifiedRef.id))
+        XCTAssertEqual(OverlayView.savedHeaderTitle(for: unverifiedResolved.status), "Reference saved · Unverified")
+
+        // 4. Promoted store mutation updates overlay wording immediately
+        let promotedSuccess = await coordinator.referenceStore.markPromoted(
+            id: unverifiedRef.id,
+            promotedKnowledgeItemID: "knowledge.promoted.item"
+        )
+        XCTAssertTrue(promotedSuccess)
+
+        let promotedResolved = try XCTUnwrap(overlay.referenceStore.reference(for: unverifiedRef.id))
+        XCTAssertEqual(promotedResolved.status, .promoted)
+        XCTAssertEqual(OverlayView.savedHeaderTitle(for: promotedResolved.status), "Reference already promoted")
+
+        // Promoted banner wording remains unchanged
+        let promotedBanner = ReferenceDetailView.bannerText(for: promotedResolved.status)
+        XCTAssertTrue(promotedBanner.contains("A verified edited version exists in Knowledge."))
+        XCTAssertTrue(promotedBanner.contains("This view shows the original AI-generated reference draft."))
+
+        // 5. Deleted saved Reference from shared store
+        let deleted = await coordinator.referenceStore.delete(id: unverifiedRef.id)
+        XCTAssertTrue(deleted)
+        XCTAssertNil(overlay.referenceStore.reference(for: unverifiedRef.id), "Deleted reference must not exist in shared store")
+
+        // Missing record resolves to nil -> compact "Reference unavailable" state
+        let missingHeader = OverlayView.savedHeaderTitle(for: overlay.referenceStore.reference(for: unverifiedRef.id)?.status)
+        XCTAssertEqual(missingHeader, "Reference unavailable")
     }
 
     // MARK: - Phase 3 Hardening: Production Realtime Failure Regressions

@@ -476,6 +476,184 @@ final class ReferenceManagerTests: XCTestCase {
         XCTAssertEqual(matrixStore.facts.count, 1)
         XCTAssertEqual(matrixStore.facts.first?.text, "Led warehouse team.")
     }
+
+    // MARK: - Phase 4 Hardening: Selection Visibility Synchronization
+
+    func testSelectionVisibility_selectedUnverifiedWithDefaultFilter_retained() {
+        let unverified = makeReference(status: .unverified, title: "Unverified Reference")
+        let promoted = makeReference(status: .promoted, title: "Promoted Reference", promotedKnowledgeItemID: "item-1")
+
+        let synchronized = ReferenceManagerFilter.synchronizedSelectedID(
+            selectedID: unverified.id,
+            references: [unverified, promoted],
+            query: "",
+            showPromoted: false
+        )
+        XCTAssertEqual(synchronized, unverified.id, "Selected unverified record must be retained under default filter")
+    }
+
+    func testSelectionVisibility_selectedPromotedWithShowPromotedFalse_cleared() {
+        let unverified = makeReference(status: .unverified, title: "Unverified Reference")
+        let promoted = makeReference(status: .promoted, title: "Promoted Reference", promotedKnowledgeItemID: "item-1")
+
+        let synchronized = ReferenceManagerFilter.synchronizedSelectedID(
+            selectedID: promoted.id,
+            references: [unverified, promoted],
+            query: "",
+            showPromoted: false
+        )
+        XCTAssertNil(synchronized, "Selected promoted record must be cleared when showPromoted is false")
+    }
+
+    func testSelectionVisibility_selectedPromotedWithShowPromotedTrue_retained() {
+        let unverified = makeReference(status: .unverified, title: "Unverified Reference")
+        let promoted = makeReference(status: .promoted, title: "Promoted Reference", promotedKnowledgeItemID: "item-1")
+
+        let synchronized = ReferenceManagerFilter.synchronizedSelectedID(
+            selectedID: promoted.id,
+            references: [unverified, promoted],
+            query: "",
+            showPromoted: true
+        )
+        XCTAssertEqual(synchronized, promoted.id, "Selected promoted record must be retained when showPromoted is true")
+    }
+
+    func testSelectionVisibility_selectedRecordHiddenBySearch_cleared() {
+        let ref1 = makeReference(title: "Warehouse Inventory Management")
+        let ref2 = makeReference(title: "Flight Crew Logistics")
+
+        let synchronized = ReferenceManagerFilter.synchronizedSelectedID(
+            selectedID: ref1.id,
+            references: [ref1, ref2],
+            query: "Flight",
+            showPromoted: false
+        )
+        XCTAssertNil(synchronized, "Selected record hidden by search must be cleared")
+    }
+
+    func testSelectionVisibility_selectedRecordVisibleBySearch_retained() {
+        let ref1 = makeReference(title: "Warehouse Inventory Management")
+        let ref2 = makeReference(title: "Flight Crew Logistics")
+
+        let synchronized = ReferenceManagerFilter.synchronizedSelectedID(
+            selectedID: ref1.id,
+            references: [ref1, ref2],
+            query: "Inventory",
+            showPromoted: false
+        )
+        XCTAssertEqual(synchronized, ref1.id, "Selected record visible by search must be retained")
+    }
+
+    func testSelectionVisibility_selectedIDNoLongerExistsAfterDeletion_cleared() {
+        let ref1 = makeReference(title: "Existing Record")
+        let deletedID = UUID()
+
+        let synchronized = ReferenceManagerFilter.synchronizedSelectedID(
+            selectedID: deletedID,
+            references: [ref1],
+            query: "",
+            showPromoted: false
+        )
+        XCTAssertNil(synchronized, "Selected ID that was deleted must be cleared")
+    }
+
+    // MARK: - Phase 4 Hardening: Re-entry Scenario
+
+    func testReEntryScenario_storedPromotedSelectionWithDefaultShowPromotedFalse_clearsSelection() async {
+        let unverified = makeReference(status: .unverified, title: "Unverified 1")
+        let promoted = makeReference(status: .promoted, title: "Promoted 1", promotedKnowledgeItemID: "fact-1")
+
+        let store = ReferenceStore(
+            persistence: InMemoryReferencePersistence(
+                document: ReferenceDocument(schemaVersion: 1, references: [unverified, promoted])
+            ),
+            preload: false
+        )
+        await store.load()
+
+        // 1. User had selected promoted record while showPromoted was true
+        store.selectedReferenceID = promoted.id
+
+        // 2. User switched away to Verified Facts and back to References:
+        // A new ReferenceManagerView starts with default showPromoted = false, query = ""
+        let defaultShowPromoted = false
+        let defaultSearchText = ""
+
+        // Synchronization on appearance:
+        let synchronizedID = ReferenceManagerFilter.synchronizedSelectedID(
+            selectedID: store.selectedReferenceID,
+            references: store.references,
+            query: defaultSearchText,
+            showPromoted: defaultShowPromoted
+        )
+
+        // Must clear stale promoted selection
+        XCTAssertNil(synchronizedID, "Stale promoted selection must be cleared on re-entry with default showPromoted = false")
+    }
+
+    // MARK: - Phase 4 Hardening: Error Banner Behavior
+
+    func testErrorBanner_localDeleteErrorCanBeDismissed() {
+        let failureError = "Simulated delete failure"
+        var localError = ReferenceManagerFilter.updatedLocalError(
+            success: false,
+            storeLastError: failureError
+        )
+        XCTAssertEqual(localError, failureError)
+
+        // Banner state shows local mutation error
+        var state = ReferenceManagerFilter.bannerState(
+            isWritable: true,
+            storeLastError: failureError,
+            localError: localError
+        )
+        XCTAssertEqual(state.localMutationError, failureError)
+        XCTAssertNil(state.readOnlyWarning)
+
+        // User clicks dismiss button -> sets localError to nil
+        localError = nil
+        state = ReferenceManagerFilter.bannerState(
+            isWritable: true,
+            storeLastError: failureError,
+            localError: localError
+        )
+        XCTAssertNil(state.localMutationError, "Dismissing local error removes the mutation banner even if store.lastError persists")
+    }
+
+    func testErrorBanner_readOnlyStoreWarningShownIndependently() {
+        let storeError = "Storage is read-only due to permissions"
+        let mutationError = "Delete could not proceed"
+
+        // Both read-only and local mutation errors present
+        let stateWithBoth = ReferenceManagerFilter.bannerState(
+            isWritable: false,
+            storeLastError: storeError,
+            localError: mutationError
+        )
+        XCTAssertEqual(stateWithBoth.readOnlyWarning, storeError)
+        XCTAssertEqual(stateWithBoth.localMutationError, mutationError)
+
+        // When local mutation error is dismissed
+        let stateAfterDismiss = ReferenceManagerFilter.bannerState(
+            isWritable: false,
+            storeLastError: storeError,
+            localError: nil
+        )
+        XCTAssertEqual(stateAfterDismiss.readOnlyWarning, storeError, "Read-only warning must remain visible independently after local error dismiss")
+        XCTAssertNil(stateAfterDismiss.localMutationError)
+    }
+
+    func testErrorBanner_successfulDeleteClearsLocalMutationError() {
+        // Initial state had an error
+        let storeLastError = "Previous failure message"
+
+        // Mutation succeeds
+        let updatedError = ReferenceManagerFilter.updatedLocalError(
+            success: true,
+            storeLastError: storeLastError
+        )
+        XCTAssertNil(updatedError, "Successful delete must clear local mutation error")
+    }
 }
 
 private final class BusyTestGate: @unchecked Sendable {

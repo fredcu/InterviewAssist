@@ -95,6 +95,66 @@ public enum ReferenceManagerFilter {
             return "PROMOTED"
         }
     }
+
+    /// Pure helper to synchronize selection: retains selectedID only if contained in filteredReferences.
+    public static func synchronizedSelectedID(
+        selectedID: UUID?,
+        filteredReferences: [UnverifiedReference]
+    ) -> UUID? {
+        guard let selectedID else { return nil }
+        return filteredReferences.contains(where: { $0.id == selectedID }) ? selectedID : nil
+    }
+
+    /// Pure helper to synchronize selection from raw references, query, and showPromoted filter.
+    public static func synchronizedSelectedID(
+        selectedID: UUID?,
+        references: [UnverifiedReference],
+        query: String,
+        showPromoted: Bool
+    ) -> UUID? {
+        let filtered = filterAndSort(references: references, query: query, showPromoted: showPromoted)
+        return synchronizedSelectedID(selectedID: selectedID, filteredReferences: filtered)
+    }
+
+    /// Pure state helper for warning and error banners.
+    public struct BannerState: Equatable {
+        public let readOnlyWarning: String?
+        public let localMutationError: String?
+
+        public init(isWritable: Bool, storeLastError: String?, localError: String?) {
+            if !isWritable {
+                self.readOnlyWarning = storeLastError ?? "Reference storage is read-only"
+            } else {
+                self.readOnlyWarning = nil
+            }
+            self.localMutationError = localError
+        }
+    }
+
+    public static func bannerState(
+        isWritable: Bool,
+        storeLastError: String?,
+        localError: String?
+    ) -> BannerState {
+        BannerState(
+            isWritable: isWritable,
+            storeLastError: storeLastError,
+            localError: localError
+        )
+    }
+
+    /// Pure helper for mutation outcome on local error state.
+    public static func updatedLocalError(
+        success: Bool,
+        storeLastError: String?,
+        fallbackMessage: String = "Failed to delete reference"
+    ) -> String? {
+        if success {
+            return nil
+        } else {
+            return storeLastError ?? fallbackMessage
+        }
+    }
 }
 
 /// Native SwiftUI Reference Manager view for browsing, inspecting, and deleting references.
@@ -152,7 +212,9 @@ public struct ReferenceManagerView: View {
                     .padding(6)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.yellow.opacity(0.12)))
-                } else if let error = localError ?? referenceStore.lastError {
+                }
+
+                if let error = localError {
                     HStack(spacing: 6) {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.red)
@@ -208,6 +270,7 @@ public struct ReferenceManagerView: View {
             // Right detail pane
             Group {
                 if let id = referenceStore.selectedReferenceID,
+                   filteredReferences.contains(where: { $0.id == id }),
                    let ref = referenceStore.reference(for: id) {
                     ReferenceDetailView(
                         reference: ref,
@@ -238,13 +301,17 @@ public struct ReferenceManagerView: View {
                 }
             }
         }
-        .onChange(of: showPromoted) { newValue in
-            // If the currently selected record becomes hidden when toggled off, clear selection safely
-            if !newValue, let id = referenceStore.selectedReferenceID,
-               let current = referenceStore.reference(for: id),
-               current.status == .promoted {
-                referenceStore.selectedReferenceID = nil
-            }
+        .onAppear {
+            synchronizeSelection()
+        }
+        .onChange(of: showPromoted) { _ in
+            synchronizeSelection()
+        }
+        .onChange(of: searchText) { _ in
+            synchronizeSelection()
+        }
+        .onChange(of: referenceStore.references) { _ in
+            synchronizeSelection()
         }
         .alert(
             "Delete this Reference?",
@@ -257,11 +324,10 @@ public struct ReferenceManagerView: View {
             Button("Delete", role: .destructive) {
                 Task {
                     let success = await referenceStore.delete(id: ref.id)
-                    if !success {
-                        localError = referenceStore.lastError ?? "Failed to delete reference"
-                    } else {
-                        localError = nil
-                    }
+                    localError = ReferenceManagerFilter.updatedLocalError(
+                        success: success,
+                        storeLastError: referenceStore.lastError
+                    )
                     pendingDeleteReference = nil
                 }
             }
@@ -270,6 +336,16 @@ public struct ReferenceManagerView: View {
             }
         } message: { ref in
             Text(ReferenceManagerFilter.deleteConfirmationMessage(for: ref))
+        }
+    }
+
+    private func synchronizeSelection() {
+        let validID = ReferenceManagerFilter.synchronizedSelectedID(
+            selectedID: referenceStore.selectedReferenceID,
+            filteredReferences: filteredReferences
+        )
+        if referenceStore.selectedReferenceID != validID {
+            referenceStore.selectedReferenceID = validID
         }
     }
 
