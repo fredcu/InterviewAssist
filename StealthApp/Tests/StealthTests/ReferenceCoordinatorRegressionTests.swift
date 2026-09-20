@@ -689,6 +689,7 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
         // 2. Second trigger on exact same question (simulate duplicate arrival after marker reset)
         coordinator.resetConsumedMarker()
         coordinator.requestSuggestion(mode: .reply)
+        let secondAttemptID = try XCTUnwrap(coordinator.debugPendingReferenceAttemptID)
         coordinator.debugSimulateSuggestionDelta("Live 2")
         coordinator.debugSimulateSuggestionDone()
 
@@ -700,18 +701,24 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
         XCTAssertEqual(dedupeRecord.id, firstID)
         XCTAssertEqual(dedupeRecord.occurrenceCount, 2)
         // Presentation must resolve the existing winner ID!
-        XCTAssertEqual(coordinator.referencePresentation, .saved(attemptID: fakeGenerator.lastRequest!.attemptID, referenceID: firstID))
+        XCTAssertEqual(coordinator.referencePresentation, .saved(attemptID: secondAttemptID, referenceID: firstID))
+        // Generator was NOT called on exact duplicate!
+        XCTAssertEqual(fakeGenerator.generateCallCount, 1)
 
-        // 3. Failed reference generation sets .failed
+        // 3. Failed reference generation sets .failed on a non-duplicate question
         coordinator.resetConsumedMarker()
         fakeGenerator.setResult(.failure(ReferenceGenerationError.timeout))
+        let q3 = "Tell me about another time you resolved conflict."
+        coordinator.transcript.commit(q3, speaker: .them)
         coordinator.requestSuggestion(mode: .reply)
+        let thirdAttemptID = try XCTUnwrap(coordinator.debugPendingReferenceAttemptID)
         coordinator.debugSimulateSuggestionDelta("Live 3")
         coordinator.debugSimulateSuggestionDone()
 
         await awaitReferenceTask()
 
-        if case .failed(_, let message) = coordinator.referencePresentation {
+        if case .failed(let attemptID, let message) = coordinator.referencePresentation {
+            XCTAssertEqual(attemptID, thirdAttemptID)
             XCTAssertTrue(message.contains("timed out"))
         } else {
             XCTFail("Expected .failed, got \(coordinator.referencePresentation)")
@@ -773,13 +780,17 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
 
         coordinator.transcript.commit(question, speaker: .them)
         coordinator.requestSuggestion(mode: .reply)
+        let promotedAttemptID = try XCTUnwrap(coordinator.debugPendingReferenceAttemptID)
         coordinator.debugSimulateSuggestionDelta("Live response.")
         coordinator.debugSimulateSuggestionDone()
 
         await awaitReferenceTask()
 
+        // Generator was NOT called because exact duplicate was found before network!
+        XCTAssertEqual(fakeGenerator.generateCallCount, 0)
+
         // Verify dedupe winner is the promotedRef.id
-        XCTAssertEqual(coordinator.referencePresentation, .saved(attemptID: fakeGenerator.lastRequest!.attemptID, referenceID: promotedRef.id))
+        XCTAssertEqual(coordinator.referencePresentation, .saved(attemptID: promotedAttemptID, referenceID: promotedRef.id))
 
         // Retrieve the resolved reference from the store
         let resolved = try XCTUnwrap(coordinator.referenceStore.reference(for: promotedRef.id))
@@ -1088,5 +1099,487 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
         } else {
             XCTFail("Expected .saved, got \(coordinator.referencePresentation)")
         }
+    }
+
+    // MARK: - Final Phase 3 Hardening: Exact Duplicate Before Network
+
+    func testExactDuplicateBeforeNetworkUnverifiedRecord() async throws {
+        let question = "Tell me about a time you handled an industrial relations dispute on the docks."
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let unverified = UnverifiedReference(
+            id: UUID(),
+            status: .unverified,
+            kind: .star,
+            title: "Original Unverified Title",
+            originalQuestion: question,
+            associatedQuestions: [],
+            route: ReferenceRoute(primary: .behavioural),
+            referenceAnswer: "Original unverified answer.",
+            star: ReferenceSTAR(situation: "S1", task: "T1", action: "A1", result: "R1"),
+            sourceKnowledgeItemIDs: ["erp.systems.core"],
+            sourceBoundaryItemIDs: ["erp.systems.core"],
+            profileID: nil,
+            profileName: nil,
+            company: nil,
+            roleTitle: nil,
+            gapReason: .groupedBehaviouralFallback,
+            occurrenceCount: 1,
+            createdAt: now,
+            updatedAt: now,
+            lastSeenAt: now,
+            promotedKnowledgeItemID: nil
+        )
+        let saved = await coordinator.referenceStore.saveGenerated(unverified)
+        XCTAssertTrue(saved)
+
+        // Run eligible Live reply successfully
+        coordinator.transcript.commit(question, speaker: .them)
+        coordinator.requestSuggestion(mode: .reply)
+        let attemptID = try XCTUnwrap(coordinator.debugPendingReferenceAttemptID)
+        coordinator.debugSimulateSuggestionDelta("Live reply text.")
+        coordinator.debugSimulateSuggestionDone()
+
+        await awaitReferenceTask()
+
+        // Assert exact duplicate requirements
+        XCTAssertEqual(fakeGenerator.generateCallCount, 0, "Generator must NOT be called for exact duplicate")
+        XCTAssertEqual(coordinator.referenceStore.references.count, 1, "Exactly one Reference remains")
+        let record = try XCTUnwrap(coordinator.referenceStore.references.first)
+        XCTAssertEqual(record.id, unverified.id, "Same reference ID")
+        XCTAssertEqual(record.occurrenceCount, 2, "occurrenceCount incremented by 1")
+        XCTAssertEqual(record.title, "Original Unverified Title", "Title unchanged")
+        XCTAssertEqual(record.referenceAnswer, "Original unverified answer.", "Answer unchanged")
+        XCTAssertEqual(record.star, unverified.star, "STAR unchanged")
+        XCTAssertEqual(record.sourceKnowledgeItemIDs, unverified.sourceKnowledgeItemIDs, "Provenance unchanged")
+        XCTAssertEqual(record.status, .unverified, "Status remains unverified")
+        XCTAssertEqual(coordinator.referencePresentation, .saved(attemptID: attemptID, referenceID: unverified.id))
+    }
+
+    func testExactDuplicateBeforeNetworkPromotedRecord() async throws {
+        let question = "Tell me about a time you handled an industrial relations dispute on the docks."
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let promoted = UnverifiedReference(
+            id: UUID(),
+            status: .promoted,
+            kind: .star,
+            title: "Promoted Title",
+            originalQuestion: question,
+            associatedQuestions: [],
+            route: ReferenceRoute(primary: .behavioural),
+            referenceAnswer: "Promoted draft answer.",
+            star: ReferenceSTAR(situation: "S1", task: "T1", action: "A1", result: "R1"),
+            sourceKnowledgeItemIDs: [],
+            sourceBoundaryItemIDs: [],
+            profileID: nil,
+            profileName: nil,
+            company: nil,
+            roleTitle: nil,
+            gapReason: .groupedBehaviouralFallback,
+            occurrenceCount: 1,
+            createdAt: now,
+            updatedAt: now,
+            lastSeenAt: now,
+            promotedKnowledgeItemID: "promoted-item-id-123"
+        )
+        let saved = await coordinator.referenceStore.saveGenerated(promoted)
+        XCTAssertTrue(saved)
+
+        coordinator.transcript.commit(question, speaker: .them)
+        coordinator.requestSuggestion(mode: .reply)
+        let attemptID = try XCTUnwrap(coordinator.debugPendingReferenceAttemptID)
+        coordinator.debugSimulateSuggestionDelta("Live reply text.")
+        coordinator.debugSimulateSuggestionDone()
+
+        await awaitReferenceTask()
+
+        XCTAssertEqual(fakeGenerator.generateCallCount, 0, "Generator must NOT be called for promoted duplicate")
+        XCTAssertEqual(coordinator.referenceStore.references.count, 1)
+        let record = try XCTUnwrap(coordinator.referenceStore.references.first)
+        XCTAssertEqual(record.id, promoted.id)
+        XCTAssertEqual(record.occurrenceCount, 2)
+        XCTAssertEqual(record.status, .promoted)
+        XCTAssertEqual(record.promotedKnowledgeItemID, "promoted-item-id-123")
+        XCTAssertEqual(record.referenceAnswer, "Promoted draft answer.")
+        XCTAssertEqual(coordinator.referencePresentation, .saved(attemptID: attemptID, referenceID: promoted.id))
+    }
+
+    // MARK: - Final Phase 3 Hardening: Store Admission Preflight
+
+    func testAdmissionPreflightReadOnlyStore() async throws {
+        let readOnlyPersistence = InMemoryReferencePersistence(warning: "Corrupt file", isWritable: false)
+        let readOnlyStore = ReferenceStore(persistence: readOnlyPersistence, preload: false)
+        await readOnlyStore.load()
+        XCTAssertFalse(readOnlyStore.isWritable)
+
+        let coordinatorWithReadOnly = AppCoordinator(
+            knowledgeStore: coordinator.knowledgeStore,
+            profileStore: coordinator.profileStore,
+            referenceStore: readOnlyStore,
+            referenceGenerator: fakeGenerator
+        )
+        coordinatorWithReadOnly.isRunning = true
+        coordinatorWithReadOnly.debugDisableRealtimeSend = true
+
+        let question = "Tell me about a time you handled an industrial relations dispute on the docks."
+        coordinatorWithReadOnly.transcript.commit(question, speaker: .them)
+        coordinatorWithReadOnly.requestSuggestion(mode: .reply)
+        let attemptID = try XCTUnwrap(coordinatorWithReadOnly.debugPendingReferenceAttemptID)
+        coordinatorWithReadOnly.debugSimulateSuggestionDelta("Live reply answer.")
+        coordinatorWithReadOnly.debugSimulateSuggestionDone()
+
+        _ = await coordinatorWithReadOnly.debugReferenceTask?.result
+        await Task.yield()
+
+        XCTAssertEqual(fakeGenerator.generateCallCount, 0)
+        XCTAssertEqual(readOnlyStore.references.count, 0)
+        XCTAssertEqual(coordinatorWithReadOnly.suggestion.text, "Live reply answer.")
+        XCTAssertFalse(coordinatorWithReadOnly.suggestion.isLoading)
+        XCTAssertNil(coordinatorWithReadOnly.suggestion.error)
+        XCTAssertEqual(coordinatorWithReadOnly.referencePresentation, .failed(attemptID: attemptID, message: "Corrupt file"))
+    }
+
+    func testAdmissionPreflightBusyStore() async throws {
+        let suspendable = SuspendableReferencePersistence()
+        let busyStore = ReferenceStore(persistence: suspendable, preload: false)
+
+        let coordinatorWithBusy = AppCoordinator(
+            knowledgeStore: coordinator.knowledgeStore,
+            profileStore: coordinator.profileStore,
+            referenceStore: busyStore,
+            referenceGenerator: fakeGenerator
+        )
+        coordinatorWithBusy.isRunning = true
+        coordinatorWithBusy.debugDisableRealtimeSend = true
+
+        // Suspend a save to keep busyStore.isBusy == true
+        suspendable.suspendSave = true
+        let dummyRef = UnverifiedReference(
+            id: UUID(),
+            status: .unverified,
+            kind: .star,
+            title: "Dummy",
+            originalQuestion: "Dummy question",
+            associatedQuestions: [],
+            route: ReferenceRoute(primary: .behavioural),
+            referenceAnswer: "Dummy answer",
+            star: ReferenceSTAR(situation: "S", task: "T", action: "A", result: "R"),
+            sourceKnowledgeItemIDs: [],
+            sourceBoundaryItemIDs: [],
+            profileID: nil,
+            profileName: nil,
+            company: nil,
+            roleTitle: nil,
+            gapReason: .groupedBehaviouralFallback,
+            occurrenceCount: 1,
+            createdAt: Date(),
+            updatedAt: Date(),
+            lastSeenAt: Date(),
+            promotedKnowledgeItemID: nil
+        )
+        let backgroundSaveTask = Task {
+            _ = await busyStore.saveGenerated(dummyRef)
+        }
+        await suspendable.waitUntilSaveCalled()
+        XCTAssertTrue(busyStore.isBusy)
+
+        // Eligible successful Live Reply while store is busy
+        let question = "Tell me about a time you handled an industrial relations dispute on the docks."
+        coordinatorWithBusy.transcript.commit(question, speaker: .them)
+        coordinatorWithBusy.requestSuggestion(mode: .reply)
+        let attemptID = try XCTUnwrap(coordinatorWithBusy.debugPendingReferenceAttemptID)
+        coordinatorWithBusy.debugSimulateSuggestionDelta("Live reply answer.")
+        coordinatorWithBusy.debugSimulateSuggestionDone()
+
+        _ = await coordinatorWithBusy.debugReferenceTask?.result
+        await Task.yield()
+
+        // Must not wait for busy store, generator call count == 0
+        XCTAssertEqual(fakeGenerator.generateCallCount, 0)
+        XCTAssertEqual(coordinatorWithBusy.suggestion.text, "Live reply answer.")
+        XCTAssertFalse(coordinatorWithBusy.suggestion.isLoading)
+        XCTAssertEqual(coordinatorWithBusy.referencePresentation, .failed(attemptID: attemptID, message: "Reference store is busy"))
+
+        // Release the suspended save to clean up
+        suspendable.resumeSave()
+        _ = await backgroundSaveTask.value
+    }
+
+    func testAdmissionPreflightFullStoreNonDuplicate() async throws {
+        var records: [UnverifiedReference] = []
+        for i in 1...200 {
+            records.append(UnverifiedReference(
+                id: UUID(),
+                status: .unverified,
+                kind: .star,
+                title: "Title \(i)",
+                originalQuestion: "Full store question \(i)",
+                associatedQuestions: [],
+                route: ReferenceRoute(primary: .behavioural),
+                referenceAnswer: "Answer \(i)",
+                star: ReferenceSTAR(situation: "S", task: "T", action: "A", result: "R"),
+                sourceKnowledgeItemIDs: [],
+                sourceBoundaryItemIDs: [],
+                profileID: nil,
+                profileName: nil,
+                company: nil,
+                roleTitle: nil,
+                gapReason: .groupedBehaviouralFallback,
+                occurrenceCount: 1,
+                createdAt: Date(timeIntervalSince1970: 1_700_000_000 + Double(i)),
+                updatedAt: Date(timeIntervalSince1970: 1_700_000_000 + Double(i)),
+                lastSeenAt: Date(timeIntervalSince1970: 1_700_000_000 + Double(i)),
+                promotedKnowledgeItemID: nil
+            ))
+        }
+        let doc = ReferenceDocument(schemaVersion: 1, references: records)
+        let persistence = InMemoryReferencePersistence(document: doc)
+        let fullStore = ReferenceStore(persistence: persistence, preload: false)
+        await fullStore.load()
+        XCTAssertEqual(fullStore.references.count, 200)
+
+        let coordinatorFull = AppCoordinator(
+            knowledgeStore: coordinator.knowledgeStore,
+            profileStore: coordinator.profileStore,
+            referenceStore: fullStore,
+            referenceGenerator: fakeGenerator
+        )
+        coordinatorFull.isRunning = true
+        coordinatorFull.debugDisableRealtimeSend = true
+
+        let question = "Tell me about a time you handled an industrial relations dispute on the docks."
+        coordinatorFull.transcript.commit(question, speaker: .them)
+        coordinatorFull.requestSuggestion(mode: .reply)
+        let attemptID = try XCTUnwrap(coordinatorFull.debugPendingReferenceAttemptID)
+        coordinatorFull.debugSimulateSuggestionDelta("Live reply answer.")
+        coordinatorFull.debugSimulateSuggestionDone()
+
+        _ = await coordinatorFull.debugReferenceTask?.result
+        await Task.yield()
+
+        XCTAssertEqual(fakeGenerator.generateCallCount, 0)
+        XCTAssertEqual(fullStore.references.count, 200)
+        XCTAssertEqual(coordinatorFull.suggestion.text, "Live reply answer.")
+        XCTAssertEqual(coordinatorFull.referencePresentation, .failed(attemptID: attemptID, message: "Reference storage is full (max 200 records)."))
+    }
+
+    func testAdmissionPreflightFullStoreExactDuplicateAllowed() async throws {
+        let question = "Tell me about a time you handled an industrial relations dispute on the docks."
+        let duplicateID = UUID()
+        var records: [UnverifiedReference] = [
+            UnverifiedReference(
+                id: duplicateID,
+                status: .unverified,
+                kind: .star,
+                title: "Existing Title 1",
+                originalQuestion: question,
+                associatedQuestions: [],
+                route: ReferenceRoute(primary: .behavioural),
+                referenceAnswer: "Existing Answer 1",
+                star: ReferenceSTAR(situation: "S", task: "T", action: "A", result: "R"),
+                sourceKnowledgeItemIDs: [],
+                sourceBoundaryItemIDs: [],
+                profileID: nil,
+                profileName: nil,
+                company: nil,
+                roleTitle: nil,
+                gapReason: .groupedBehaviouralFallback,
+                occurrenceCount: 1,
+                createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+                updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
+                lastSeenAt: Date(timeIntervalSince1970: 1_700_000_000),
+                promotedKnowledgeItemID: nil
+            )
+        ]
+        for i in 2...200 {
+            records.append(UnverifiedReference(
+                id: UUID(),
+                status: .unverified,
+                kind: .star,
+                title: "Title \(i)",
+                originalQuestion: "Other question \(i)",
+                associatedQuestions: [],
+                route: ReferenceRoute(primary: .behavioural),
+                referenceAnswer: "Answer \(i)",
+                star: ReferenceSTAR(situation: "S", task: "T", action: "A", result: "R"),
+                sourceKnowledgeItemIDs: [],
+                sourceBoundaryItemIDs: [],
+                profileID: nil,
+                profileName: nil,
+                company: nil,
+                roleTitle: nil,
+                gapReason: .groupedBehaviouralFallback,
+                occurrenceCount: 1,
+                createdAt: Date(timeIntervalSince1970: 1_700_000_000 + Double(i)),
+                updatedAt: Date(timeIntervalSince1970: 1_700_000_000 + Double(i)),
+                lastSeenAt: Date(timeIntervalSince1970: 1_700_000_000 + Double(i)),
+                promotedKnowledgeItemID: nil
+            ))
+        }
+        let doc = ReferenceDocument(schemaVersion: 1, references: records)
+        let persistence = InMemoryReferencePersistence(document: doc)
+        let fullStore = ReferenceStore(persistence: persistence, preload: false)
+        await fullStore.load()
+        XCTAssertEqual(fullStore.references.count, 200)
+
+        let coordinatorFull = AppCoordinator(
+            knowledgeStore: coordinator.knowledgeStore,
+            profileStore: coordinator.profileStore,
+            referenceStore: fullStore,
+            referenceGenerator: fakeGenerator
+        )
+        coordinatorFull.isRunning = true
+        coordinatorFull.debugDisableRealtimeSend = true
+
+        coordinatorFull.transcript.commit(question, speaker: .them)
+        coordinatorFull.requestSuggestion(mode: .reply)
+        let attemptID = try XCTUnwrap(coordinatorFull.debugPendingReferenceAttemptID)
+        coordinatorFull.debugSimulateSuggestionDelta("Live reply answer.")
+        coordinatorFull.debugSimulateSuggestionDone()
+
+        _ = await coordinatorFull.debugReferenceTask?.result
+        await Task.yield()
+
+        XCTAssertEqual(fakeGenerator.generateCallCount, 0, "Generator must not be called")
+        XCTAssertEqual(fullStore.references.count, 200, "Record count remains 200")
+        let updatedDuplicate = try XCTUnwrap(fullStore.reference(for: duplicateID))
+        XCTAssertEqual(updatedDuplicate.occurrenceCount, 2, "occurrenceCount incremented")
+        XCTAssertEqual(coordinatorFull.referencePresentation, .saved(attemptID: attemptID, referenceID: duplicateID))
+    }
+
+    // MARK: - Final Phase 3 Hardening: Boundary Provenance
+
+    func testBoundaryProvenanceCapturesNonBoundaryItemWithBoundaries() async throws {
+        let fixtureJSON = """
+        {
+            "schemaVersion": 1,
+            "generatedFrom": "testFixture.md",
+            "items": [
+                {
+                    "id": "profile.core",
+                    "title": "Profile Core",
+                    "category": "profile",
+                    "questionTypes": ["personalExperience", "openEnded"],
+                    "topics": ["profile", "background"],
+                    "aliases": ["profile"],
+                    "evidence": ["Supply chain expert."],
+                    "outcomes": ["Track record of delivery."],
+                    "boundaries": ["Do not claim unverified degrees."],
+                    "bridges": [],
+                    "priority": 100
+                },
+                {
+                    "id": "warehouse.ops.core",
+                    "title": "Warehouse Operations",
+                    "category": "warehouse",
+                    "questionTypes": ["behavioural"],
+                    "topics": ["stevedoring", "wharf"],
+                    "aliases": ["port operations"],
+                    "evidence": ["Led warehouse team through dock negotiation."],
+                    "outcomes": ["Restored operations in 24 hours."],
+                    "boundaries": ["No formal port authority certification."],
+                    "bridges": ["Transferred practices to logistics."],
+                    "priority": 80
+                }
+            ]
+        }
+        """
+        let fixtureStore = KnowledgeStore(jsonData: Data(fixtureJSON.utf8))
+        XCTAssertEqual(fixtureStore.items.count, 2)
+
+        fakeGenerator.setResult(.success(ReferenceGeneratedContent(
+            title: "Generated Title",
+            referenceAnswer: "Generated Answer",
+            star: ReferenceSTAR(situation: "S", task: "T", action: "A", result: "R")
+        )))
+
+        let coordinatorWithFixture = AppCoordinator(
+            knowledgeStore: fixtureStore,
+            profileStore: coordinator.profileStore,
+            referenceStore: coordinator.referenceStore,
+            referenceGenerator: fakeGenerator
+        )
+        coordinatorWithFixture.isRunning = true
+        coordinatorWithFixture.debugDisableRealtimeSend = true
+
+        let profile = InterviewProfile(
+            name: "Warehouse Profile",
+            company: "Test Co",
+            roleTitle: "Warehouse Planner",
+            focusItemIDs: ["warehouse.ops.core"]
+        )
+        coordinatorWithFixture.profileStore.save(profile)
+        coordinatorWithFixture.profileStore.activate(profile.id)
+
+        let question = "What would you do if a supplier refused to negotiate delivery dates?"
+        coordinatorWithFixture.transcript.commit(question, speaker: .them)
+        coordinatorWithFixture.requestSuggestion(mode: .reply)
+        coordinatorWithFixture.debugSimulateSuggestionDelta("Live response.")
+        coordinatorWithFixture.debugSimulateSuggestionDone()
+
+        _ = await coordinatorWithFixture.debugReferenceTask?.result
+        await Task.yield()
+
+        let req = try XCTUnwrap(fakeGenerator.lastRequest)
+
+        // Assert non-boundary item with boundaries is captured
+        XCTAssertTrue(req.sourceKnowledgeItemIDs.contains("warehouse.ops.core"))
+        XCTAssertTrue(req.sourceBoundaryItemIDs.contains("warehouse.ops.core"), "Non-boundary item with boundaries MUST be included in sourceBoundaryItemIDs")
+        XCTAssertTrue(req.boundaries.contains("No formal port authority certification."))
+
+        // Assert sourceBoundaryItemIDs is a subset of sourceKnowledgeItemIDs
+        let knowledgeSet = Set(req.sourceKnowledgeItemIDs)
+        for boundaryID in req.sourceBoundaryItemIDs {
+            XCTAssertTrue(knowledgeSet.contains(boundaryID), "sourceBoundaryItemID \(boundaryID) must be in sourceKnowledgeItemIDs")
+        }
+
+        // Assert no duplicate IDs
+        XCTAssertEqual(Set(req.sourceBoundaryItemIDs).count, req.sourceBoundaryItemIDs.count)
+        XCTAssertEqual(Set(req.sourceKnowledgeItemIDs).count, req.sourceKnowledgeItemIDs.count)
+
+        // Assert profile.core is excluded from personal source provenance
+        XCTAssertFalse(req.sourceKnowledgeItemIDs.contains("profile.core"))
+        XCTAssertFalse(req.sourceBoundaryItemIDs.contains("profile.core"))
+    }
+
+    func testBoundaryProvenanceGroupedBehaviouralCandidateCapturesBoundaryItemID() async throws {
+        fakeGenerator.setResult(.success(ReferenceGeneratedContent(
+            title: "Generated Title",
+            referenceAnswer: "Generated Answer",
+            star: ReferenceSTAR(situation: "S", task: "T", action: "A", result: "R")
+        )))
+
+        let question = "Tell me about a time you handled an industrial relations dispute on the docks."
+        coordinator.transcript.commit(question, speaker: .them)
+        coordinator.requestSuggestion(mode: .reply)
+        coordinator.debugSimulateSuggestionDelta("Live response.")
+        coordinator.debugSimulateSuggestionDone()
+
+        _ = await coordinator.debugReferenceTask?.result
+        await Task.yield()
+
+        let req = try XCTUnwrap(fakeGenerator.lastRequest)
+
+        // Grouped candidates from knowledge.json contain behavioural items with boundaries (e.g. erp.uat-migration)
+        XCTAssertFalse(req.groupedCandidates.isEmpty)
+        for candidate in req.groupedCandidates {
+            if !candidate.boundaries.isEmpty {
+                XCTAssertTrue(req.sourceKnowledgeItemIDs.contains(candidate.itemID))
+                XCTAssertTrue(req.sourceBoundaryItemIDs.contains(candidate.itemID), "Candidate with non-empty boundaries must be in sourceBoundaryItemIDs")
+            }
+        }
+
+        // Assert sourceBoundaryItemIDs is a subset of sourceKnowledgeItemIDs
+        let knowledgeSet = Set(req.sourceKnowledgeItemIDs)
+        for boundaryID in req.sourceBoundaryItemIDs {
+            XCTAssertTrue(knowledgeSet.contains(boundaryID))
+        }
+
+        // Assert no duplicate IDs
+        XCTAssertEqual(Set(req.sourceBoundaryItemIDs).count, req.sourceBoundaryItemIDs.count)
+        XCTAssertEqual(Set(req.sourceKnowledgeItemIDs).count, req.sourceKnowledgeItemIDs.count)
+
+        // Assert profile.core is excluded
+        XCTAssertFalse(req.sourceKnowledgeItemIDs.contains("profile.core"))
+        XCTAssertFalse(req.sourceBoundaryItemIDs.contains("profile.core"))
     }
 }

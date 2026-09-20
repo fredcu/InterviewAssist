@@ -519,7 +519,8 @@ final class AppCoordinator: ObservableObject {
         ) {
             let sourceKnowledgeIDs = retrieved.itemIDs.filter { $0 != knowledgeRetriever.profileFallbackItemID }
             let sourceBoundaryIDs = sourceKnowledgeIDs.filter { id in
-                knowledgeStore.index.byID[id]?.isBoundary ?? false
+                guard let item = knowledgeStore.index.byID[id] else { return false }
+                return item.isBoundary || !item.boundaries.isEmpty
             }
             let groupedCandidates = retrieved.exampleCandidates.map { cand in
                 ReferenceGenerationCandidate(
@@ -629,42 +630,122 @@ final class AppCoordinator: ObservableObject {
             return
         }
 
-        startReferenceGeneration(pending: pending, answerText: answerText)
+        startReferencePostProcessing(pending: pending, answerText: answerText)
     }
 
-    private func startReferenceGeneration(pending: PendingReferenceContext, answerText: String) {
+    private func clearTerminalReferenceBookkeeping(jobID: UUID, epoch: UUID) {
+        if self.referenceEpoch == epoch && self.activeReferenceJobID == jobID {
+            self.referenceTask = nil
+            self.activeReferenceJobID = nil
+        }
+    }
+
+    private func startReferencePostProcessing(pending: PendingReferenceContext, answerText: String) {
         let jobID = UUID()
         self.activeReferenceJobID = jobID
         let currentEpoch = self.referenceEpoch
         self.referencePresentation = .preparing(attemptID: pending.attemptID)
 
-        let request = ReferenceGenerationRequest(
-            attemptID: pending.attemptID,
-            jobID: jobID,
-            originalQuestion: pending.originalQuestion,
-            route: pending.route,
-            kind: pending.kind,
-            gapReason: pending.gapReason,
-            verifiedEvidence: pending.verifiedEvidence,
-            verifiedOutcomes: pending.verifiedOutcomes,
-            verifiedBridges: pending.verifiedBridges,
-            groupedCandidates: pending.groupedCandidates,
-            boundaries: pending.boundaries,
-            sourceKnowledgeItemIDs: pending.sourceKnowledgeItemIDs,
-            sourceBoundaryItemIDs: pending.sourceBoundaryItemIDs,
-            completedLiveAnswer: answerText,
-            profileID: pending.profileID,
-            profileName: pending.profileName,
-            company: pending.company,
-            roleTitle: pending.roleTitle,
-            roleSummaryLines: pending.roleSummaryLines,
-            profileNotes: pending.profileNotes
-        )
+        referenceTask = Task { @MainActor [weak self, referenceGenerator] in
+            guard let self else { return }
 
-        referenceTask = Task { [weak self, referenceGenerator] in
+            // 1. Initial stale token check
+            guard self.referenceEpoch == currentEpoch && self.activeReferenceJobID == jobID else {
+                return
+            }
+
+            // 2. Pre-network exact duplicate check
+            if let duplicate = self.referenceStore.findDuplicate(
+                question: pending.originalQuestion,
+                route: pending.route,
+                kind: pending.kind,
+                profileID: pending.profileID
+            ) {
+                let duplicateID = duplicate.id
+
+                if !self.referenceStore.isWritable {
+                    let msg = self.referenceStore.lastError ?? "Reference store is read-only"
+                    self.referencePresentation = .failed(attemptID: pending.attemptID, message: msg)
+                    self.clearTerminalReferenceBookkeeping(jobID: jobID, epoch: currentEpoch)
+                    return
+                }
+
+                if self.referenceStore.isBusy {
+                    self.referencePresentation = .failed(attemptID: pending.attemptID, message: "Reference store is busy")
+                    self.clearTerminalReferenceBookkeeping(jobID: jobID, epoch: currentEpoch)
+                    return
+                }
+
+                // Exact duplicate found: record occurrence without calling generator
+                let recorded = await self.referenceStore.recordOccurrence(
+                    question: pending.originalQuestion,
+                    route: pending.route,
+                    kind: pending.kind,
+                    profileID: pending.profileID
+                )
+
+                // Stale token check after async persistence
+                guard self.referenceEpoch == currentEpoch && self.activeReferenceJobID == jobID else {
+                    return
+                }
+
+                if recorded {
+                    self.referencePresentation = .saved(attemptID: pending.attemptID, referenceID: duplicateID)
+                } else {
+                    let msg = self.referenceStore.lastError ?? "Failed to update reference"
+                    self.referencePresentation = .failed(attemptID: pending.attemptID, message: msg)
+                }
+                self.clearTerminalReferenceBookkeeping(jobID: jobID, epoch: currentEpoch)
+                return
+            }
+
+            // 3. Store admission preflight before calling generator
+            if !self.referenceStore.isWritable {
+                let msg = self.referenceStore.lastError ?? "Reference store is read-only"
+                self.referencePresentation = .failed(attemptID: pending.attemptID, message: msg)
+                self.clearTerminalReferenceBookkeeping(jobID: jobID, epoch: currentEpoch)
+                return
+            }
+
+            if self.referenceStore.isBusy {
+                self.referencePresentation = .failed(attemptID: pending.attemptID, message: "Reference store is busy")
+                self.clearTerminalReferenceBookkeeping(jobID: jobID, epoch: currentEpoch)
+                return
+            }
+
+            if self.referenceStore.references.count >= ReferenceValidator.maxRecords {
+                self.referencePresentation = .failed(attemptID: pending.attemptID, message: "Reference storage is full (max 200 records).")
+                self.clearTerminalReferenceBookkeeping(jobID: jobID, epoch: currentEpoch)
+                return
+            }
+
+            // 4. Dispatch to generator
+            let request = ReferenceGenerationRequest(
+                attemptID: pending.attemptID,
+                jobID: jobID,
+                originalQuestion: pending.originalQuestion,
+                route: pending.route,
+                kind: pending.kind,
+                gapReason: pending.gapReason,
+                verifiedEvidence: pending.verifiedEvidence,
+                verifiedOutcomes: pending.verifiedOutcomes,
+                verifiedBridges: pending.verifiedBridges,
+                groupedCandidates: pending.groupedCandidates,
+                boundaries: pending.boundaries,
+                sourceKnowledgeItemIDs: pending.sourceKnowledgeItemIDs,
+                sourceBoundaryItemIDs: pending.sourceBoundaryItemIDs,
+                completedLiveAnswer: answerText,
+                profileID: pending.profileID,
+                profileName: pending.profileName,
+                company: pending.company,
+                roleTitle: pending.roleTitle,
+                roleSummaryLines: pending.roleSummaryLines,
+                profileNotes: pending.profileNotes
+            )
+
             do {
                 let generated = try await referenceGenerator.generate(request)
-                await self?.handleReferenceGenerated(
+                await self.handleReferenceGenerated(
                     generated: generated,
                     pending: pending,
                     jobID: jobID,
@@ -672,7 +753,7 @@ final class AppCoordinator: ObservableObject {
                 )
             } catch {
                 if Task.isCancelled { return }
-                await self?.handleReferenceFailed(
+                self.handleReferenceFailed(
                     error: error,
                     attemptID: pending.attemptID,
                     jobID: jobID,
@@ -729,10 +810,7 @@ final class AppCoordinator: ObservableObject {
         if !saved {
             let msg = referenceStore.lastError ?? "Failed to save reference"
             self.referencePresentation = .failed(attemptID: pending.attemptID, message: msg)
-            if self.referenceEpoch == epoch && self.activeReferenceJobID == jobID {
-                self.referenceTask = nil
-                self.activeReferenceJobID = nil
-            }
+            clearTerminalReferenceBookkeeping(jobID: jobID, epoch: epoch)
             return
         }
 
@@ -749,10 +827,7 @@ final class AppCoordinator: ObservableObject {
         }
 
         self.referencePresentation = .saved(attemptID: pending.attemptID, referenceID: resolvedID)
-        if self.referenceEpoch == epoch && self.activeReferenceJobID == jobID {
-            self.referenceTask = nil
-            self.activeReferenceJobID = nil
-        }
+        clearTerminalReferenceBookkeeping(jobID: jobID, epoch: epoch)
     }
 
     private func handleReferenceFailed(
@@ -771,10 +846,7 @@ final class AppCoordinator: ObservableObject {
             message = "Reference generation unavailable."
         }
         self.referencePresentation = .failed(attemptID: attemptID, message: message)
-        if self.referenceEpoch == epoch && self.activeReferenceJobID == jobID {
-            self.referenceTask = nil
-            self.activeReferenceJobID = nil
-        }
+        clearTerminalReferenceBookkeeping(jobID: jobID, epoch: epoch)
     }
 
     func refreshKeyState() {
