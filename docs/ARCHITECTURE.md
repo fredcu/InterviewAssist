@@ -210,6 +210,14 @@ An unverified Reference becomes runtime truth only through explicit verification
 
 These concepts remain distinct: VERIFIED knowledge is allowed personal truth; BOUNDARY is verified negative/limiting truth; an unverified Reference is preparation material only; a promoted Reference is an ordinary verified Matrix item. Offline validation is recorded in [UNVERIFIED_REFERENCE_VALIDATION.md](UNVERIFIED_REFERENCE_VALIDATION.md); live installed-app, provider traffic, latency, visual, and semantic-quality evidence is recorded in [UNVERIFIED_REFERENCE_LIVE_VALIDATION.md](UNVERIFIED_REFERENCE_LIVE_VALIDATION.md).
 
+## Final Product Refinements (Phase 6C)
+
+Phase 6C closed the remaining product experience refinements:
+- **Overlay Action Bar Placement**: Primary action buttons (`Reply`, `Recap`, `Follow-up`) are placed at the top directly under the header, visually isolated from the transcript and streaming reply.
+- **Dynamic Space & Window Auto-Expansion**: Idle placeholder clutter was removed. `transcriptStrip` caps to 100px when a reply is active, and `OverlayWindow` dynamically expands height downward up to 680px for long replies, wrapping the text in a `ScrollView` with `.layoutPriority(1)`.
+- **Live Unknown-System Knowledge Bridge**: `PromptBuilder` instructs the Realtime model to briefly explain 1–3 high-level business functions using general model knowledge when asked about an unverified or unknown named software/system (e.g. Kinaxis, Coupa, Manhattan WMS), without claiming personal hands-on use. The answer bridges to Fred's closest verified experience and concludes with a realistic learning statement. Fictional or obscure platforms (e.g. `ProcureFlow X7`) are confidence-bounded to prevent capability hallucination.
+- Evidence and live closure are recorded in [FINAL_REFINEMENT_VALIDATION.md](FINAL_REFINEMENT_VALIDATION.md).
+
 ## Build & signing
 
 - **`run.sh`** stamps a fresh build number (`YYYYMMDD.HHMM` in `CFBundleVersion`), runs `xcodegen generate`, builds **Release**, installs to `/Applications/Stealth.app` (a stable path), signs inside-out, and launches. The build number is visible in the menu bar / overlay footer / settings — use it to confirm the running app is your latest code.
