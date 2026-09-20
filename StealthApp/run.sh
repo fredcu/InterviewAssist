@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build, sign, install to a STABLE location, and launch Stealth.
+# Build, sign, install to a STABLE location, and launch InterviewAssist.
 #
 # Signing: if the "Stealth Local Signing" identity exists (run setup-signing.sh once),
 # we sign with it so macOS keeps the Screen Recording grant across rebuilds.
@@ -21,7 +21,8 @@ xcodebuild -project Stealth.xcodeproj -scheme Stealth -configuration Release \
   -derivedDataPath build CODE_SIGNING_ALLOWED=NO build >/dev/null
 
 BUILT="build/Build/Products/Release/Stealth.app"
-DEST="/Applications/Stealth.app"
+DEST="/Applications/InterviewAssist.app"
+LEGACY_DEST="/Applications/Stealth.app"
 
 # Pick a stable identity if available, else ad-hoc.
 if security find-identity -v -p codesigning 2>/dev/null | grep -q "Stealth Local Signing"; then
@@ -32,9 +33,16 @@ else
   echo "Signing ad-hoc (run 'sudo ./setup-signing.sh' once for a stable, permission-persisting identity)."
 fi
 
-# Install to the stable /Applications path so the code path never changes.
+# Stop any running legacy/current instance before replacing app bundles.
+# The executable is still named Stealth internally; the installed bundle is InterviewAssist.app.
+pkill -x Stealth 2>/dev/null || true
+sleep 1
+
+# Install to the stable public-facing /Applications path.
+# Remove the legacy Stealth.app bundle so Finder shows only InterviewAssist.
 echo "Installing to $DEST"
 rm -rf "$DEST"
+rm -rf "$LEGACY_DEST"
 cp -R "$BUILT" "$DEST"
 
 # Sign inside-out: any nested dylibs/frameworks first, then the app bundle.
@@ -44,10 +52,6 @@ find "$DEST/Contents" \( -name "*.dylib" -o -name "*.framework" \) -print0 2>/de
     done
 codesign --force --sign "$SIGN_ID" \
   --entitlements Resources/Stealth.entitlements "$DEST"
-
-# Restart any running instance.
-pkill -x Stealth 2>/dev/null || true
-sleep 1
 
 echo "Launching $DEST"
 open "$DEST"
