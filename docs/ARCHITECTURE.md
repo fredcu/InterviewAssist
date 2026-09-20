@@ -95,7 +95,8 @@ All source lives under `StealthApp/Sources/Stealth/`.
 | `MatrixCompiler.swift` | Deterministic, native Swift compile of `EditableMatrixDocument` → `KnowledgeDocument`. No LLM, no network call, no rewriting. |
 | `MatrixPersistence.swift` | Reads/writes `matrix.json` and `knowledge.json` under `~/Library/Application Support/InterviewAssist/Knowledge/`, atomically. Never touches the signed app bundle. |
 | `MatrixStore.swift` | `@MainActor` `ObservableObject` backing the Knowledge Manager UI: fact-editor draft state, add/edit/delete, and the Generate JSON flow (compile → persist → hot reload). |
-| **KnowledgeManager/** | SwiftUI Knowledge Manager window (`Knowledge Manager…` in the menu bar) — `KnowledgeManagerView`, `FactEditorView`, `RuntimeItemSelectorView`. |
+| **KnowledgeManager/** | SwiftUI Knowledge Manager window (`Knowledge Manager…` in the menu bar) — `KnowledgeManagerView`, `FactEditorView`, `RuntimeItemSelectorView`, and the References manager entry point. |
+| **Reference/** | Unverified post-success preparation content, its separate `references.json` persistence/store, presentation and verification UI, and the explicit promotion service. Reference data is not an input to normal retrieval or prompt construction. |
 | **InterviewProfile/** | |
 | `InterviewProfile.swift` | Models: `InterviewProfileDocument`, `InterviewProfile` (name/company/role, stored JD, editable role-context lines, Focus/Support `KnowledgeItem` IDs), and `ActiveInterviewContext` — the compact runtime snapshot that deliberately excludes the full JD. |
 | `InterviewProfilePersistence.swift` | Reads/writes `interview-profiles.json` under `~/Library/Application Support/InterviewAssist/Profiles/`, independent of Matrix/Knowledge persistence. Missing/malformed file → safe empty document; never stops app launch. |
@@ -193,6 +194,21 @@ Model               = natural spoken formulation
 - `KnowledgeRetriever.retrieve(question:route:interviewContext:)` uses the profile only as a small tie-break boost (+4 Focus / +2 Support) on top of normal candidacy for specific questions — it can never make an irrelevant item cross the relevance threshold — and as a bounded top-up (`profile.core` + up to 3 Focus/Support items) for `openEnded` questions and for `hypothetical`/`scenario` questions with genuinely no lexical match. Explicit boundary triggers always win regardless of the active profile.
 - `PromptBuilder` adds a compact `ACTIVE INTERVIEW ROLE` section (Company/Role always; the longer extractive `ROLE CONTEXT`/notes only for broad/no-match routes) capped at `PromptBuilder.maxRoleContextChars` (1,200 chars), plus one generic Answer Policy rule: a JD requirement can shape emphasis/ordering but must never become Fred's personal experience.
 - `Analyse JD Locally` (in `Interview Profiles…`) runs `JDProfileAnalyzer` entirely offline — no OpenAI call — to suggest Focus/Support items and extract draft role-context lines from the JD text.
+
+## Unverified References and verified promotion
+
+The normal Live path remains `KnowledgeStore -> KnowledgeRetriever -> PromptBuilder -> RealtimeClient`. It reads VERIFIED Matrix knowledge and explicit BOUNDARY facts only; it does not read `ReferenceStore` or `references.json`.
+
+After a successful eligible Live reply, `AppCoordinator` may start background Reference generation. The result is unverified preparation material (`Answer` or `STAR`) stored separately in `references.json` and shown through the overlay and Knowledge Manager References UI. Failed, cancelled, incomplete, or transport-failed Live requests do not generate a Reference. Background generation does not block assembly or sending of a later Live request.
+
+An unverified Reference becomes runtime truth only through explicit verification:
+
+1. The user edits the verification draft and confirms it.
+2. `ReferencePromotionService` maps only the confirmed draft fields to a deterministic `verified-reference.<reference UUID>` Matrix item and facts.
+3. `MatrixStore` compiles and prevalidates the candidate, atomically persists Matrix/runtime knowledge, and activates it in `KnowledgeStore`.
+4. The Reference status/linkage is updated as cleanup after verified runtime activation. If that cleanup fails, the verified Matrix truth remains active and the status update can be retried without rebuilding it.
+
+These concepts remain distinct: VERIFIED knowledge is allowed personal truth; BOUNDARY is verified negative/limiting truth; an unverified Reference is preparation material only; a promoted Reference is an ordinary verified Matrix item. Offline validation is recorded in [UNVERIFIED_REFERENCE_VALIDATION.md](UNVERIFIED_REFERENCE_VALIDATION.md); installed-app, provider, latency, visual, and semantic-quality checks remain separate live gates.
 
 ## Build & signing
 

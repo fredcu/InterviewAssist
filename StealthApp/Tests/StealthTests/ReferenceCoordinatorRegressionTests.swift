@@ -320,6 +320,51 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
         XCTAssertEqual(coordinator.referenceStore.references.first?.occurrenceCount, 1)
     }
 
+    func testSuccessfulLiveExclusionsDoNotGenerateReference() async {
+        let questions = [
+            "What ERP systems have you used?",
+            "Have you used SAP directly?",
+            "Tell me about yourself."
+        ]
+
+        for question in questions {
+            coordinator.transcript.commit(question, speaker: .them)
+            coordinator.requestSuggestion(mode: .reply)
+            XCTAssertFalse(coordinator.debugHasPendingReferenceContext, question)
+            coordinator.debugSimulateSuggestionDelta("Verified live answer.")
+            coordinator.debugSimulateSuggestionDone()
+            XCTAssertEqual(fakeGenerator.generateCallCount, 0, question)
+            XCTAssertTrue(coordinator.referenceStore.references.isEmpty, question)
+        }
+    }
+
+    func testSuccessfulHypotheticalAndScenarioSaveAnswerReferences() async throws {
+        fakeGenerator.setResult(.success(ReferenceGeneratedContent(
+            title: "Prepared response",
+            referenceAnswer: "I would assess the constraints and align the stakeholders.",
+            star: nil
+        )))
+        let cases: [(String, ReferenceGapReason)] = [
+            ("How would you handle fatigue risk in a 24/7 underground mining operation?", .unsupportedHypothetical),
+            ("Suppose two doctors disagree on a surgical procedure during an emergency, how would you mediate that?", .unsupportedScenario)
+        ]
+
+        for (question, gapReason) in cases {
+            coordinator.transcript.commit(question, speaker: .them)
+            coordinator.requestSuggestion(mode: .reply)
+            XCTAssertTrue(coordinator.debugHasPendingReferenceContext)
+            coordinator.debugSimulateSuggestionDelta("I would first clarify the immediate risk.")
+            coordinator.debugSimulateSuggestionDone()
+            await awaitReferenceTask()
+            XCTAssertEqual(fakeGenerator.lastRequest?.kind, .answer)
+            XCTAssertEqual(fakeGenerator.lastRequest?.gapReason, gapReason)
+        }
+
+        XCTAssertEqual(fakeGenerator.generateCallCount, 2)
+        XCTAssertEqual(coordinator.referenceStore.references.count, 2)
+        XCTAssertTrue(coordinator.referenceStore.references.allSatisfy { $0.kind == .answer && $0.star == nil })
+    }
+
     // MARK: - Section 19: Frozen Live State
 
     func testFrozenLiveStateUnaffectedByReferenceSuccessFailureOrCancel() async throws {
@@ -430,7 +475,7 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
         }
     }
 
-    func testNewAcceptedRecapOrFollowUpPreemptsActiveReference() async {
+    func testNewAcceptedRecapPreemptsActiveReference() async {
         let q1 = "Tell me about a time you handled an industrial relations dispute on the docks."
         coordinator.transcript.commit(q1, speaker: .them)
 
@@ -451,6 +496,62 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
         XCTAssertEqual(coordinator.referencePresentation, .idle)
         XCTAssertEqual(coordinator.suggestion.mode, .recap)
         XCTAssertTrue(coordinator.suggestion.isLoading)
+    }
+
+    func testNewAcceptedFollowUpPreemptsActiveReference() async {
+        coordinator.transcript.commit(
+            "Tell me about a time you handled an industrial relations dispute on the docks.",
+            speaker: .them
+        )
+        coordinator.requestSuggestion(mode: .reply)
+        coordinator.debugSimulateSuggestionDelta("Q1 answer.")
+        coordinator.debugSimulateSuggestionDone()
+        await fakeGenerator.waitUntilCalled()
+
+        coordinator.requestSuggestion(mode: .followUp)
+
+        XCTAssertTrue(fakeGenerator.wasCancelled)
+        XCTAssertEqual(coordinator.referencePresentation, .idle)
+        XCTAssertEqual(coordinator.suggestion.mode, .followUp)
+        XCTAssertTrue(coordinator.suggestion.isLoading)
+    }
+
+    func testStopAndRestartInvalidateSuspendedReferenceAndLateCompletion() async {
+        fakeGenerator.setIgnoreCancellation(true)
+        coordinator.transcript.commit(
+            "Tell me about a time you handled an industrial relations dispute on the docks.",
+            speaker: .them
+        )
+        coordinator.requestSuggestion(mode: .reply)
+        coordinator.debugSimulateSuggestionDelta("Q1 answer.")
+        coordinator.debugSimulateSuggestionDone()
+        await fakeGenerator.waitUntilCalled()
+        let oldEpoch = coordinator.debugReferenceEpoch
+        let oldTask = coordinator.debugReferenceTask
+
+        await coordinator.stop()
+        XCTAssertTrue(fakeGenerator.wasCancelled)
+        XCTAssertNotEqual(coordinator.debugReferenceEpoch, oldEpoch)
+        XCTAssertNil(coordinator.debugReferenceTask)
+        XCTAssertEqual(coordinator.referencePresentation, .idle)
+
+        // Test-mode restart: exercise the next Live request without starting audio/network.
+        coordinator.isRunning = true
+        coordinator.transcript.commit("What ERP systems have you used?", speaker: .them)
+        coordinator.requestSuggestion(mode: .reply)
+        coordinator.debugSimulateSuggestionDelta("Restarted verified answer.")
+        coordinator.debugSimulateSuggestionDone()
+
+        fakeGenerator.releaseSuspended(with: .success(ReferenceGeneratedContent(
+            title: "Late stale title",
+            referenceAnswer: "Late stale answer",
+            star: ReferenceSTAR(situation: "S", task: "T", action: "A", result: "R")
+        )))
+        await oldTask?.result
+
+        XCTAssertTrue(coordinator.referenceStore.references.isEmpty)
+        XCTAssertEqual(coordinator.referencePresentation, .idle)
+        XCTAssertEqual(coordinator.suggestion.text, "Restarted verified answer.")
     }
 
     func testNoNewQuestionReplyDoesNotCancelActiveReference() async {
