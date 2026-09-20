@@ -189,7 +189,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let store = matrixStore ?? MatrixStore(persistence: MatrixPersistence(), knowledgeStore: coordinator.knowledgeStore)
         self.matrixStore = store
 
-        let hosting = NSHostingController(rootView: KnowledgeManagerView(store: store))
+        let hosting = NSHostingController(rootView: KnowledgeManagerView(
+            store: store,
+            referenceStore: coordinator.referenceStore,
+            knowledgeStore: coordinator.knowledgeStore
+        ))
         let window = NSWindow(contentViewController: hosting)
         window.title = "InterviewAssist — Knowledge Manager"
         window.styleMask = [.titled, .closable, .resizable]
