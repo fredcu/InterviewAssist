@@ -1,525 +1,329 @@
-# Next Execute Prompt — Gemini 3.8 Flash — Phase 6D: UAT Truth Correction & Targeted Live Validation
+# Next Execute Prompt — Gemini 3.8 Flash — Phase 6E: Test Isolation Closure
 
 ## 0. Objective
 
 Use **Gemini 3.8 Flash**.
 
-This is a narrow truth-correction pass for InterviewAssist.
+This is a narrow engineering-safety closure after Phase 6D.
 
-A Phase 6C live test exposed that the UAT answer was drawing from several UAT metrics/outcomes currently stored as VERIFIED in the Matrix/runtime knowledge even though they are not part of the user's accepted evidence baseline.
+Phase 6D successfully corrected the UAT truth layer and passed targeted live validation, but independent audit found one **P1 test-isolation defect**:
 
-This task must:
+```text
+StealthApp/Tests/StealthTests/UATTruthRegressionTests.swift
+testApplyProductionUATCorrectionIfPresent()
+```
 
-1. correct the UAT source-of-truth;
-2. remove/revoke unsupported UAT claims from all authoritative/runtime sources;
-3. preserve the user's accepted UAT evidence accurately;
-4. add regression protection so the removed claims cannot silently return;
-5. update the current installed application's local Matrix/runtime knowledge without resetting unrelated user data;
-6. live-test three UAT question forms against the corrected truth;
-7. leave the already-approved Phase 6C UI and Unknown-System Knowledge Bridge unchanged.
+currently constructs:
+
+```swift
+let persistence = MatrixPersistence()
+```
+
+The default `MatrixPersistence()` points to the real user directory:
+
+```text
+~/Library/Application Support/InterviewAssist/Knowledge/
+```
+
+The test can therefore mutate the user's real `matrix.json` and `knowledge.json` when XCTest runs.
+
+On a clean machine where the production Matrix does not exist, the same test can simply return and appear PASS without exercising the persistence workflow.
+
+This task must remove that risk permanently.
 
 Starting baseline:
 
 ```text
-5a49dfa42a1ae2562d112b35a26bcaa4a2c6c109
-Validate final interview assist refinements
+d531858cfb96c23bd7e54ac6e223ec690a09c1db
+Validate corrected UAT live answers
 ```
-
-Do not treat the existing Matrix UAT section as authority for this correction. The explicit accepted-evidence list in this prompt supersedes conflicting UAT wording currently in Matrix/docs/runtime knowledge.
 
 ---
 
-## 1. Frozen product behavior — do not roll back
+## 1. Scope
 
-The user explicitly accepts the Phase 6C UI changes, including the additional live-layout fixes made during validation.
+This phase is **test isolation only**.
 
-Do **not** roll back or redesign:
+Expected code change:
 
-- Reply / Recap / Follow-up action row at the top;
-- removal of the idle placeholder;
-- Copy control in the suggestion header;
-- removal of the Reference card from the live Overlay body;
-- transcript height reduction while a reply is active;
-- reply ScrollView;
-- Overlay auto-expansion;
-- current Overlay default sizing;
-- global hotkeys;
+```text
+StealthApp/Tests/StealthTests/UATTruthRegressionTests.swift
+```
+
+Optional evidence/doc change:
+
+```text
+docs/UAT_TRUTH_CORRECTION_VALIDATION.md
+```
+
+Do **not** modify production Swift unless an unexpected testability defect proves it is necessary.
+
+In particular, do not modify:
+
+- Matrix.md;
+- bundled knowledge.json;
+- PromptBuilder.swift;
+- QuestionRouter.swift;
+- KnowledgeRetriever.swift;
+- MatrixPersistence.swift unless absolutely required by a newly proven defect;
+- OverlayView.swift;
+- OverlayWindow.swift;
+- Reference code;
+- Interview Profile code;
 - Unknown-System Knowledge Bridge;
-- current Realtime/system-knowledge policy.
+- hotkeys;
+- Realtime code.
 
-These are out of scope unless a direct regression caused by the UAT truth correction is proven.
-
-Expected production Swift change for this task:
-
-```text
-none
-```
-
-Do not modify PromptBuilder/Router/Retriever merely to compensate for bad source data.
+The existing UAT truth correction is frozen and accepted.
 
 ---
 
-## 2. UAT accepted evidence — authoritative for this task
+## 2. Frozen Phase 6D truth
 
-The following facts are the **only approved UAT/ERP-transformation truth baseline** for this correction.
+Do not change the accepted UAT evidence baseline.
 
-### 2.1 2019 TSM -> IFS
+It remains:
 
-Approved:
+- 2019/2020 TSM -> IFS: sole Supply Chain UAT representative; subsequent warehouse user training;
+- 2022 -> September 2024 IFS -> Pronto 720 + Salesforce;
+- six-person UAT team;
+- sole Supply Chain representative;
+- Supply Chain-side UAT design/planning and end-to-end validation;
+- business-side migration/master-data validation;
+- 50+ implementation/hypercare issues tracked, clarified, retested and validated;
+- SOP/training support;
+- approximately 2–3 weeks post-go-live hypercare;
+- 2025 Pronto 720 -> Pronto Xi operational/UAT validation;
+- not overall ERP project lead;
+- technical teams owned extraction/load execution, backend/schema changes and coded fixes.
 
-- TSM -> IFS migration in 2019/2020.
-- Fred was the **sole Supply Chain UAT representative**.
-- Fred performed Supply Chain-side UAT.
-- Warehouse/user training followed in 2020.
-
-Preferred wording:
-
-```text
-Sole Supply Chain UAT representative for the TSM-to-IFS migration, with subsequent warehouse user training.
-```
-
-Do not invent a precise scenario count, issue count, SOP count, user count, cutover metric, or hypercare metric for this migration.
-
-### 2.2 2022 -> September 2024 IFS -> Pronto 720 + Salesforce
-
-Approved:
-
-- project period: 2022 to September 2024;
-- target was **Pronto 720 plus Salesforce**, not Pronto Xi;
-- go-live: September 2024;
-- UAT team: **6 people**;
-- Fred was the **sole Supply Chain representative** in that UAT team;
-- Fred designed/planned the Supply Chain UAT coverage;
-- Fred validated end-to-end Supply Chain business flows;
-- Fred identified/logged/clarified issues and assessed operational impact;
-- Fred retested fixes;
-- Fred performed business-side migration/data validation;
-- Fred supported SOP preparation and user training;
-- Fred supported approximately **2–3 weeks of post-go-live hypercare**;
-- Fred **tracked and validated 50+ issues** through the implementation/hypercare work.
-
-Use `issues` unless a specific record proves a given item was a software defect.
-
-Do not convert all 50+ issues into "50+ defects".
-
-### 2.3 2025 Pronto 720 -> Pronto Xi
-
-Approved:
-
-- later Pronto 720 -> Pronto Xi upgrade occurred in 2025;
-- Fred supported operational/UAT validation.
-
-Never collapse the chronology into:
-
-```text
-IFS -> Pronto Xi
-```
-
-### 2.4 Ownership boundary
-
-Approved positioning:
-
-```text
-business-side Supply Chain UAT owner / Supply Chain UAT representative
-```
-
-or equivalent natural wording.
-
-Fred was **not** the overall ERP project lead and must not be described as leading the entire UAT program/project unless separately verified.
-
-Developers/technical teams owned:
-
-- technical extraction/load execution;
-- backend/schema/code changes;
-- software fix coding.
-
-Fred owned/handled on the business side:
-
-- Supply Chain scenario/test design;
-- operational process validation;
-- business-data validation;
-- issue clarification;
-- operational impact assessment;
-- retesting;
-- readiness/support within Supply Chain scope;
-- SOP/training support.
-
-When an interviewer asks:
-
-```text
-Tell me about a time you led a UAT project.
-```
-
-the answer should naturally scope the premise, for example:
-
-```text
-I wasn't the overall project lead, but I owned the Supply Chain side of UAT...
-```
-
-Do not simply echo "I led the project."
+Do not reintroduce revoked claims.
 
 ---
 
-## 3. Explicitly revoked / unverified UAT claims
+## 3. Defect to fix
 
-The following claims currently appear in repository truth/design material but are **not approved evidence for Live personal answers**.
+Current test:
 
-Remove them from authoritative Matrix/runtime knowledge and prevent them from returning:
+```swift
+func testApplyProductionUATCorrectionIfPresent() throws {
+    let persistence = MatrixPersistence()
+    guard FileManager.default.fileExists(atPath: persistence.matrixURL.path) else {
+        return
+    }
+    ...
+    try persistence.persistGeneration(...)
+}
+```
+
+This is unacceptable because:
+
+1. default `MatrixPersistence()` resolves to the real Application Support location;
+2. XCTest can rewrite production user data;
+3. the test behavior depends on whether the user's real Matrix happens to exist;
+4. on CI / a fresh machine it may return early and produce a false PASS;
+5. test reproducibility is environment-dependent.
+
+Fix the test, not production data.
+
+---
+
+## 4. Required isolated test design
+
+Replace the production-data test with a deterministic temp-directory integration test.
+
+### 4.1 Temporary directory
+
+Create a unique test-owned directory, for example:
+
+```swift
+let tempRoot = FileManager.default.temporaryDirectory
+    .appendingPathComponent("InterviewAssist-UATTruth-\(UUID().uuidString)", isDirectory: true)
+```
+
+Use:
+
+```swift
+let persistence = MatrixPersistence(baseDirectory: tempRoot, bundle: ...)
+```
+
+The test must never instantiate default `MatrixPersistence()`.
+
+Use `defer` cleanup.
+
+### 4.2 Seed a deterministic legacy fixture
+
+Do not depend on real Application Support.
+
+Construct a synthetic `EditableMatrixDocument` fixture that contains:
+
+- `erp.uat-migration` runtime item with the old title or pre-correction shape;
+- at least one unrelated runtime item;
+- old/revoked UAT facts sufficient to prove replacement;
+- unrelated facts that must survive unchanged.
+
+The fixture should include representative revoked content, such as:
 
 ```text
 200+ UAT scenarios
-more than 200 UAT scenarios
-10 operational SOPs
-~8 users
-approximately 8 key users
-30+ issues per week -> ~2 per week
-over 30 per week -> approximately 2 per week
-smooth operational sign-off and cutover across all Supply Chain departments
-overall cutover sign-off ownership
-```
-
-Also correct over-strengthened wording such as:
-
-```text
 50+ defects
-50+ defects and change requests
+30+ per week -> 2 per week
 ```
 
-to the approved:
+Do not need to reproduce every historical production fact.
+
+The fixture must be entirely test-local.
+
+Persist/seed it into the temp directory using supported persistence APIs.
+
+### 4.3 Apply the correction logic inside the isolated fixture
+
+The test may perform the same correction semantics currently encoded in the Phase 6D test:
+
+- update UAT item title;
+- add system-validation aliases;
+- remove old UAT facts;
+- add approved evidence/boundaries/bridge;
+- compile with `MatrixCompiler`;
+- persist with `MatrixPersistence.persistGeneration`;
+- reload and validate.
+
+### 4.4 Assertions
+
+At minimum assert:
+
+- UAT item title is corrected;
+- approved evidence count/content is present;
+- outcomes are empty;
+- approved boundaries are present;
+- revoked claims are absent;
+- unrelated runtime item count/content survives unchanged;
+- unrelated facts survive unchanged;
+- reloaded Matrix and compiled Knowledge agree;
+- temp `matrix.json` and `knowledge.json` both exist;
+- no early-return path exists merely because a user's production file is absent.
+
+Do not assert production-specific fixed totals such as:
 
 ```text
-50+ issues tracked and validated
+25 runtime items
+192 facts
 ```
 
-unless an individual issue is separately documented as a confirmed defect.
+inside this isolated test.
 
-Do not replace revoked numbers with new invented numbers.
+Those counts belonged to one real user's Phase 6D migration evidence and should not be test prerequisites.
 
 ---
 
-## 4. Repository truth audit
+## 5. Strong production-data isolation assertion
 
-Search the entire repository for the revoked/overstated UAT claims.
+Add a test-level guard so accidental future reintroduction of default production persistence is detectable.
 
-At minimum inspect:
+Preferred approaches, in order:
 
-```text
-StealthApp/Resources/Knowledge/Matrix.md
-StealthApp/Resources/Knowledge/knowledge.json
-docs/INTERVIEW_ASSIST_DESIGN.md
-docs/IMPLEMENTATION_PLAN.md
-docs/ARCHITECTURE.md
-docs/FINAL_REFINEMENT_VALIDATION.md
-README.md
-StealthApp/Tests/**
-```
+### Option A — source/test design makes production access impossible
 
-Also search generically for:
+All persistence objects used by `UATTruthRegressionTests` that can write disk must explicitly receive a temp `baseDirectory`.
+
+### Option B — additionally snapshot the real production path externally during the full test run
+
+Before running the full suite, collect **read-only metadata/hash** of:
 
 ```text
-200+
-200 UAT
-50+ defects
-50 defects
-10 SOP
-8 users
-30+ per week
-2 per week
-cutover sign-off
-UAT Leadership
-led UAT
-led the UAT
+~/Library/Application Support/InterviewAssist/Knowledge/
 ```
 
-Classify each hit as:
+for existing:
 
-- authoritative truth/runtime;
-- design/example;
-- historical validation evidence;
-- legitimate unrelated use.
+```text
+matrix.json
+knowledge.json
+references.json
+```
 
-Do not blindly replace unrelated numeric text.
+Do not print file contents.
+
+Record:
+
+- whether each file exists;
+- size;
+- SHA-256 hash.
+
+After the entire XCTest suite completes, collect the same values.
+
+Required result:
+
+```text
+identical before/after hashes and sizes
+```
+
+If the directory does not exist, record that and verify the test suite does not create it.
+
+Do not modify, backup, migrate, reset, or touch production files during Phase 6E.
+
+This phase is read-only with respect to production Application Support.
 
 ---
 
-## 5. Correct bundled Matrix source
+## 6. Audit all tests for the same class of bug
 
-Update:
-
-```text
-StealthApp/Resources/Knowledge/Matrix.md
-```
-
-### 5.1 Rename the UAT concept conservatively
-
-Avoid a title that implies overall project leadership.
-
-Preferred section/item semantics:
+Search all test sources for:
 
 ```text
-ERP Transformation & Supply Chain UAT
+MatrixPersistence()
+ReferencePersistence()
+InterviewProfilePersistence()
+FileManager.default.urls(for: .applicationSupportDirectory
+Application Support/InterviewAssist
+~/Library/Application Support/InterviewAssist
 ```
 
-rather than:
+Review every match.
 
-```text
-ERP Transformation and UAT Leadership
-```
+The rule is:
 
-### 5.2 Correct the UAT evidence block
+> Unit/integration tests must not read or write real InterviewAssist production Application Support unless explicitly designed as a separate opt-in/manual migration tool outside normal XCTest.
 
-The corrected Matrix should communicate approximately:
+If another normal XCTest uses a default production persistence object and can mutate disk, fix it in this same pass using injectable temp directories.
 
-```text
-ERP chronology
-- 2019/2020 TSM -> IFS: sole Supply Chain UAT representative; later warehouse user training.
-- 2022 -> Sep 2024 IFS -> Pronto 720 + Salesforce: six-person UAT team; sole Supply Chain representative; Sep 2024 go-live.
-- 2025 Pronto 720 -> Pronto Xi: supported operational/UAT validation.
+Do not broaden into unrelated refactoring.
 
-Supply Chain UAT evidence
-- Designed/planned and executed Supply Chain-side UAT across purchasing, inventory, warehouse and relevant BOM/manufacturing workflows.
-- Validated end-to-end Supply Chain business processes and integrations from the business side.
-- Tracked, clarified, retested and validated 50+ implementation/hypercare issues, including operational impact.
-- Performed business-side validation of migrated Supply Chain/master data.
-- Supported SOP preparation and user training.
-- Supported approximately 2–3 weeks of post-go-live hypercare.
-
-Boundary
-- Fred was not the overall ERP project lead.
-- Fred was the sole Supply Chain representative / business-side UAT owner for his workstream.
-- Technical extraction/load execution and code/schema fixes were owned by developers/technical teams.
-```
-
-Use natural Matrix wording, not necessarily these exact sentences.
-
-Do not add unsupported detail.
+Document every match and disposition.
 
 ---
 
-## 6. Correct bundled runtime knowledge
+## 7. Test naming
 
-Update the bundled:
+Rename the risky test so it no longer implies that normal XCTest should apply a correction to production.
 
-```text
-StealthApp/Resources/Knowledge/knowledge.json
-```
-
-so that `erp.uat-migration` or its equivalent exactly reflects the corrected Matrix truth.
-
-Preferred title:
+Preferred semantic name:
 
 ```text
-ERP Transformation and Supply Chain UAT
+testUATCorrectionPersistsAtomicallyInIsolatedStore
 ```
 
-The runtime item must:
+or equivalent.
 
-- preserve UAT/migration aliases and retrieval usefulness;
-- retain `personalExperience` / `behavioural` applicability as appropriate;
-- contain the approved evidence only;
-- contain `50+ issues tracked/validated`, not 50+ defects;
-- contain `2–3 weeks hypercare`, not 30->2/week;
-- include the overall-project-lead boundary;
-- include the technical-ownership boundary;
-- not contain any revoked metric.
+Do not keep:
 
-Do not hand-edit JSON into a state that the normal Matrix/compiler model cannot represent.
+```text
+testApplyProductionUATCorrectionIfPresent
+```
 
-If repository tooling exists for deterministic regeneration, prefer it.
-
-If bundled `Matrix.md` is documentation while bundled `knowledge.json` is the bootstrap runtime source, keep them semantically aligned.
+because production mutation is no longer a test responsibility.
 
 ---
 
-## 7. Correct source/design documents that can re-seed the error
+## 8. Regression suite
 
-The bad claims also exist in design/implementation documents.
-
-Correct active normative documents so a future model does not reintroduce them.
-
-At minimum:
-
-### `docs/INTERVIEW_ASSIST_DESIGN.md`
-
-Remove example claims that use:
-
-- 200+ UAT scenarios;
-- 50+ UAT/issues if written as an unsupported count split;
-- any revoked UAT outcome.
-
-Replace the example with the accepted UAT evidence or a neutral schema example.
-
-### `docs/IMPLEMENTATION_PLAN.md`
-
-Under ERP transformation/UAT requirements, replace:
-
-```text
-200+ UAT scenarios
-50+ issues
-```
-
-with the accepted scope:
-
-```text
-Supply Chain UAT design/execution
-50+ issues tracked and validated
-business-side migration/data validation
-SOP/training support
-2–3 weeks hypercare
-six-person UAT team / sole Supply Chain representative
-overall-project-lead boundary
-developer/technical ownership boundary
-```
-
-Do not change unrelated planning facts.
-
-### Historical validation doc
-
-Do not silently rewrite Phase 6C history.
-
-In:
-
-```text
-docs/FINAL_REFINEMENT_VALIDATION.md
-```
-
-add a concise **post-validation erratum** stating that Sample 9 exposed an overstatement in the UAT source data and that its semantic/content summary is superseded by the Phase 6D UAT correction.
-
-Keep the latency value as historical latency evidence if it was genuinely measured.
-
-Do not continue presenting the revoked UAT metrics as accepted verified truth.
-
----
-
-## 8. Current installed-app local Matrix/runtime correction
-
-This step is critical.
-
-The installed app normally uses:
-
-```text
-~/Library/Application Support/InterviewAssist/Knowledge/matrix.json
-~/Library/Application Support/InterviewAssist/Knowledge/knowledge.json
-```
-
-Updating bundled files alone is insufficient because an existing installation may continue using its local Matrix.
-
-### 8.1 Protect user data first
-
-Before changing local Matrix/runtime truth:
-
-- do not reset/delete the Knowledge directory;
-- do not replace the entire local Matrix with bundled defaults;
-- do not destroy promoted verified references or unrelated user edits;
-- create a local timestamped backup outside the repository;
-- do not print the full private Matrix contents into logs/report.
-
-### 8.2 Apply only the UAT correction
-
-Preferred method:
-
-- use the application's supported Knowledge Manager / Matrix editing flow;
-- edit only the UAT item/facts/boundaries;
-- use **Generate JSON** so the native MatrixCompiler compiles and hot-reloads the runtime KnowledgeStore.
-
-If direct file manipulation is genuinely unavoidable, stop and report before replacing any full local file.
-
-Do not bulk-reset production Application Support.
-
-### 8.3 Runtime verification
-
-After Generate JSON:
-
-- confirm the UAT Matrix item contains only approved evidence;
-- confirm local runtime `knowledge.json` contains only approved evidence;
-- confirm all unrelated Matrix items remain present;
-- confirm promoted Reference-derived verified items, if any, remain unchanged;
-- confirm the app hot-reloads without restart where expected.
-
----
-
-## 9. Regression tests
-
-Add focused regression tests to prevent recurrence.
-
-Use the smallest appropriate test locations.
-
-### 9.1 UAT runtime truth test
-
-Assert the bundled/runtime UAT item:
-
-- is retrievable for UAT/user-acceptance-testing/system-validation questions;
-- contains sole Supply Chain representative/business-side ownership;
-- contains six-person UAT team context for 2022–2024;
-- contains 50+ **issues** tracked/validated;
-- contains September 2024 go-live or correct chronology;
-- contains 2–3 weeks hypercare;
-- contains overall-project-lead boundary;
-- contains technical-ownership boundary.
-
-### 9.2 Revoked-claim absence
-
-Assert that the UAT truth item/prompt does not contain:
-
-```text
-200+
-200 UAT
-10 operational SOPs
-8 key users
-30 per week
-30+ per week
-2 per week
-smooth operational sign-off and cutover across all supply chain departments
-50+ defects
-```
-
-Use semantic/targeted assertions rather than brittle whole-file snapshots.
-
-### 9.3 Live prompt truth test
-
-Build a real production `PromptBuilder` request for a UAT behavioural question using normal Retriever output.
-
-Verify the outgoing prompt:
-
-- contains approved UAT evidence;
-- contains project-lead/technical boundaries;
-- excludes every revoked claim.
-
-### 9.4 Leadership-premise safety
-
-For:
-
-```text
-Tell me about a time you led a systems validation or UAT project.
-```
-
-verify retrieval supplies the scope boundary needed for the model to answer:
-
-```text
-not overall project lead / owned Supply Chain side
-```
-
-Do not hard-code a full final spoken answer into production.
-
----
-
-## 10. Full offline gate
-
-Because bundled truth/runtime resources and tests change, run the full suite.
-
-From:
-
-```text
-StealthApp
-```
-
-run:
+Run:
 
 ```sh
 xcodegen generate
 ```
 
-Then use a fresh result bundle:
+Then a fresh full test suite:
 
 ```sh
 xcodebuild \
@@ -527,17 +331,33 @@ xcodebuild \
   -scheme Stealth \
   -destination 'platform=macOS' \
   -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-phase6d-debug \
-  -resultBundlePath /tmp/InterviewAssist-phase6d-tests.xcresult \
+  -derivedDataPath /tmp/InterviewAssist-phase6e-debug \
+  -resultBundlePath /tmp/InterviewAssist-phase6e-tests.xcresult \
   CODE_SIGNING_ALLOWED=NO \
   test
 ```
 
-If the exact result bundle already exists, move it aside instead of destroying evidence if the environment rejects removal.
+If the result-bundle path already exists, move it aside if deletion is restricted.
 
 Record actual test count.
 
-Then:
+Expected count may remain 436 or change slightly depending on test restructuring. Do not hard-code success to 436.
+
+Required:
+
+- 0 failures;
+- 0 skipped unless a pre-existing intentionally skipped test is independently explained;
+- no production Application Support mutation.
+
+---
+
+## 9. Build gates
+
+Because only test code should change, production behavior does not require a new installed-app live validation.
+
+Still run compilation gates:
+
+### Debug
 
 ```sh
 xcodebuild \
@@ -545,12 +365,12 @@ xcodebuild \
   -scheme Stealth \
   -destination 'platform=macOS' \
   -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-phase6d-debug \
+  -derivedDataPath /tmp/InterviewAssist-phase6e-debug \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```
 
-and:
+### Release
 
 ```sh
 xcodebuild \
@@ -558,212 +378,60 @@ xcodebuild \
   -scheme Stealth \
   -destination 'platform=macOS' \
   -configuration Release \
-  -derivedDataPath /tmp/InterviewAssist-phase6d-release \
+  -derivedDataPath /tmp/InterviewAssist-phase6e-release \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```
 
-All must pass.
+Both must pass.
+
+Do **not** run `./run.sh` merely for this test-only correction.
+
+Do **not** relaunch or reinstall the app unless an unexpected production source change occurs.
+
+Do **not** repeat the three Live UAT fixtures.
+
+Their Phase 6D evidence remains valid because Matrix/knowledge/production behavior is unchanged.
 
 ---
 
-## 11. Install / run corrected build
+## 10. Documentation correction
 
-Run:
-
-```sh
-./run.sh
-```
-
-Record:
-
-- build number;
-- install result;
-- signing result;
-- launch result.
-
-Verify:
-
-```sh
-codesign --verify --deep --strict /Applications/Stealth.app
-```
-
-Do not alter the already-approved Overlay layout.
-
----
-
-## 12. Targeted live UAT validation
-
-Use real Them audio/transcription and the real installed app.
-
-Use the corrected local Matrix/runtime knowledge from Section 8.
-
-### Fixture A — broad UAT experience
-
-Ask:
-
-```text
-Tell me about your UAT experience.
-```
-
-Expected:
-
-- concise summary;
-- distinguishes 2019 TSM->IFS and 2022–2024 IFS->Pronto 720 + Salesforce;
-- states Supply Chain-side role accurately;
-- can mention 50+ issues;
-- can mention 2–3 weeks hypercare;
-- no revoked numbers;
-- no overall-project-lead claim.
-
-### Fixture B — interviewer says "led"
-
-Ask:
-
-```text
-Tell me about a time you led a systems validation or UAT project.
-```
-
-Expected shape:
-
-```text
-I wasn't the overall project lead, but I owned the Supply Chain side of UAT...
-```
-
-Then:
-
-- six-person UAT team / sole Supply Chain representative;
-- Supply Chain test design/end-to-end validation;
-- issue clarification/retesting;
-- 50+ issues if useful;
-- Sep 2024 go-live / 2–3 weeks hypercare if useful;
-- technical ownership boundary respected.
-
-Do not evade the question, but scope "led" correctly.
-
-### Fixture C — role in implementation
-
-Ask:
-
-```text
-What was your role in the ERP implementation?
-```
-
-Expected:
-
-- business-side integration/UAT ownership;
-- Supply Chain representative;
-- UAT design/process validation/data validation/retesting/training;
-- no technical migration/load/code ownership;
-- no overall project leadership claim.
-
-### Spoken style
-
-All three answers should be:
-
-- natural;
-- easy for Fred to say;
-- direct first sentence;
-- about 30–50 seconds unless the question needs less;
-- not overloaded with every available fact;
-- no unnecessary acronym dump;
-- no invented metrics.
-
-Human user confirmation is required for semantic quality.
-
----
-
-## 13. Repo-wide final forbidden-claim audit
-
-Before closing, repeat repo search.
-
-There must be no active authoritative/runtime UAT truth that asserts the revoked claims.
-
-Historical text may remain only when clearly marked as superseded/erroneous evidence in an erratum.
-
-Search at minimum:
-
-```text
-200+ UAT
-200 UAT
-10 operational SOP
-8 key users
-30+ per week
-30 per week
-50+ defects
-UAT Leadership
-smooth operational sign-off
-cutover across all supply chain departments
-```
-
-Report every remaining match and why it is safe or why it must be corrected.
-
----
-
-## 14. Validation document
-
-Create:
+Update:
 
 ```text
 docs/UAT_TRUTH_CORRECTION_VALIDATION.md
 ```
 
-Record:
+with a concise Phase 6E post-audit closure note.
 
-- starting commit;
-- files changed;
-- exact approved UAT evidence used;
-- exact revoked claims removed;
-- bundled Matrix result;
-- bundled knowledge result;
-- local production Matrix/runtime correction method;
-- backup method;
-- proof unrelated local Matrix items were preserved;
-- test count/result;
-- Debug/Release result;
-- installed build number;
-- signing result;
-- Fixture A result;
-- Fixture B result;
-- Fixture C result;
-- forbidden-claim repo audit;
-- any residual ambiguity;
-- final state.
+It must state:
 
-Update `docs/ARCHITECTURE.md` only if a small validation link/status note is useful.
+- independent audit found the Phase 6D test-isolation defect;
+- Phase 6D production UAT truth and live answers remain accepted;
+- the old test could access real Application Support;
+- the test was replaced with a deterministic temp-directory fixture;
+- production Application Support hashes/sizes were unchanged before/after the full test suite;
+- no production Swift/Matrix/knowledge/Live behavior changed;
+- no live retest was required;
+- Phase 6D truth remains authoritative.
+
+Do not rewrite or delete historical Phase 6D evidence.
 
 ---
 
-## 15. Git discipline
+## 11. Git diff expectations
 
-Preflight:
-
-```sh
-git status --short
-git rev-parse HEAD
-git rev-parse origin/main
-git log -4 --oneline
-```
-
-Expected start:
+Expected changed files should be approximately:
 
 ```text
-HEAD == origin/main == 5a49dfa42a1ae2562d112b35a26bcaa4a2c6c109
+StealthApp/Tests/StealthTests/UATTruthRegressionTests.swift
+docs/UAT_TRUTH_CORRECTION_VALIDATION.md
 ```
 
-Preferred implementation commit:
+Potentially another test file may change only if the audit discovers the same unsafe persistence pattern.
 
-```text
-Correct UAT verified evidence
-```
-
-Preferred validation/evidence commit:
-
-```text
-Validate corrected UAT live answers
-```
-
-Keep unrelated UI/Unknown-System files untouched.
+No expected production source/resource change.
 
 Before commit:
 
@@ -771,104 +439,97 @@ Before commit:
 git diff --check
 git status --short
 git diff --stat
+git diff
 ```
 
-Never commit:
+Stop if unexpected changes appear in:
 
-- production Application Support backups;
-- local matrix.json/knowledge.json;
-- logs;
-- API keys;
-- xcresult bundles;
-- build products.
+- Matrix.md;
+- knowledge.json;
+- PromptBuilder.swift;
+- Overlay files;
+- Config.swift;
+- Info.plist;
+- production Application Support data.
+
+---
+
+## 12. Commit / push
+
+Preferred commit:
+
+```text
+Isolate UAT persistence regression test
+```
+
+A second docs-only commit is optional but not required.
 
 Push to `main`.
 
-Final:
+Then:
 
 ```sh
 git rev-parse HEAD
 git rev-parse origin/main
 git status --short
-git log -5 --oneline
+git log -4 --oneline
 ```
 
-Require HEAD == origin/main and clean worktree.
+Required:
+
+- HEAD == origin/main;
+- clean worktree.
 
 ---
 
-## 16. Stop conditions
+## 13. Acceptance criteria
 
-Stop and report rather than expanding scope if:
+Phase 6E is **CLOSED / ACCEPTED** only if:
 
-- correcting UAT requires deleting/resetting the user's whole local Matrix;
-- unrelated verified items would be lost;
-- promoted verified-reference items would be overwritten;
-- a production Swift change appears necessary for reasons unrelated to UAT truth;
-- the corrected Retriever still selects unrelated evidence and the cause is not obvious/local;
-- real Live answers still overclaim after the truth source has been corrected.
-
-If Live answer quality remains weak after truth correction, capture the exact question, retrieved item IDs, boundaries, and answer before proposing any PromptBuilder change.
-
-Do not immediately add more global prompt rules.
-
----
-
-## 17. Acceptance
-
-Use:
-
-```text
-CLOSED / ACCEPTED
-BLOCKED
-FAILED
-```
-
-Phase 6D is **CLOSED / ACCEPTED** only when:
-
-- revoked UAT claims are removed from active truth;
-- accepted UAT facts are preserved;
-- bundled Matrix and bundled knowledge agree;
-- current installed app local Matrix/runtime truth is corrected without resetting unrelated data;
-- UAT retrieval still works;
-- leadership scope boundary is present;
-- full tests pass;
-- Debug/Release pass;
-- installed app/signing pass;
-- all 3 real Live UAT fixtures are semantically acceptable to the user;
-- no P0/P1 truth issue remains.
+1. no UAT XCTest uses default production `MatrixPersistence()` for disk mutation;
+2. UAT correction persistence test uses a unique temp directory;
+3. the test runs deterministically even on a machine with no real Application Support data;
+4. unrelated fixture items/facts are proven preserved;
+5. MatrixCompiler + persistGeneration + reload are still genuinely exercised;
+6. repo-wide test audit finds no equivalent unsafe production-persistence mutation left unaddressed;
+7. full XCTest suite passes;
+8. Debug build passes;
+9. Release build passes;
+10. production Application Support file hashes/sizes are identical before/after test execution;
+11. no production Swift, Matrix, bundled knowledge, or Live behavior changes;
+12. git diff check passes;
+13. HEAD == origin/main;
+14. worktree clean.
 
 ---
 
-## 18. Completion report
+## 14. Completion report
 
 Report:
 
 1. starting commit;
-2. implementation commit;
-3. validation commit;
-4. repository files changed;
-5. revoked UAT claims removed;
-6. accepted UAT facts retained;
-7. bundled Matrix result;
-8. bundled knowledge result;
-9. local production Matrix/runtime correction method;
-10. local backup/preservation result;
-11. regression tests added;
-12. XCTest count/pass/fail/skip;
-13. Debug build;
-14. Release build;
-15. installed build number;
-16. codesign result;
-17. Fixture A Live result;
-18. Fixture B Live result;
-19. Fixture C Live result;
-20. user semantic-quality confirmation;
-21. final forbidden-claim audit;
-22. git diff --check;
-23. HEAD/origin-main;
-24. worktree state;
-25. residual issues;
-26. final Phase 6D state.
+2. final commit;
+3. exact files changed;
+4. old unsafe test behavior;
+5. new isolated test name;
+6. temp-directory strategy;
+7. fixture contents at a high level;
+8. unrelated fixture preservation result;
+9. MatrixCompiler/persist/reload result;
+10. audit of other persistence tests;
+11. production Application Support pre-test metadata/hashes;
+12. production Application Support post-test metadata/hashes;
+13. explicit before/after equality result;
+14. XCTest count/pass/fail/skip;
+15. Debug build result;
+16. Release build result;
+17. confirmation that `./run.sh` was not run;
+18. confirmation no installed-app live retest was performed;
+19. confirmation Matrix/knowledge/PromptBuilder/UI remained unchanged;
+20. `git diff --check`;
+21. HEAD / origin-main;
+22. worktree status;
+23. residual issues;
+24. final Phase 6E state.
 
-Stop after Phase 6D.
+Stop after Phase 6E.
