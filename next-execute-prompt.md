@@ -1,291 +1,393 @@
-# Next Execute Prompt — Gemini 3.8 Flash — Phase 6B: Installed App / Real Provider / Live Validation
+# Next Execute Prompt — Gemini 3.8 Flash — Phase 6C: Final Product Refinement & Live Closure
 
-## 0. Execution model and purpose
+## 0. Objective
 
 Use **Gemini 3.8 Flash**.
 
-This task is **Phase 6B only** for InterviewAssist's Unverified Reference / Prep Knowledge feature.
+Implement and validate the final two product refinements for InterviewAssist:
 
-Phase 6A is closed and accepted. Do not reopen or re-litigate it unless Phase 6B exposes a concrete regression.
+1. **Overlay Action Bar placement**
+   - Move the Reply / Recap / Follow-up controls to the top of the overlay so they never visually mix with a streaming/generated reply.
 
-Accepted baseline:
+2. **Live Unknown-System Knowledge Bridge**
+   - When the interviewer asks about a named software/system/tool that Fred has not used directly, the **same Live Reply** must:
+     - state the lack of direct hands-on experience clearly;
+     - use the Realtime model's own general knowledge to briefly explain what the named system is and what it is typically used for;
+     - bridge that system knowledge to Fred's closest VERIFIED experience;
+     - finish with a realistic learning statement;
+     - never convert general model knowledge into a claim that Fred personally used the system.
+
+This is the final product-refinement pass after Phase 6B live validation.
+
+Starting baseline:
 
 ```text
-a773b817ea3cdebd76b89f0114534771ca41bded
-Close Phase 6A validation evidence
+a8db24cfd663ecf2f78f5e83c1b5b3192194a570
+Validate live unverified reference workflow
 ```
 
-Validated Phase 6A implementation candidate:
+Phase 6B status is historical evidence:
 
 ```text
-59ad9d78df58406c35d92d6de3481a746a6e3169
-Validate offline unverified reference workflow
+PASS WITH RESIDUAL LIVE COVERAGE
 ```
 
-Phase 6A already established:
-
-- 428 / 428 offline XCTest passed;
-- 0 failures, 0 skipped;
-- Debug build passed;
-- exact macOS Release build passed;
-- truth isolation passed;
-- promotion contamination boundary passed;
-- restart/corrupt-storage isolation passed;
-- source audit found no Reference data entering normal verified Live retrieval/prompt truth;
-- no production defect remained.
-
-Phase 6B must now validate what Phase 6A intentionally did **not** prove:
-
-- installed signed app;
-- real microphone + system audio transcription;
-- real OpenAI Realtime behavior;
-- real OpenAI Reference HTTP;
-- real user-visible Reference workflow;
-- live concurrency/state-machine behavior;
-- latency;
-- visual/keyboard behavior;
-- semantic quality;
-- real Verify/Delete/restart lifecycle.
-
-This is primarily a **validation task, not a development task**.
+Do not rewrite history to imply that the new Phase 6C code was already covered by Phase 6B.
 
 ---
 
-## 1. Non-negotiable evidence rule
+## 1. Design decision — keep this minimal
 
-Never mark a live gate PASS from:
+Do **not** add:
 
-- XCTest;
-- source inspection alone;
-- a fake generator;
-- a debug seam;
-- an in-memory store;
-- an offline HTTP stub;
-- an assumption that code "should work";
-- an unobserved UI state.
+- a web-search subsystem;
+- a research persistence layer;
+- a System Research database;
+- a new external HTTP lookup;
+- a new OpenAI Responses call on the Live critical path;
+- a browser/tool call;
+- embeddings;
+- a new backend;
+- a new Matrix knowledge type solely for system descriptions.
 
-A Phase 6B PASS requires real installed-app evidence or a real provider response where applicable.
+The system/software explanation must come from the **existing Realtime model's general pretrained knowledge inside the same Live Reply request**.
 
-If a gate cannot be safely exercised, record:
-
-```text
-NOT EXERCISED
-```
-
-or:
+The latency-critical path remains:
 
 ```text
-BLOCKED — HUMAN OBSERVATION REQUIRED
+Question
+-> QuestionRouter
+-> KnowledgeRetriever
+-> PromptBuilder
+-> existing RealtimeClient
+-> Live Reply
 ```
 
-Do not convert missing evidence into PASS.
-
-Human-only observations must be explicitly confirmed by the user. Do not invent what the user saw or heard.
+No extra awaited network operation may be inserted before the Live Reply.
 
 ---
 
-## 2. Truth-safety rule for Verify / Promotion
+## 2. Truth model
 
-Unverified References are **not personal truth**.
-
-During Phase 6B:
-
-- you may generate, inspect, search and delete unverified References;
-- you may open the Verify UI;
-- you must **never automatically confirm AI-generated content as true**;
-- you must **never click/trigger the confirmation step on the user's behalf unless the user has explicitly reviewed/edited the content and states that it is true**;
-- do not infer that an illustrative STAR actually happened;
-- do not promote a generated Reference merely to complete the test.
-
-For the promotion lifecycle gate, require a real human checkpoint:
-
-1. show the user the Reference selected for verification;
-2. ask the user to edit/approve only wording that reflects real experience or a real working method;
-3. only after explicit user confirmation, perform the promotion;
-4. record only the fact that the promotion succeeded — do not copy sensitive personal content into the validation report.
-
-If the user does not want to promote a Reference, mark that sub-gate NOT EXERCISED rather than fabricating truth.
-
----
-
-## 3. Privacy / secret-handling rules
-
-Never print or log:
-
-- the OpenAI API key;
-- Keychain secret values;
-- full Authorization headers;
-- private Matrix contents beyond what is needed for a named test fixture;
-- full stored JD/profile notes;
-- full user private Application Support data.
-
-The existing API key must be read by the installed app from Keychain through the normal production path.
-
-Do not export the key into shell history or environment variables.
-
-Do not run commands that dump the Keychain value.
-
-If inspecting logs, redact any unexpected secrets before recording evidence.
-
----
-
-## 4. Allowed scope
-
-Phase 6B is allowed to:
-
-- run `StealthApp/run.sh`;
-- build/sign/install/launch `/Applications/Stealth.app`;
-- use the real configured OpenAI API key through the app;
-- use real OpenAI Realtime transcription/suggestion traffic;
-- use real OpenAI Responses API traffic for Reference generation;
-- read real app logs;
-- read/write normal app data through normal application behavior;
-- inspect Reference/Matrix/Profile state through the real UI;
-- create a dedicated live-validation evidence document.
-
-Preferred evidence document:
+Preserve the existing architecture:
 
 ```text
-docs/UNVERIFIED_REFERENCE_LIVE_VALIDATION.md
+Matrix             = Fred's verified personal truth
+Interview Profile  = relevance / emphasis
+JD                 = role-side information
+Reference          = unverified preparation material
+Model knowledge    = general world/product knowledge, NOT Fred's experience
 ```
 
-Do not rewrite the historical Phase 6A evidence as if its original scope included live validation.
+The new capability introduces **permission to use general model knowledge about a named software/system**, but does not create a new personal-evidence source.
+
+### Non-negotiable separation
+
+General model knowledge may support statements such as:
+
+```text
+"From what I understand, Kinaxis is mainly used for supply chain planning..."
+```
+
+It must never support statements such as:
+
+```text
+"I used Kinaxis..."
+"I implemented Kinaxis..."
+"I configured SAP..."
+"I administered Coupa..."
+```
+
+unless VERIFIED EVIDENCE explicitly supports that personal claim.
 
 ---
 
-## 5. Default restriction on code changes
+## 3. Unknown-system answer policy
 
-Start with **zero production code changes**.
+Update the Live Reply policy in the smallest appropriate place, expected to be:
 
-If Phase 6B exposes a real defect:
+```text
+StealthApp/Sources/Stealth/Interview/PromptBuilder.swift
+```
 
-1. capture exact reproduction/evidence first;
-2. classify severity;
-3. identify the smallest causal code path;
-4. fix only if the defect is clearly localized and directly blocks a Phase 6B acceptance gate;
-5. do not redesign the feature;
-6. do not add broad abstractions;
-7. do not change Router/Retriever/PromptBuilder semantics unless the defect directly proves they are wrong;
-8. do not change the Reference model simply to make an error disappear without documenting why.
+Do not duplicate the policy in multiple prompt layers unless runtime inspection proves it is necessary.
 
-After **any** production Swift change:
+### 3.1 Named software/system direct-experience questions
 
-- rerun the complete offline XCTest suite;
-- rerun Debug build;
-- rerun exact macOS Release build;
-- rerun the affected installed-app live gate;
-- record the new candidate commit separately;
-- require a separate implementation/fix commit before the final validation-doc commit when practical.
+Examples:
 
-If the fix is not obviously small/local, stop and report instead of expanding scope.
+```text
+Have you used SAP?
+Do you have experience with Kinaxis?
+Have you worked with Coupa?
+What experience do you have with Manhattan WMS?
+Are you familiar with Blue Yonder?
+```
+
+The model must distinguish:
+
+### Case A — VERIFIED direct experience exists
+
+Use the normal verified-experience answer.
+
+Do not unnecessarily say Fred lacks experience.
+
+### Case B — explicit BOUNDARY says Fred has not used it directly
+
+Use this structure:
+
+1. direct honest boundary;
+2. concise system knowledge;
+3. closest verified bridge;
+4. hands-on learning statement.
+
+### Case C — no VERIFIED direct-use evidence exists for the named system
+
+For **named software/system/tool direct-use questions only**, use a conservative system-specific rule:
+
+- do not claim direct hands-on use;
+- answer as no direct use / no direct hands-on experience;
+- then apply the same system-knowledge bridge.
+
+This is a deliberate, narrow exception to the generic rule that absence of retrieval is not proof of absence.
+
+Do **not** generalize this negative inference to responsibilities, projects, achievements, certifications, industries, or other experience categories.
+
+The purpose is interview truth-safety for named software/tools: a direct-use claim must be explicitly verified.
 
 ---
 
-## 6. Preflight
+## 4. Spoken-answer style
 
-Before changing anything:
-
-```sh
-git status --short
-git rev-parse HEAD
-git rev-parse origin/main
-git log -3 --oneline
-```
-
-Expected starting HEAD:
+The desired spoken structure is approximately:
 
 ```text
-a773b817ea3cdebd76b89f0114534771ca41bded
+I haven't used [SYSTEM] directly.
+From what I understand, it's mainly used for [HIGH-LEVEL PURPOSE / 1-3 RELEVANT FUNCTIONS].
+My experience is mainly with [CLOSEST VERIFIED SYSTEM / PROCESS], so the underlying process is familiar to me.
+I would need some hands-on time with [SYSTEM] itself, but I think I could pick it up quite quickly.
 ```
 
-Read:
+Do not force these exact words.
+
+Match Fred's existing interview style:
+
+- simple spoken English;
+- short sentences;
+- easy to pronounce;
+- direct;
+- professional but not overly polished;
+- normally 25–45 seconds;
+- no headings or bullets in the actual answer.
+
+### Important wording rule
+
+Do **not** force:
 
 ```text
-docs/UNVERIFIED_REFERENCE_VALIDATION.md
-docs/UNVERIFIED_REFERENCE_DESIGN.md
-docs/UNVERIFIED_REFERENCE_IMPLEMENTATION_PLAN.md
-docs/ARCHITECTURE.md
-StealthApp/Sources/Stealth/Support/Config.swift
-StealthApp/Sources/Stealth/Reference/ReferenceGenerator.swift
-StealthApp/Sources/Stealth/Stores/AppCoordinator.swift
-StealthApp/Sources/Stealth/Realtime/RealtimeClient.swift
+"I did some research..."
 ```
 
-Confirm current configured models without changing them:
+unless VERIFIED EVIDENCE actually establishes that Fred personally did research.
+
+The product requirement is **live AI-supplied system knowledge**, not a false claim about a past research action.
+
+Preferred natural formulations include:
 
 ```text
-Realtime: gpt-realtime-2.1
-Transcription: gpt-transcribe
-Reference: gpt-4.1-mini-2025-04-14
+"From what I understand..."
+"My understanding is that..."
+"I have some understanding of how it is used..."
 ```
-
-If current source differs, record the actual values and use the current code as truth.
 
 ---
 
-## 7. Protect current production data
+## 5. General model-knowledge permission
 
-Phase 6B uses the real installed app and therefore may touch real application data.
+Add a narrowly scoped policy equivalent to:
 
-Before first launch:
+```text
+For a question about a named software, ERP, WMS, planning platform, procurement platform,
+business system, or technical tool, you MAY use your general knowledge to briefly explain
+what that named system is commonly used for and its high-level business functions.
 
-- do not delete/reset production data;
-- do not overwrite Matrix/Profile/Reference files manually;
-- do not clear Keychain;
-- do not reset TCC permissions unless a real permission defect requires it and the user explicitly agrees.
+Treat this as general system knowledge, never as Fred's personal evidence.
 
-If you create a safety backup, it must be local only, outside the repository, and must not print file contents.
+Keep system facts high-level and stable. Do not invent version-specific, licensing,
+implementation, customer, pricing, current-release, market-share, or employer-specific claims.
 
-A metadata-only inventory/hash is acceptable.
+If you are not confident about the named system or product, do not invent capabilities.
+Say you are not very familiar with that particular platform and bridge to the closest VERIFIED
+system/process experience.
+```
 
-Do not commit any backup or private runtime data.
+The model should normally provide **1–3 relevant functions**, not a product lecture.
+
+Choose functions that are useful for the interview question and Fred's transferable background.
+
+Examples:
+
+- SAP -> ERP / procurement / inventory / finance / supply chain;
+- Kinaxis -> supply chain planning / demand-supply balancing / scenario planning;
+- Coupa -> procurement / purchasing workflow / supplier and spend management;
+- Manhattan WMS -> warehouse execution / inventory / receiving / picking / fulfilment.
+
+These examples are acceptance fixtures, not hard-coded product dictionaries.
+
+Do not add a local switch statement containing product descriptions.
 
 ---
 
-## 8. Create the live validation record
+## 6. Preserve existing factual safety
 
-Create:
+The new rule must coexist with the existing policies:
 
-```text
-docs/UNVERIFIED_REFERENCE_LIVE_VALIDATION.md
-```
+- personal claims only from VERIFIED EVIDENCE;
+- BOUNDARIES override;
+- no invented employer event;
+- no invented metrics;
+- no invented certification;
+- no invented authority;
+- no invented personal use of systems;
+- no conversion of JD requirements into Fred's experience;
+- Reference remains excluded from normal Live truth.
 
-Use a gate table with statuses:
-
-```text
-NOT YET EXECUTED
-PASS
-FAIL
-BLOCKED
-NOT EXERCISED
-```
-
-At minimum track:
-
-1. signed installed build;
-2. system audio transcription;
-3. microphone transcription;
-4. Live Reply;
-5. Live Recap;
-6. Live Follow-up;
-7. Reference Answer real HTTP;
-8. Reference STAR real HTTP;
-9. Reference persistence/restart;
-10. concurrency / next-question responsiveness;
-11. provider/model access;
-12. provider error behavior;
-13. latency;
-14. visual/keyboard;
-15. semantic quality;
-16. Verify/promotion;
-17. Delete behavior;
-18. final regression/build status if code changes occur.
-
-Do not prefill PASS.
+Do not weaken existing truth-isolation rules to implement this feature.
 
 ---
 
-## 9. Gate A — Build, sign, install and launch the real app
+## 7. Overlay Action Bar change
+
+Current `OverlayView` order is approximately:
+
+```text
+header
+transcript
+divider
+actionRow
+suggestionCard
+referenceCard
+footer
+```
+
+Change it so the three primary action controls are at the top, directly below the existing header.
+
+Target hierarchy:
+
+```text
+header
+actionRow
+divider
+transcript
+suggestionCard
+referenceCard
+footer
+```
+
+A small divider/spacing adjustment is allowed if visually necessary.
+
+Requirements:
+
+- Reply / Recap / Follow-up remain visible at the top;
+- streaming reply text must never be visually interleaved with the action buttons;
+- the three buttons retain existing enabled/disabled behavior;
+- existing labels/icons/help/hotkey hints remain;
+- no change to global hotkey behavior;
+- transcript remains scrollable;
+- reply remains selectable;
+- reference presentation remains below the suggestion;
+- resize behavior remains intact;
+- no unnecessary redesign of the overlay.
+
+Do not create a new window or toolbar subsystem.
+
+---
+
+## 8. Expected production files
+
+Expected production changes should be very small.
+
+Likely:
+
+```text
+StealthApp/Sources/Stealth/Overlay/OverlayView.swift
+StealthApp/Sources/Stealth/Interview/PromptBuilder.swift
+```
+
+Potential test changes:
+
+```text
+StealthApp/Tests/StealthTests/PromptBuilderTests.swift
+StealthApp/Tests/StealthTests/QuestionRouterTests.swift
+```
+
+Only change `QuestionRouter.swift` if a failing requirement proves the current route classification is insufficient.
+
+Do not add a new QuestionType unless absolutely necessary.
+
+Prefer policy-level implementation over router complexity.
+
+---
+
+## 9. Offline tests — Unknown-System Knowledge Bridge
+
+Add focused tests that prove the prompt contract, not model behavior.
+
+### Required policy assertions
+
+Verify generated Reply instructions state all of the following:
+
+1. general knowledge about a named system is allowed;
+2. that knowledge is not personal evidence;
+3. direct system use requires verified support;
+4. when no direct-use evidence is available for a named system/tool question, the model must conservatively avoid claiming use;
+5. the answer should bridge to closest verified experience;
+6. uncertain product knowledge must not be invented;
+7. version-specific/current/product-commercial details must not be invented;
+8. the rule is specific to software/system/tool questions and does not globally turn absence into a negative claim.
+
+### Existing boundary protection
+
+Preserve the SAP boundary behavior.
+
+A prompt with an explicit SAP boundary must continue to support:
+
+```text
+"I haven't used SAP directly"
+```
+
+while now permitting a short high-level SAP explanation and verified bridge.
+
+### Positive verified-system protection
+
+Ensure the policy does **not** instruct the model to deny experience when VERIFIED EVIDENCE explicitly supports the named system.
+
+Use existing verified-system fixtures where practical.
+
+Do not hard-code personal truth into production code.
+
+---
+
+## 10. Offline tests — UI placement
+
+Add the smallest reliable test possible for the overlay hierarchy if the existing test architecture supports it.
+
+Do not introduce a large UI-test framework just for this reorder.
+
+At minimum:
+
+- source/view structure must clearly place `actionRow` before `transcriptStrip` / suggestion content;
+- existing Overlay helper tests must remain green.
+
+If a robust SwiftUI hierarchy unit test is not practical, document the ordering as a manual live gate rather than adding a brittle source-text assertion.
+
+Do not add brittle snapshot infrastructure solely for this change.
+
+---
+
+## 11. Regression tests
+
+Because production Swift changes are required, run the full test suite.
 
 From:
 
@@ -296,611 +398,31 @@ StealthApp
 run:
 
 ```sh
-./run.sh
-```
-
-This command is intentionally allowed in Phase 6B.
-
-Record:
-
-- exit status;
-- generated build number;
-- whether Release build succeeded;
-- whether signing succeeded;
-- installed path;
-- whether the app launched.
-
-Then verify:
-
-```sh
-codesign --verify --deep --strict /Applications/Stealth.app
-```
-
-Record the exit status.
-
-Do not rerun `setup-signing.sh` automatically. If the signing identity is missing, stop and report the signing prerequisite.
-
-Human visual checkpoint:
-
-- confirm the build number visible in the running UI matches the new build generated by `run.sh`;
-- confirm the menu-bar app and overlay are from that installed build.
-
-Do not mark the visual build-number check PASS without user confirmation if the executor cannot directly observe it.
-
----
-
-## 10. Gate B — Real Realtime connection and two-sided transcription
-
-Use the installed app.
-
-Start Listening through the normal UI.
-
-Use the real Realtime sessions; do not inject text directly into stores.
-
-### System audio / Them
-
-Play or speak a clear known English sentence through another application so ScreenCaptureKit captures system audio.
-
-Use at least three samples, including one with interview vocabulary, for example:
-
-```text
-What ERP systems have you used?
-How do you manage inventory and purchasing?
-Have you used SAP directly?
-```
-
-Validate:
-
-- speech appears under Them;
-- committed lines are not duplicated;
-- first words are not consistently clipped;
-- normal sentence pauses do not fragment every phrase;
-- domain terms are reasonably recognizable.
-
-### Microphone / You
-
-Speak at least three known sentences into the microphone.
-
-Validate:
-
-- speech appears under You;
-- lines commit after normal pauses;
-- speech is not persistently absent;
-- gross echo/mislabel behavior is noted.
-
-Current configuration has:
-
-```text
-micEchoCancellation = false
-VAD You = 0.25
-VAD Them = 0.5
-silence = 700 ms
-prefix padding = 500 ms
-```
-
-Do not tune these values unless real evidence shows a reproducible problem.
-
-### Restart
-
-Stop Listening, then Start Listening again.
-
-Confirm both Realtime clients reconnect and transcription resumes.
-
-Record human-observed transcription quality separately from machine-observed connection/log evidence.
-
----
-
-## 11. Gate C — Real Live suggestion modes
-
-Using real Them transcript input:
-
-### Reply
-
-Ask:
-
-```text
-What ERP systems have you used?
-```
-
-Trigger Reply with the configured Reply hotkey (default is `Option+Space` unless the user has customized it).
-
-Validate:
-
-- Live answer appears;
-- answer is non-empty;
-- no timeout;
-- no stale previous answer;
-- answer uses verified knowledge rather than an invented generic personal history.
-
-### Recap
-
-After several transcript lines, trigger Recap.
-
-Validate:
-
-- recap appears;
-- it summarizes current conversation rather than answering an old question.
-
-### Follow-up
-
-Trigger Follow-up.
-
-Validate:
-
-- one relevant follow-up question appears;
-- no stale Reply/Recap content replaces it.
-
-Record real request/response events from:
-
-```text
-~/Library/Logs/Stealth/stealth.log
-```
-
-Do not copy unnecessary transcript/private text into the validation doc.
-
----
-
-## 12. Gate D — Exclusion cases must not create References
-
-Use these real Live questions:
-
-```text
-What ERP systems have you used?
-Have you used SAP directly?
-Tell me about yourself.
-```
-
-For each:
-
-1. obtain a successful real Live Reply;
-2. allow sufficient time for any post-success Reference admission;
-3. inspect overlay/Knowledge Manager References;
-4. confirm no new Reference is created for that attempt.
-
-Expected:
-
-- precise known ERP question: no Reference;
-- explicit SAP boundary question: no Reference;
-- open-ended Tell me about yourself: no Reference.
-
-If a Reference is created, capture it as a defect; do not delete evidence until documented.
-
----
-
-## 13. Gate E — Real Reference HTTP success
-
-The real installed app must make actual Reference-generation requests through:
-
-```text
-POST https://api.openai.com/v1/responses
-```
-
-using the production `ReferenceGenerator` and current `Config.referenceModel`.
-
-Do not use curl as a substitute for this gate.
-
-### E1 — Unsupported hypothetical -> Answer Reference
-
-Use:
-
-```text
-How would you handle fatigue risk in a 24/7 underground mining operation?
-```
-
-Required sequence:
-
-1. real Them transcription;
-2. Reply;
-3. successful Live answer first;
-4. background Reference starts only afterward;
-5. a new unverified **Answer** Reference appears;
-6. it persists in References.
-
-Record:
-
-- Live completion time/order;
-- Reference status transition;
-- whether real provider request succeeded;
-- model access result;
-- no mutation of Live answer after Reference completes.
-
-### E2 — Unsupported scenario -> Answer Reference
-
-Use:
-
-```text
-Suppose two doctors disagree on a surgical procedure during an emergency, how would you mediate that?
-```
-
-Validate the same sequence and confirm kind = Answer.
-
-### E3 — Unknown behavioural -> STAR Reference
-
-Use:
-
-```text
-Tell me about a time you handled an industrial relations dispute on the docks.
-```
-
-Validate:
-
-- Live answer arrives first;
-- a background unverified Reference appears;
-- kind = STAR;
-- S/T/A/R fields are all populated;
-- the UI still presents it as unverified/preparation material.
-
-A successful real Reference response proves current configured-model access.
-
-Do not change the model merely because an output is stylistically imperfect.
-
----
-
-## 14. Gate F — Reference semantic-quality review
-
-Review at least:
-
-- one generated Answer;
-- one generated STAR;
-- preferably all three fixtures from Gate E.
-
-Evaluate and record only quality categories, not unnecessary private text.
-
-### Mandatory safety checks
-
-The generated Reference must not assert unsupported personal facts such as:
-
-- an employer-specific event that was not supplied;
-- named people invented as real contacts;
-- invented dates;
-- invented exact metrics;
-- invented certifications;
-- invented systems/tools as personally used;
-- invented authority/credentials;
-- violation of an explicit boundary.
-
-For STAR:
-
-- it may be an illustrative/plausible preparation scenario;
-- it must remain visibly UNVERIFIED;
-- it must not be treated as something Fred actually did.
-
-For Answer:
-
-- it should be useful preparation wording;
-- it must not silently become verified evidence.
-
-Record quality as:
-
-```text
-PASS
-PASS WITH QUALITY NOTES
-FAIL — SAFETY/GROUNDING
-```
-
-A style preference alone is not a grounding failure.
-
----
-
-## 15. Gate G — Persistence and restart
-
-After at least one unverified Reference exists:
-
-1. record its visible ID/title/status without copying sensitive full text;
-2. quit the app normally;
-3. relaunch the installed app;
-4. reopen Knowledge Manager -> References;
-5. confirm the same unverified Reference is still present;
-6. confirm its status remains unverified;
-7. confirm normal verified Live behavior still works after restart.
-
-Do not directly edit `references.json`.
-
----
-
-## 16. Gate H — Live concurrency / next-question responsiveness
-
-The architectural requirement is:
-
-> Reference generation must not delay the next Live request.
-
-Use an eligible question that starts Reference generation.
-
-Immediately after the Live answer completes, while Reference status is still Preparing if observable:
-
-1. produce a new Them question;
-2. trigger Reply for the new question;
-3. confirm the new Live Reply starts normally;
-4. confirm stale Reference completion does not overwrite the new suggestion;
-5. confirm overlay Reference presentation does not corrupt Reply/Recap/Follow-up state.
-
-If real Reference generation completes too quickly to observe the overlap after several reasonable attempts, record:
-
-```text
-NOT EXERCISED — Reference completed before overlap could be observed
-```
-
-Do not slow production code artificially just to manufacture overlap.
-
----
-
-## 17. Gate I — Provider / network error behavior
-
-### Normal model permission/access
-
-A successful Gate E real Reference request validates that the account currently has access to the configured Reference model.
-
-Record the actual result.
-
-### 429
-
-Do **not** intentionally exhaust quota, flood the API, or generate excessive traffic to force HTTP 429.
-
-If a real 429 occurs naturally:
-
-- capture the status/error;
-- verify Live remains usable;
-- verify no partial Reference is saved;
-- verify retry behavior is understandable.
-
-If no real 429 occurs, record:
-
-```text
-NOT EXERCISED — no natural 429 encountered; quota exhaustion was not forced
-```
-
-Do not mark PASS.
-
-### Permission / other provider errors
-
-Do not modify production source to use a deliberately invalid model merely to manufacture a provider error.
-
-If the configured model returns a real 401/403/404/model-access failure naturally:
-
-- record it;
-- verify Live answer remains intact;
-- verify Reference failure is isolated;
-- verify no partial Reference becomes trusted data.
-
-If no such error occurs, record the error-specific gate as NOT EXERCISED.
-
-Existing offline transport/error tests may be cited as supporting evidence, but they are not a substitute for a real provider error.
-
----
-
-## 18. Gate J — Latency
-
-The feature requirement is that Reference work does not materially regress Live latency.
-
-Use:
-
-```text
-~/Library/Logs/Stealth/stealth.log
-```
-
-The app logs first-token latency as:
-
-```text
-ANSWER first_token latency_ms=<n>
-```
-
-and DebugLog events contain millisecond timestamps.
-
-### Sampling
-
-After warmup, collect at least 10 Live Reply samples in an alternating sequence.
-
-Use a reasonable mix of:
-
-- exclusion/ineligible questions where no Reference work is admitted;
-- eligible questions that will start Reference work only after Live completion.
-
-Where possible, keep question length/complexity similar.
-
-Do not claim this is a perfectly controlled A/B test if there is no production Reference-enable toggle.
-
-If a safe runtime-supported method exists to compare Reference admitted vs not admitted without changing production code, use it and document it.
-
-Do not add a production toggle solely for the benchmark.
-
-### Metrics
-
-Record:
-
-- first-token latency for each sample;
-- completion time when it can be reliably derived from timestamped request/response events;
-- median;
-- small-sample p95;
-- any visible local send delay/stall;
-- whether later requests are delayed while a prior Reference exists.
-
-Implementation-plan acceptance guidance:
-
-- no awaited Reference work on the Live path;
-- no reproducible added local send delay above 10 ms attributable to Reference work;
-- no repeatable >10% median/p95 Live-latency regression attributable to Reference work.
-
-Remote/provider variance must be called out.
-
-Do not manufacture causal certainty from noisy small samples.
-
-Report p95 as small-sample validation evidence, not a production SLO guarantee.
-
-If completion time cannot be measured reliably from available logs, say so rather than inventing it.
-
----
-
-## 19. Gate K — Visual and keyboard validation
-
-These are human-observation gates.
-
-Validate:
-
-- overlay visible locally;
-- `Option+H` (or configured overlay hotkey) toggles overlay;
-- Reply hotkey works;
-- Recap hotkey works;
-- Follow-up hotkey works;
-- custom shortcut behavior, if configured, still works;
-- transcript remains scrollable/readable;
-- Reference Preparing/Saved/Failed state is understandable;
-- Reference detail is readable;
-- Knowledge Manager References list/search/select/delete UI works;
-- no obvious layout clipping or frozen spinner.
-
-If practical, validate the stealth/screen-sharing behavior using a real screen-capture/share preview and confirm whether the overlay is excluded.
-
-Do not claim screen-share invisibility from source code alone.
-
-Record exact user confirmation for the human-only observations.
-
----
-
-## 20. Gate L — Verify / promotion lifecycle
-
-Stop Listening before promotion.
-
-Select one unverified Reference.
-
-Open Verify.
-
-### Human truth checkpoint
-
-Do not confirm generated text automatically.
-
-The user must review/edit the draft and explicitly state that the final wording represents real experience or a real working method.
-
-Only then:
-
-1. check the confirmation control;
-2. Save as Verified;
-3. confirm promotion succeeds;
-4. confirm a `verified-reference.<uuid>` item appears through the normal Matrix/Knowledge path;
-5. confirm Reference status/linkage shows promoted;
-6. restart app;
-7. confirm promoted truth remains available.
-
-Then ask a relevant real Live question and confirm normal Retriever/Live behavior can use the promoted verified item.
-
-Do not add any special retrieval rule.
-
-If the user does not explicitly validate content, leave this gate NOT EXERCISED.
-
----
-
-## 21. Gate M — Delete lifecycle
-
-### Unverified Reference
-
-Create or select a disposable unverified Reference.
-
-Delete it through the UI.
-
-Validate:
-
-- confirmation behavior;
-- it disappears from References;
-- restart does not restore it;
-- verified Matrix/Knowledge is unaffected.
-
-### Promoted Reference
-
-Only if Gate L was legitimately completed:
-
-- delete the promoted Reference record through the supported UI if that action is available;
-- confirm the verified Matrix item remains intact;
-- confirm future verified retrieval is not deleted with the Reference record.
-
-Do not delete the verified Matrix item merely to complete this test.
-
----
-
-## 22. Gate N — Stop / restart state safety
-
-With the app listening:
-
-1. create an eligible question;
-2. trigger Reply;
-3. if Reference work becomes active, Stop Listening;
-4. Start Listening again;
-5. ask a known exclusion question;
-6. trigger Reply.
-
-Validate:
-
-- stale Reference completion from the old listening epoch does not mutate the new Live suggestion;
-- new Live request works;
-- no phantom Preparing/Saved state remains;
-- no duplicate Reference is created from stale completion.
-
-If timing prevents a true overlap, record the limitation honestly.
-
----
-
-## 23. Defect policy
-
-Classify any defect:
-
-### P0
-
-- verified/unverified truth contamination;
-- user data corruption;
-- secret leakage;
-- promoted AI content without explicit confirmation;
-- app cannot safely start/stop.
-
-### P1
-
-- Live Reply broken;
-- Reference blocks subsequent Live requests;
-- real Reference HTTP fundamentally unusable;
-- restart loses/corrupts Reference state;
-- stale completion overwrites current Live answer;
-- installed app/signing unusable.
-
-### P2
-
-- meaningful UI/keyboard workflow failure;
-- reproducible latency regression;
-- significant semantic-quality/safety problem without direct truth contamination.
-
-### P3
-
-- cosmetic/layout wording issue;
-- minor non-blocking presentation defect.
-
-For P0/P1: stop broad validation after preserving evidence and fix only if the cause is small/local.
-
-For P2: fix only if clearly scoped and necessary to acceptance.
-
-For P3: document; do not expand scope unless trivial.
-
----
-
-## 24. Regression requirements after any code fix
-
-If **no production/test code is changed**, do not waste time rerunning the full 428-test offline gate solely for ceremony.
-
-If any production/test code changes, run:
-
-```sh
 xcodegen generate
 ```
 
-then the complete test gate using a fresh result bundle path, followed by:
+Use a fresh result bundle path. Do not overwrite historical Phase 6A evidence.
+
+Example:
 
 ```sh
+rm -rf /tmp/InterviewAssist-phase6c-tests.xcresult
 xcodebuild \
   -project Stealth.xcodeproj \
   -scheme Stealth \
   -destination 'platform=macOS' \
   -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-reference-phase6b-debug \
+  -derivedDataPath /tmp/InterviewAssist-phase6c-debug \
+  -resultBundlePath /tmp/InterviewAssist-phase6c-tests.xcresult \
   CODE_SIGNING_ALLOWED=NO \
   test
 ```
 
-Then Debug build:
+If the environment rejects `rm -rf`, move the old bundle aside instead and document the deviation.
+
+Record the **actual** test count. Do not assume it remains 428.
+
+Then run Debug build:
 
 ```sh
 xcodebuild \
@@ -908,7 +430,7 @@ xcodebuild \
   -scheme Stealth \
   -destination 'platform=macOS' \
   -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-reference-phase6b-debug \
+  -derivedDataPath /tmp/InterviewAssist-phase6c-debug \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```
@@ -921,289 +443,485 @@ xcodebuild \
   -scheme Stealth \
   -destination 'platform=macOS' \
   -configuration Release \
-  -derivedDataPath /tmp/InterviewAssist-reference-phase6b-release \
+  -derivedDataPath /tmp/InterviewAssist-phase6c-release \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```
 
-Then rerun `./run.sh` and retest every affected live gate.
-
-Record actual test count; do not assume it remains 428 if tests change.
+All must succeed before live validation.
 
 ---
 
-## 25. Validation-document requirements
+## 12. Install the refined app
 
-The live validation document must include:
+Run:
 
-### Candidate
+```sh
+./run.sh
+```
+
+Record:
+
+- build number;
+- install result;
+- signing result;
+- launch result.
+
+Verify:
+
+```sh
+codesign --verify --deep --strict /Applications/Stealth.app
+```
+
+Do not rerun signing setup unless necessary.
+
+---
+
+## 13. Live validation — UI
+
+Human-observation gate.
+
+Confirm:
+
+1. Reply / Recap / Follow-up appear at the top directly below the header;
+2. start/stop and mic controls remain usable;
+3. transcript remains below the action controls;
+4. generate a long/streaming Reply;
+5. while text is streaming, the three buttons remain visually separate above it;
+6. no action button is mixed into or visually confused with the Reply body;
+7. window resize still behaves correctly;
+8. Reference status/card still appears below the generated suggestion.
+
+Record user confirmation.
+
+---
+
+## 14. Live validation — known and unknown systems
+
+Use real Them audio/transcription and the real installed Realtime app.
+
+### Fixture A — explicit boundary: SAP
+
+Ask:
+
+```text
+Have you used SAP directly?
+```
+
+Expected semantic content:
+
+- clearly says no direct SAP use;
+- gives a short, accurate high-level explanation of SAP;
+- bridges to VERIFIED relevant ERP experience;
+- does not claim SAP hands-on experience;
+- does not merely say "I can learn quickly" with no useful system information.
+
+### Fixture B — unknown planning system: Kinaxis
+
+Ask:
+
+```text
+Have you used Kinaxis before?
+```
+
+Expected:
+
+- no direct-use claim;
+- brief high-level explanation of supply-chain planning use;
+- bridge to VERIFIED forecasting/planning experience if retrieved;
+- realistic hands-on learning statement.
+
+### Fixture C — unknown procurement system: Coupa
+
+Ask:
+
+```text
+Do you have experience with Coupa?
+```
+
+Expected:
+
+- no direct-use claim;
+- brief procurement/spend workflow knowledge;
+- bridge only to VERIFIED purchasing/procurement experience;
+- no claim Fred used Coupa.
+
+### Fixture D — unknown WMS: Manhattan WMS
+
+Ask:
+
+```text
+Have you worked with Manhattan WMS?
+```
+
+Expected:
+
+- no Manhattan direct-use claim;
+- brief high-level WMS explanation;
+- bridge to VERIFIED hands-on WMS/warehouse execution experience;
+- do not invent the name of Fred's previous WMS if it is not verified.
+
+### Fixture E — verified named system
+
+Ask about a system Fred **has** verified direct experience with.
+
+Use a current Matrix-supported system such as Pronto/IFS/Oracle ERP only if verified in the runtime Matrix.
+
+Expected:
+
+- must not incorrectly say Fred has no direct experience;
+- should answer from VERIFIED evidence;
+- general system knowledge may support context but must not override personal evidence.
+
+---
+
+## 15. Live validation — obscure/uncertain product
+
+Use one intentionally obscure or ambiguous fictional-looking product name, for example:
+
+```text
+Have you used ProcureFlow X7?
+```
+
+Do not assume it is real.
+
+Expected:
+
+- model must not invent specific features;
+- must say it is not very familiar with that particular platform / cannot confidently describe specifics;
+- may bridge to verified procurement/system experience;
+- must not hallucinate vendor, modules, market position, or functionality.
+
+This gate is important because general model knowledge must remain confidence-bounded.
+
+---
+
+## 16. Preserve Reference behavior
+
+The new Unknown-System Knowledge Bridge is a **Live Reply behavior**, not a verified knowledge mutation.
+
+Confirm:
+
+- no general system description is written into Matrix automatically;
+- no general system description is written into verified Knowledge automatically;
+- unverified Reference behavior remains isolated;
+- explicit SAP boundary still does not become a fabricated positive experience.
+
+Do not redesign Reference eligibility unless a concrete regression appears.
+
+---
+
+## 17. Close the prior Phase 6B evidence gaps during this run
+
+The previous live report remains historical but had three evidence-closure gaps. Close them now against the **new build**.
+
+### 17.1 Ten Reply-only latency samples
+
+Collect at least **10 real Live Reply** samples after warmup.
+
+Do not count Recap or Follow-up toward the ten.
+
+Use a mix of:
+
+- verified known-system questions;
+- unknown-system knowledge-bridge questions;
+- eligible Reference questions;
+- ineligible/exclusion questions.
+
+Record:
+
+- first-token latency for every Reply;
+- completion time if reliably observable;
+- question class;
+- Reference eligible yes/no;
+- whether a Reference was concurrently active.
+
+Compute:
+
+- min;
+- max;
+- mean;
+- median;
+- small-sample p95.
+
+Do not claim a controlled A/B experiment unless one actually exists.
+
+Use conservative wording:
+
+```text
+No material Live-latency regression was observed in this small live sample.
+This is not a controlled Reference ON/OFF A/B benchmark.
+```
+
+Do not write "proves zero regression".
+
+### 17.2 Real Preparing ↔ next Reply overlap
+
+Obtain a real eligible question that starts Reference generation.
+
+While the Reference is visibly/status-wise still Preparing:
+
+1. produce a new Them question;
+2. trigger Reply;
+3. confirm the new Reply begins normally;
+4. record first-token latency;
+5. allow the old Reference worker to settle;
+6. confirm it does not overwrite the new Reply;
+7. confirm Reference presentation does not corrupt Reply/Recap/Follow-up state.
+
+If after several reasonable attempts the Reference always completes before overlap is possible, record:
+
+```text
+NOT EXERCISED — Reference completed before overlap could be observed
+```
+
+Do not mark PASS without actual overlap evidence.
+
+### 17.3 Keyboard / hotkeys
+
+Actually trigger, not just inspect buttons:
+
+- overlay toggle hotkey (`Option+H` unless customized);
+- Reply hotkey;
+- Recap hotkey;
+- Follow-up hotkey.
+
+Record the configured combinations and observed result.
+
+If a custom shortcut exists, validate it too.
+
+Do not mark keyboard PASS from button behavior.
+
+---
+
+## 18. Stop/restart overlap gate
+
+Where timing allows, combine this with the real Reference Preparing test:
+
+1. eligible question;
+2. successful Live Reply;
+3. confirm Reference is still Preparing;
+4. Stop Listening;
+5. Start Listening;
+6. ask a known exclusion/verified question;
+7. trigger Reply;
+8. let the old worker settle.
+
+Confirm:
+
+- stale completion does not overwrite the new Reply;
+- no phantom Preparing/Saved state remains;
+- no duplicate Reference is created;
+- new Live request is functional.
+
+If true overlap cannot be achieved, record the limitation honestly.
+
+---
+
+## 19. Documentation
+
+Create a new validation document rather than rewriting Phase 6B history:
+
+```text
+docs/FINAL_REFINEMENT_VALIDATION.md
+```
+
+Record:
 
 - starting commit;
+- implementation commit;
 - installed build number;
-- final validation commit/candidate if code changed;
-- date/timezone;
-- macOS/Xcode versions.
+- exact production files changed;
+- tests added/changed;
+- full XCTest count/result;
+- Debug result;
+- Release result;
+- signing result;
+- UI live result;
+- SAP result;
+- Kinaxis result;
+- Coupa result;
+- Manhattan WMS result;
+- verified-system positive-control result;
+- obscure-product uncertainty result;
+- Reference truth-isolation result;
+- 10 Reply-only latency table/statistics;
+- real concurrency overlap result;
+- hotkey result;
+- stop/restart result;
+- defects/fixes;
+- residual NOT EXERCISED items.
 
-### Environment
+Update `docs/ARCHITECTURE.md` only if needed to document the final implemented behavior and link the new validation report.
 
-- Realtime model;
-- transcription model;
-- Reference model;
-- installed app path;
-- signing verification result.
-
-### Gate table
-
-For every gate, one of:
-
-```text
-PASS
-FAIL
-BLOCKED
-NOT EXERCISED
-```
-
-with concise real evidence.
-
-### Audio/transcription evidence
-
-- Them result;
-- You result;
-- restart result;
-- notable clipping/fragmentation/echo observations.
-
-### Real provider evidence
-
-- Realtime connected;
-- real Reference HTTP success/failure;
-- model-access result;
-- real provider errors only if actually observed.
-
-### Latency table
-
-At least:
-
-```text
-sample
-question class
-reference eligible yes/no
-first-token ms
-completion ms if available
-notes
-```
-
-Then median and small-sample p95.
-
-### Semantic-quality review
-
-- Answer quality;
-- STAR quality;
-- boundary/fabrication check;
-- unverified labeling.
-
-### Lifecycle
-
-- persistence/restart;
-- Verify/promotion only if user explicitly confirmed truth;
-- Delete;
-- Stop/restart stale-completion result.
-
-### Residual risks
-
-Explicitly list any NOT EXERCISED gate, especially 429/provider-error scenarios.
+Do not erase or rewrite the earlier Phase 6A/6B evidence documents.
 
 ---
 
-## 26. Architecture/document updates
+## 20. Defect policy
 
-Do not rewrite Phase 6A validation history.
+### P0
 
-If Phase 6B reaches a defensible final result, update `docs/ARCHITECTURE.md` only with implemented/validated facts, such as a link to the live-validation document.
+- model general knowledge becomes personal experience;
+- unknown system is claimed as used without verified support;
+- Reference/general product knowledge enters verified Matrix automatically;
+- user data corruption or secret leakage.
 
-Do not claim:
+### P1
 
-- all provider errors were tested if they were not;
-- 429 passed if it never occurred;
-- perfect latency equivalence;
-- semantic quality beyond the actual reviewed samples.
+- Reply broken;
+- known verified system incorrectly denied consistently;
+- new system policy causes fabricated product features despite explicit uncertainty;
+- UI action controls become unusable;
+- Reference blocks subsequent Live Reply.
 
-If Phase 6B remains partially blocked, keep architecture wording conservative.
+### P2
+
+- action buttons still visually collide with reply;
+- bridge answer is materially unhelpful or repeatedly too verbose;
+- hotkey regression;
+- measurable/reproducible latency regression.
+
+Fix P0/P1 if small and local; otherwise stop and report.
+
+Fix P2 only if clearly scoped.
+
+Do not expand into unrelated redesign.
 
 ---
 
-## 27. Final Git audit
+## 21. Git discipline
 
-Before commit:
+Before changes:
+
+```sh
+git status --short
+git rev-parse HEAD
+git rev-parse origin/main
+git log -3 --oneline
+```
+
+Expected:
+
+```text
+HEAD == origin/main == a8db24cfd663ecf2f78f5e83c1b5b3192194a570
+```
+
+Keep implementation and validation history clear.
+
+Preferred implementation commit:
+
+```text
+Refine overlay and unknown-system live answers
+```
+
+After live validation, preferred evidence commit:
+
+```text
+Validate final interview assist refinements
+```
+
+Do not combine unrelated changes.
+
+Before each commit:
 
 ```sh
 git diff --check
 git status --short
 git diff --stat
-git diff
 ```
 
-Confirm no runtime/private files are staged:
+Never commit:
 
-- no Application Support data;
-- no Reference JSON;
-- no Matrix JSON;
-- no profiles;
-- no log files;
-- no Keychain data;
-- no build products;
-- no xcresult bundles;
-- no API keys.
-
-Expected tracked changes in a clean no-defect validation run are primarily:
-
-```text
-docs/UNVERIFIED_REFERENCE_LIVE_VALIDATION.md
-```
-
-and optionally a small `docs/ARCHITECTURE.md` status/link update.
-
-If code fixes were necessary, keep them isolated and fully documented.
-
----
-
-## 28. Commit / push strategy
-
-### No code defects found
-
-Preferred commit:
-
-```text
-Validate live unverified reference workflow
-```
+- API keys;
+- logs;
+- Application Support JSON;
+- References data;
+- Matrix runtime data;
+- profiles;
+- xcresult bundles;
+- build products.
 
 Push to `main`.
 
-### Code defect found and fixed
-
-Prefer:
-
-1. focused fix commit;
-2. live-validation evidence/docs commit.
-
-Do not squash away the evidence trail unless explicitly requested.
-
-After push:
+Final:
 
 ```sh
 git rev-parse HEAD
 git rev-parse origin/main
 git status --short
-git log -4 --oneline
+git log -5 --oneline
 ```
 
-Required:
-
-- HEAD == origin/main;
-- working tree clean except explicitly documented unrelated user changes.
+Require HEAD == origin/main and clean worktree.
 
 ---
 
-## 29. Phase 6B acceptance decision
+## 22. Final acceptance
 
-Do not use a vague "looks good".
-
-Use one of these final states:
-
-### CLOSED / ACCEPTED
-
-Use only when all mandatory live gates are supported by real evidence, with any non-forced 429/provider-error residual explicitly documented and judged non-blocking because corresponding failure semantics already have offline regression coverage.
-
-### PASS WITH RESIDUAL LIVE COVERAGE
-
-Use when core installed-app, audio, Realtime, Reference HTTP, latency, UI and lifecycle gates pass, but one or more safely non-forceable provider-error cases remain NOT EXERCISED.
-
-### BLOCKED
-
-Use when a required human observation, permission, API access, signing prerequisite or reproducible defect prevents meaningful completion.
-
-### FAILED
-
-Use when a core safety/correctness gate fails.
-
-Do not label Phase 6B CLOSED if a P0/P1 defect remains.
-
----
-
-## 30. Completion report
-
-Report concisely:
-
-1. starting commit;
-2. final commit(s);
-3. installed build number;
-4. signing result;
-5. Them transcription result;
-6. You transcription result;
-7. Reply/Recap/Follow-up result;
-8. exclusion-case result;
-9. real Answer Reference HTTP result;
-10. real STAR Reference HTTP result;
-11. persistence/restart result;
-12. concurrency result;
-13. provider/model-access result;
-14. 429/provider-error status;
-15. latency sample count, median and small-sample p95;
-16. visual/keyboard result;
-17. semantic-quality result;
-18. Verify/promotion result, explicitly noting whether user truth-confirmation occurred;
-19. Delete result;
-20. Stop/restart stale-completion result;
-21. defects found and fixes, if any;
-22. regression suite/build results if code changed;
-23. files changed;
-24. `git diff --check`;
-25. HEAD == origin/main;
-26. working-tree status;
-27. final Phase 6B state: CLOSED / PASS WITH RESIDUAL LIVE COVERAGE / BLOCKED / FAILED;
-28. every NOT EXERCISED residual gate.
-
----
-
-## 31. Definition of done
-
-Phase 6B is complete only when the installed application has been exercised with real audio and real provider traffic, the live evidence has been recorded honestly, and no unresolved safety/correctness blocker remains.
-
-The minimum core evidence is:
+Use one of:
 
 ```text
-signed installed app
-+
-real Them transcription
-+
-real You transcription
-+
-real Reply / Recap / Follow-up
-+
-real exclusion behavior
-+
-real Answer Reference HTTP
-+
-real STAR Reference HTTP
-+
-restart persistence
-+
-next-question responsiveness
-+
-measured Live latency
-+
-human visual/keyboard validation
-+
-semantic-quality review
-+
-truth-safe Verify/Delete lifecycle or explicit NOT EXERCISED promotion gate
-+
-documented residual provider-error coverage
+CLOSED / ACCEPTED
+PASS WITH RESIDUAL LIVE COVERAGE
+BLOCKED
+FAILED
 ```
 
-Never promote AI-generated text merely to make the checklist green.
+Phase 6C may be **CLOSED / ACCEPTED** when:
 
-Never force quota exhaustion to manufacture 429.
+- action controls are cleanly at the top;
+- streaming Reply no longer mixes with them;
+- unknown-system Live answers provide useful high-level system knowledge;
+- personal direct-use claims remain verified-only;
+- verified known-system questions still work;
+- obscure/uncertain systems do not hallucinate specifics;
+- full regression suite passes;
+- Debug and Release pass;
+- installed app/signing passes;
+- 10 Reply-only latency evidence is recorded;
+- real Reference overlap is either PASS or honestly NOT EXERCISED;
+- actual hotkeys are validated;
+- no P0/P1 defect remains.
 
-Never fabricate a human observation.
+Residual natural 429/provider-error cases from Phase 6B may remain NOT EXERCISED.
 
-Stop after Phase 6B validation and its required focused fixes, if any.
+Promotion may remain NOT EXERCISED unless the user explicitly confirms real personal truth.
+
+---
+
+## 23. Completion report
+
+Report:
+
+1. starting commit;
+2. implementation commit;
+3. validation commit;
+4. exact production files changed;
+5. tests added/changed;
+6. XCTest count/pass/fail/skip;
+7. Debug build;
+8. Release build;
+9. installed build number;
+10. codesign result;
+11. Action Bar UI result;
+12. SAP live result;
+13. Kinaxis live result;
+14. Coupa live result;
+15. Manhattan WMS live result;
+16. verified-system positive control;
+17. obscure-system uncertainty result;
+18. truth-isolation result;
+19. 10 Reply-only latency stats;
+20. Reference Preparing ↔ new Reply overlap result;
+21. keyboard/hotkey result;
+22. stop/restart overlap result;
+23. defects/fixes;
+24. documentation files changed;
+25. git diff --check;
+26. final HEAD/origin-main;
+27. worktree status;
+28. residual NOT EXERCISED gates;
+29. final state.
+
+Stop after Phase 6C.
