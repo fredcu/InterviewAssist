@@ -21,6 +21,9 @@ enum Config {
     /// (vs. the lower-latency `gpt-live-transcribe`, kept as an A/B candidate only).
     static let transcriptionModel = "gpt-transcribe"
 
+    /// Pinned default model for Unverified Reference background generation.
+    static let referenceModel = "gpt-4.1-mini-2025-04-14"
+
     /// Compact domain-term hints passed as `transcription.keywords` to improve accuracy
     /// on interview-relevant jargon and acronyms. Intentionally short — this is a hint
     /// list, not a dictionary.
