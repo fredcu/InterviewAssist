@@ -15,12 +15,12 @@ VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resour
 echo "Build: v$VERSION ($BUILD_NUMBER)"
 
 /opt/homebrew/bin/xcodegen generate >/dev/null
-# Release config: links into a single binary (no separate Stealth.debug.dylib,
-# which otherwise breaks re-signing with a custom identity).
+# Release config: links into a single binary. The Xcode target/scheme remains
+# Stealth internally, while PRODUCT_NAME produces InterviewAssist.app/executable.
 xcodebuild -project Stealth.xcodeproj -scheme Stealth -configuration Release \
   -derivedDataPath build CODE_SIGNING_ALLOWED=NO build >/dev/null
 
-BUILT="build/Build/Products/Release/Stealth.app"
+BUILT="build/Build/Products/Release/InterviewAssist.app"
 DEST="/Applications/InterviewAssist.app"
 LEGACY_DEST="/Applications/Stealth.app"
 
@@ -33,8 +33,8 @@ else
   echo "Signing ad-hoc (run 'sudo ./setup-signing.sh' once for a stable, permission-persisting identity)."
 fi
 
-# Stop any running legacy/current instance before replacing app bundles.
-# The executable is still named Stealth internally; the installed bundle is InterviewAssist.app.
+# Stop any running current/legacy instance before replacing app bundles.
+pkill -x InterviewAssist 2>/dev/null || true
 pkill -x Stealth 2>/dev/null || true
 sleep 1
 
