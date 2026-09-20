@@ -16,6 +16,10 @@ public final class MatrixStore: ObservableObject {
     /// persist a deletion directly, without requiring the user to add or edit a fact.
     @Published public private(set) var isDirty: Bool = false
 
+    /// True while a Matrix write, reload, or promotion operation is actively running.
+    /// Prevents concurrent mutations or race conditions.
+    @Published public internal(set) var isMutating: Bool = false
+
     /// Fact-editor draft, bound directly by the UI. Untouched on a failed Generate so the
     /// user's in-progress text is never lost.
     @Published public var draftText: String = ""
@@ -25,10 +29,12 @@ public final class MatrixStore: ObservableObject {
     private let persistence: MatrixPersistence
     private let compiler = MatrixCompiler()
     private let knowledgeStore: KnowledgeStore
+    var prepareKnowledgeReload: (KnowledgeDocument) throws -> KnowledgeStore.PreparedReload
 
     public init(persistence: MatrixPersistence, knowledgeStore: KnowledgeStore) {
         self.persistence = persistence
         self.knowledgeStore = knowledgeStore
+        self.prepareKnowledgeReload = { try knowledgeStore.prepareReload(from: $0) }
         do {
             let loaded = try persistence.loadOrBootstrapMatrix()
             self.matrix = loaded
@@ -44,7 +50,28 @@ public final class MatrixStore: ObservableObject {
     public var runtimeItems: [MatrixRuntimeItem] { matrix.runtimeItems }
 
     public var canGenerate: Bool {
-        (!MatrixCompiler.normalizeFactText(draftText).isEmpty && !draftItemIDs.isEmpty) || isDirty
+        !isMutating && (((!MatrixCompiler.normalizeFactText(draftText).isEmpty && !draftItemIDs.isEmpty) || isDirty))
+    }
+
+    /// True if the fact-editor draft fields match their clean state (either matching the selected fact or empty).
+    public var isEditorDraftClean: Bool {
+        if let selectedFactID {
+            guard let fact = matrix.facts.first(where: { $0.id == selectedFactID }) else {
+                return false
+            }
+            return MatrixCompiler.normalizeFactText(draftText) == MatrixCompiler.normalizeFactText(fact.text) &&
+                draftKind == fact.kind &&
+                draftItemIDs == Set(fact.itemIDs)
+        } else {
+            return MatrixCompiler.normalizeFactText(draftText).isEmpty &&
+                draftItemIDs.isEmpty &&
+                draftKind == .evidence
+        }
+    }
+
+    /// True if the Matrix editor is completely clean: not dirty and editor draft matches its clean source.
+    public var isEditorClean: Bool {
+        !isDirty && isEditorDraftClean
     }
 
     public func addFact() {
@@ -79,6 +106,9 @@ public final class MatrixStore: ObservableObject {
     /// reloads the live `KnowledgeStore`. On any failure, the previous Matrix, the active
     /// runtime knowledge, and the user's draft are all left untouched.
     public func generate() {
+        guard !isMutating else { return }
+        isMutating = true
+        defer { isMutating = false }
         lastError = nil
         let startTime = DispatchTime.now()
 
@@ -122,8 +152,9 @@ public final class MatrixStore: ObservableObject {
 
         do {
             let document = try compiler.compile(candidate)
+            let prepared = try prepareKnowledgeReload(document)
             try persistence.persistGeneration(matrix: candidate, document: document)
-            try knowledgeStore.reload(from: document)
+            knowledgeStore.applyPreparedReload(prepared, source: "matrixHotReload")
 
             matrix = candidate
             isDirty = false
@@ -140,6 +171,9 @@ public final class MatrixStore: ObservableObject {
     }
 
     public func reloadFromDisk() {
+        guard !isMutating else { return }
+        isMutating = true
+        defer { isMutating = false }
         do {
             matrix = try persistence.loadOrBootstrapMatrix()
             lastError = nil
@@ -148,10 +182,89 @@ public final class MatrixStore: ObservableObject {
         }
     }
 
+    /// Appends a new verified runtime item and associated facts to the Matrix, compiles it,
+    /// prevalidates with KnowledgeStore, persists to disk, and applies the prepared reload to KnowledgeStore.
+    /// Leaves the ordinary fact-editor draft, selection, and dirty state untouched.
+    @discardableResult
+    public func promoteReference(candidateItem: MatrixRuntimeItem, candidateFacts: [MatrixFact]) throws -> String {
+        guard !isMutating else {
+            throw MatrixPromotionError.busy
+        }
+        guard isEditorClean else {
+            throw MatrixPromotionError.dirtyEditor
+        }
+        if matrix.runtimeItems.contains(where: { $0.id == candidateItem.id }) {
+            throw MatrixPromotionError.itemAlreadyExists(candidateItem.id)
+        }
+        if knowledgeStore.items.contains(where: { $0.id == candidateItem.id }) {
+            throw MatrixPromotionError.itemAlreadyExists(candidateItem.id)
+        }
+
+        isMutating = true
+        defer { isMutating = false }
+
+        var candidate = matrix
+        candidate.runtimeItems.append(candidateItem)
+        candidate.facts.append(contentsOf: candidateFacts)
+
+        let document: KnowledgeDocument
+        do {
+            document = try compiler.compile(candidate)
+        } catch {
+            throw MatrixPromotionError.compilationFailed(Self.message(for: error))
+        }
+
+        let prepared: KnowledgeStore.PreparedReload
+        do {
+            prepared = try prepareKnowledgeReload(document)
+        } catch {
+            throw MatrixPromotionError.knowledgeStoreFailed(Self.message(for: error))
+        }
+
+        do {
+            try persistence.persistGeneration(matrix: candidate, document: document)
+        } catch {
+            throw MatrixPromotionError.persistenceFailed(Self.message(for: error))
+        }
+
+        knowledgeStore.applyPreparedReload(prepared, source: "matrixHotReload")
+        matrix = candidate
+
+        let factCount = candidate.facts.filter(\.isEnabled).count
+        statusMessage = "Promoted reference · \(document.items.count) runtime items · \(factCount) facts · knowledge reloaded"
+        return candidateItem.id
+    }
+
     private static func message(for error: Error) -> String {
         if let localized = error as? LocalizedError, let description = localized.errorDescription {
             return description
         }
         return "\(error)"
+    }
+}
+
+public enum MatrixPromotionError: LocalizedError, Equatable {
+    case busy
+    case dirtyEditor
+    case itemAlreadyExists(String)
+    case compilationFailed(String)
+    case persistenceFailed(String)
+    case knowledgeStoreFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .busy:
+            return "Matrix is currently busy with another operation."
+        case .dirtyEditor:
+            return "Save or discard the current Verified Facts edit before verifying a Reference."
+        case .itemAlreadyExists(let id):
+            return "Runtime item '\(id)' already exists."
+        case .compilationFailed(let message):
+            return "Failed to compile Matrix: \(message)"
+        case .persistenceFailed(let message):
+            return "Failed to persist Matrix: \(message)"
+        case .knowledgeStoreFailed(let message):
+            return "Failed to prepare knowledge store: \(message)"
+        }
     }
 }

@@ -13,6 +13,7 @@ struct KnowledgeManagerView: View {
     @ObservedObject var store: MatrixStore
     @ObservedObject var referenceStore: ReferenceStore
     var knowledgeStore: KnowledgeStore?
+    var isLiveRunning: () -> Bool
 
     @State private var selectedSection: KnowledgeManagerSection = .verifiedFacts
     @State private var factSearchText: String = ""
@@ -22,11 +23,13 @@ struct KnowledgeManagerView: View {
     init(
         store: MatrixStore,
         referenceStore: ReferenceStore,
-        knowledgeStore: KnowledgeStore? = nil
+        knowledgeStore: KnowledgeStore? = nil,
+        isLiveRunning: @escaping () -> Bool = { false }
     ) {
         self.store = store
         self.referenceStore = referenceStore
         self.knowledgeStore = knowledgeStore
+        self.isLiveRunning = isLiveRunning
     }
 
     private var filteredFacts: [MatrixFact] {
@@ -93,7 +96,9 @@ struct KnowledgeManagerView: View {
                 case .references:
                     ReferenceManagerView(
                         referenceStore: referenceStore,
-                        knowledgeStore: knowledgeStore
+                        knowledgeStore: knowledgeStore,
+                        matrixStore: store,
+                        isLiveRunning: isLiveRunning
                     )
                 }
             }

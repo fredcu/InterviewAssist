@@ -128,4 +128,101 @@ final class KnowledgeStoreTests: XCTestCase {
         }
         XCTAssertTrue(reason.contains("Duplicate item ID"), "Expected duplicate item error, got: \(reason)")
     }
+
+    func testPrepareReloadDoesNotMutateLiveStateUntilApply() throws {
+        let data = try loadRepoKnowledgeData()
+        let store = KnowledgeStore(jsonData: data)
+        let initialCount = store.items.count
+        XCTAssertGreaterThan(initialCount, 0)
+        let initialItemID = store.items[0].id
+
+        let newItem = KnowledgeItem(
+            id: "fresh.new.item",
+            title: "Fresh Item",
+            category: "general",
+            questionTypes: [.behavioural],
+            topics: ["testing"],
+            aliases: [],
+            evidence: ["Fresh evidence"],
+            outcomes: [],
+            boundaries: [],
+            bridges: [],
+            priority: 50
+        )
+        let newDoc = KnowledgeDocument(schemaVersion: 1, generatedFrom: "Test", items: [newItem])
+
+        // 1. prepareReload validates and builds prepared index but mutates ZERO live state
+        let prepared = try store.prepareReload(from: newDoc)
+        XCTAssertEqual(prepared.itemCount, 1)
+        XCTAssertEqual(store.items.count, initialCount, "Live store items must remain unmutated before apply")
+        XCTAssertEqual(store.items[0].id, initialItemID)
+        XCTAssertNil(store.index.byID["fresh.new.item"], "Live store index must not contain new item before apply")
+
+        // 2. applyPreparedReload updates live state
+        store.applyPreparedReload(prepared, source: "test")
+        XCTAssertEqual(store.items.count, 1)
+        XCTAssertEqual(store.items[0].id, "fresh.new.item")
+        XCTAssertNotNil(store.index.byID["fresh.new.item"])
+    }
+
+    func testPrepareReloadWithDuplicateItemIDThrowsAndLeavesActiveStateUntouched() throws {
+        let data = try loadRepoKnowledgeData()
+        let store = KnowledgeStore(jsonData: data)
+        let initialCount = store.items.count
+
+        let dupItem1 = KnowledgeItem(
+            id: "dup.item",
+            title: "Item 1",
+            category: "cat",
+            questionTypes: [.behavioural],
+            topics: ["t1"],
+            aliases: [],
+            evidence: ["e1"],
+            outcomes: [],
+            boundaries: [],
+            bridges: [],
+            priority: 50
+        )
+        let dupItem2 = KnowledgeItem(
+            id: "dup.item",
+            title: "Item 2",
+            category: "cat",
+            questionTypes: [.behavioural],
+            topics: ["t2"],
+            aliases: [],
+            evidence: ["e2"],
+            outcomes: [],
+            boundaries: [],
+            bridges: [],
+            priority: 50
+        )
+        let invalidDoc = KnowledgeDocument(schemaVersion: 1, generatedFrom: "Test", items: [dupItem1, dupItem2])
+
+        XCTAssertThrowsError(try store.prepareReload(from: invalidDoc)) { error in
+            guard let reloadError = error as? KnowledgeStore.ReloadError,
+                  case .invalid(let reason) = reloadError else {
+                XCTFail("Expected ReloadError.invalid, got \(error)")
+                return
+            }
+            XCTAssertTrue(reason.contains("Duplicate item ID: dup.item"))
+        }
+
+        // Active state untouched
+        XCTAssertEqual(store.items.count, initialCount)
+        guard case .ready(let count) = store.state else {
+            XCTFail("Store state should still be ready")
+            return
+        }
+        XCTAssertEqual(count, initialCount)
+    }
+
+    func testInvalidReloadThrowsAndLeavesActiveKnowledgeUntouched() throws {
+        let data = try loadRepoKnowledgeData()
+        let store = KnowledgeStore(jsonData: data)
+        let initialCount = store.items.count
+
+        let invalidDoc = KnowledgeDocument(schemaVersion: 999, generatedFrom: "Test", items: [])
+        XCTAssertThrowsError(try store.reload(from: invalidDoc))
+        XCTAssertEqual(store.items.count, initialCount)
+    }
 }

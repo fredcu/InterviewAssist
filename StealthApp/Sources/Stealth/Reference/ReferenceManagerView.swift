@@ -161,10 +161,13 @@ public enum ReferenceManagerFilter {
 public struct ReferenceManagerView: View {
     @ObservedObject public var referenceStore: ReferenceStore
     public var knowledgeStore: KnowledgeStore?
+    public var matrixStore: MatrixStore?
+    public var isLiveRunning: () -> Bool
 
     @State private var searchText: String = ""
     @State private var showPromoted: Bool = false
     @State private var pendingDeleteReference: UnverifiedReference?
+    @State private var verifyingReference: UnverifiedReference?
     @State private var localError: String?
 
     private static let compactDateFormatter: DateFormatter = {
@@ -174,9 +177,16 @@ public struct ReferenceManagerView: View {
         return formatter
     }()
 
-    public init(referenceStore: ReferenceStore, knowledgeStore: KnowledgeStore? = nil) {
+    public init(
+        referenceStore: ReferenceStore,
+        knowledgeStore: KnowledgeStore? = nil,
+        matrixStore: MatrixStore? = nil,
+        isLiveRunning: @escaping () -> Bool = { false }
+    ) {
         self.referenceStore = referenceStore
         self.knowledgeStore = knowledgeStore
+        self.matrixStore = matrixStore
+        self.isLiveRunning = isLiveRunning
     }
 
     private var filteredReferences: [UnverifiedReference] {
@@ -276,8 +286,13 @@ public struct ReferenceManagerView: View {
                         reference: ref,
                         mode: .manager,
                         knowledgeStore: knowledgeStore,
+                        matrixStore: matrixStore,
+                        isLiveRunning: isLiveRunning(),
                         isBusy: referenceStore.isBusy,
                         isWritable: referenceStore.isWritable,
+                        onVerify: {
+                            verifyingReference = ref
+                        },
                         onDelete: {
                             pendingDeleteReference = ref
                         }
@@ -298,6 +313,37 @@ public struct ReferenceManagerView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .frame(minWidth: 480)
+                }
+            }
+        }
+        .sheet(item: $verifyingReference) { ref in
+            Group {
+                if let matrixStore, let knowledgeStore {
+                    let service = ReferencePromotionService(
+                        referenceStore: referenceStore,
+                        matrixStore: matrixStore,
+                        knowledgeStore: knowledgeStore,
+                        isLiveRunning: isLiveRunning
+                    )
+                    ReferenceVerificationView(
+                        reference: ref,
+                        knowledgeStore: knowledgeStore,
+                        promotionService: service,
+                        onDismiss: {
+                            verifyingReference = nil
+                        }
+                    )
+                } else {
+                    VStack(spacing: 12) {
+                        Text("Verification unavailable")
+                            .font(.headline)
+                        Text("Matrix or Knowledge Store is not available.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button("Close") { verifyingReference = nil }
+                    }
+                    .padding()
+                    .frame(minWidth: 400, minHeight: 200)
                 }
             }
         }

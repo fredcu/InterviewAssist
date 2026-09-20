@@ -192,7 +192,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hosting = NSHostingController(rootView: KnowledgeManagerView(
             store: store,
             referenceStore: coordinator.referenceStore,
-            knowledgeStore: coordinator.knowledgeStore
+            knowledgeStore: coordinator.knowledgeStore,
+            isLiveRunning: { [weak self] in self?.coordinator.isRunning ?? false }
         ))
         let window = NSWindow(contentViewController: hosting)
         window.title = "InterviewAssist — Knowledge Manager"

@@ -43,7 +43,15 @@ public final class KnowledgeStore: @unchecked Sendable {
         }
     }
 
-    private struct LoadedResult {
+    public struct PreparedReload: Sendable {
+        fileprivate let result: LoadedResult
+
+        public var itemCount: Int {
+            result.items.count
+        }
+    }
+
+    fileprivate struct LoadedResult: Sendable {
         let items: [KnowledgeItem]
         let index: KnowledgeIndex
         let durationMs: Double
@@ -141,16 +149,28 @@ public final class KnowledgeStore: @unchecked Sendable {
         }
     }
 
+    /// Prevalidates and prepares indexes from a `KnowledgeDocument` without mutating live state.
+    /// Throws `ReloadError.invalid` if validation fails.
+    public func prepareReload(from document: KnowledgeDocument) throws -> PreparedReload {
+        switch validate(document: document) {
+        case .success(let result):
+            return PreparedReload(result: result)
+        case .failure(let failure):
+            throw ReloadError.invalid(failure.reason)
+        }
+    }
+
+    /// Nonthrowing application of an already validated and prepared reload.
+    public func applyPreparedReload(_ prepared: PreparedReload, source: String = "generated") {
+        apply(prepared.result, source: source)
+    }
+
     /// Rebuilds and validates all indexes from a freshly generated `KnowledgeDocument`,
     /// then swaps in the new state only if validation succeeds — the currently active
     /// knowledge is never cleared on failure. Used after Knowledge Manager "Generate JSON".
     public func reload(from document: KnowledgeDocument) throws {
-        switch validate(document: document) {
-        case .success(let result):
-            apply(result, source: "generated")
-        case .failure(let failure):
-            throw ReloadError.invalid(failure.reason)
-        }
+        let prepared = try prepareReload(from: document)
+        applyPreparedReload(prepared, source: "generated")
     }
 
     private func validate(data: Data) -> Result<LoadedResult, ValidationFailure> {

@@ -11,8 +11,11 @@ public struct ReferenceDetailView: View {
     public let reference: UnverifiedReference
     public let mode: ReferenceDetailMode
     public let knowledgeStore: KnowledgeStore?
+    public let matrixStore: MatrixStore?
+    public let isLiveRunning: Bool
     public let isBusy: Bool
     public let isWritable: Bool
+    public let onVerify: (() -> Void)?
     public let onDelete: (() -> Void)?
 
     private static let detailedDateFormatter: DateFormatter = {
@@ -26,15 +29,21 @@ public struct ReferenceDetailView: View {
         reference: UnverifiedReference,
         mode: ReferenceDetailMode = .overlay,
         knowledgeStore: KnowledgeStore? = nil,
+        matrixStore: MatrixStore? = nil,
+        isLiveRunning: Bool = false,
         isBusy: Bool = false,
         isWritable: Bool = true,
+        onVerify: (() -> Void)? = nil,
         onDelete: (() -> Void)? = nil
     ) {
         self.reference = reference
         self.mode = mode
         self.knowledgeStore = knowledgeStore
+        self.matrixStore = matrixStore
+        self.isLiveRunning = isLiveRunning
         self.isBusy = isBusy
         self.isWritable = isWritable
+        self.onVerify = onVerify
         self.onDelete = onDelete
     }
 
@@ -151,15 +160,47 @@ public struct ReferenceDetailView: View {
                         .fill(bannerColor.opacity(0.12))
                 )
 
-                // Actions header: Verify (disabled) and Delete Reference
+                // Actions header: Verify / Repair and Delete Reference
                 HStack(spacing: 12) {
-                    Button("Verify") {}
-                        .disabled(true)
-                        .help("Verification available after Phase 5")
+                    let linkState = ReferencePromotionService.linkState(
+                        for: reference,
+                        matrix: matrixStore?.matrix,
+                        knowledgeStore: knowledgeStore
+                    )
 
-                    Text("Verification available after Phase 5")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    switch linkState {
+                    case .verifiedExists:
+                        Label("Verified edited version exists in Knowledge", systemImage: "checkmark.circle.fill")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.green)
+
+                    case .verifiedMissing:
+                        Label("Verified item missing", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.red)
+
+                    case .unverified:
+                        let blockedReason = ReferencePromotionService.verifyBlockedReason(
+                            isLiveRunning: isLiveRunning,
+                            matrixStore: matrixStore,
+                            isReferenceBusy: isBusy,
+                            isPromoting: false,
+                            isWritable: isWritable
+                        )
+
+                        HStack(spacing: 8) {
+                            Button("Verify") {
+                                onVerify?()
+                            }
+                            .disabled(blockedReason != nil || isBusy || !isWritable)
+
+                            if let blockedReason {
+                                Text(blockedReason)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
 
                     Spacer()
 
