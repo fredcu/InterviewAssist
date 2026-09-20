@@ -73,6 +73,18 @@ final class PromptBuilderTests: XCTestCase {
         XCTAssertTrue(instructions.contains("If the answer requires personal evidence, give a brief honest gap-safe response rather than guessing."))
     }
 
+    func testPhoneModeAddsMixedContextPolicyWithoutChangingStandard() {
+        let standard = builder.buildInstructions(tone: .professional)
+        let phone = builder.buildInstructions(tone: .professional, audioMode: .phone)
+
+        XCTAssertFalse(standard.contains("PHONE INTERVIEW MODE"))
+        XCTAssertTrue(phone.contains("PHONE INTERVIEW MODE"))
+        XCTAssertTrue(phone.contains("shared room microphone"))
+        XCTAssertTrue(phone.contains("most recent interviewer question"))
+        XCTAssertTrue(phone.contains("never as verified biographical evidence"))
+        XCTAssertTrue(phone.contains("VERIFIED EVIDENCE and BOUNDARIES remain authoritative"))
+    }
+
     // MARK: - Generic Answer Policy (compact, no per-topic rule growth)
 
     func testAnswerPolicyDoesNotInferNegativeClaimFromEmptyRetrieval() {

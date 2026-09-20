@@ -42,7 +42,12 @@ public final class PromptBuilder: Sendable {
     public init() {}
 
     /// Builds system instructions for the Realtime model.
-    func buildInstructions(tone: ReplyTone, isSafeMode: Bool = false, hasActiveProfile: Bool = false) -> String {
+    func buildInstructions(
+        tone: ReplyTone,
+        isSafeMode: Bool = false,
+        hasActiveProfile: Bool = false,
+        audioMode: InterviewAudioMode = .standard
+    ) -> String {
         let safeModeWarning = isSafeMode ? """
 
         CRITICAL NOTICE:
@@ -54,12 +59,19 @@ public final class PromptBuilder: Sendable {
 
         - ACTIVE ROLE CONTEXT describes the job, not Fred. Use it only to choose emphasis, ordering, and future-role framing. Never convert a JD requirement or role description into Fred's personal experience. For broad introduction/fit questions, lead with the verified experience most relevant to the active role. For specific questions, the current question and verified evidence remain primary.
         """ : ""
+        let phoneModePolicy = audioMode == .phone ? """
+
+        PHONE INTERVIEW MODE:
+        - The recent transcript comes from one shared room microphone and may contain both the interviewer and Fred. Identify the most recent interviewer question, request, or prompt, then answer it.
+        - Treat the live transcript only as mixed conversational context, never as verified biographical evidence. VERIFIED EVIDENCE and BOUNDARIES remain authoritative; ACTIVE ROLE CONTEXT affects relevance and emphasis only.
+        - If the latest prompt is ambiguous, answer the most recent clearly identifiable interview question without inventing missing context.
+        """ : ""
 
         return """
         You are a live interview answer copilot for Fred, a non-native English speaker on calls with native Australian and US English speakers.
 
         Your job is to produce ONE complete answer Fred can say aloud in natural, \(tone.descriptor) spoken English.
-        \(safeModeWarning)
+        \(safeModeWarning)\(phoneModePolicy)
         Answer Policy:
         - Answer the exact CURRENT INTERVIEWER TURN; if it has multiple linked parts, answer every part in order.
         - Claims about Fred's past or present personal experience must come only from VERIFIED EVIDENCE below.
@@ -142,13 +154,14 @@ public final class PromptBuilder: Sendable {
         route: QuestionRoute,
         retrieved: RetrievedKnowledge,
         recentContext: String = "",
-        interviewContext: ActiveInterviewContext? = nil
+        interviewContext: ActiveInterviewContext? = nil,
+        audioMode: InterviewAudioMode = .standard
     ) -> String {
         var sections: [String] = []
 
         // 1. Current Interviewer Turn
         sections.append("""
-        CURRENT INTERVIEWER TURN
+        \(audioMode == .phone ? "RECENT PHONE / MIXED CONVERSATION" : "CURRENT INTERVIEWER TURN")
         ---
         \(question.text.isEmpty ? "(none)" : question.text)
         ---
@@ -319,15 +332,22 @@ public final class PromptBuilder: Sendable {
         recentContext: String = "",
         tone: ReplyTone = .professional,
         isSafeMode: Bool = false,
-        interviewContext: ActiveInterviewContext? = nil
+        interviewContext: ActiveInterviewContext? = nil,
+        audioMode: InterviewAudioMode = .standard
     ) -> AnswerRequest {
-        let instructions = buildInstructions(tone: tone, isSafeMode: isSafeMode, hasActiveProfile: interviewContext != nil)
+        let instructions = buildInstructions(
+            tone: tone,
+            isSafeMode: isSafeMode,
+            hasActiveProfile: interviewContext != nil,
+            audioMode: audioMode
+        )
         let inputText = buildInputText(
             question: question,
             route: route,
             retrieved: retrieved,
             recentContext: recentContext,
-            interviewContext: interviewContext
+            interviewContext: interviewContext,
+            audioMode: audioMode
         )
         let roleContextChars = activeRoleSection(context: interviewContext, route: route, retrieved: retrieved)?.count ?? 0
         return AnswerRequest(

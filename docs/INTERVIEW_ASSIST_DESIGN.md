@@ -42,7 +42,7 @@ Use Swift/SwiftUI/AppKit.
 
 Do not replace the current app with Electron, React Native, Python GUI, or a browser extension.
 
-### 2.2 System audio is authoritative
+### 2.2 Standard Mode system audio is authoritative
 
 The interviewer channel is:
 
@@ -55,7 +55,9 @@ Meeting/YouTube/System Audio
 
 Do not mix microphone audio into this channel.
 
-### 2.3 User microphone transcription is not required
+Phone Mode is the narrow exception: the cellular call remains on the iPhone with speakerphone enabled, ScreenCaptureKit is not started, and the existing Mac microphone path is treated as mixed conversational context that may contain both voices. It does not claim speaker identity.
+
+### 2.3 User microphone transcription is optional in Standard Mode
 
 Fred's own answer does not need transcription for the MVP.
 
@@ -63,7 +65,8 @@ The existing microphone path may remain in the codebase, but:
 
 - it should be disabled by default;
 - the app must work fully with system audio only;
-- no answer generation logic may depend on the microphone.
+- Standard Mode answer generation must not depend on the microphone;
+- Phone Mode requires the microphone and uses bounded new mic lines as mixed context.
 
 ### 2.4 Reuse the existing working realtime path
 

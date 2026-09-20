@@ -67,11 +67,14 @@ final class TranscriptStore: ObservableObject {
     }
 
     /// Recent transcript (speaker-labelled) for suggestion requests.
-    func recentContext(now: Date = Date()) -> String {
+    func recentContext(now: Date = Date(), phoneMode: Bool = false) -> String {
         let cutoff = now.addingTimeInterval(-Config.suggestionContextWindow)
         let recent = lines.filter { $0.at >= cutoff }
         let chosen = recent.isEmpty ? Array(lines.suffix(4)) : recent
-        return chosen.map { "\($0.speaker.rawValue): \($0.content)" }.joined(separator: "\n")
+        return chosen.map {
+            let label = phoneMode && $0.speaker == .you ? "Phone" : $0.speaker.rawValue
+            return "\(label): \($0.content)"
+        }.joined(separator: "\n")
     }
 
     func clear() {

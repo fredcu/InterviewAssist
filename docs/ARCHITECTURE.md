@@ -16,10 +16,12 @@ This is the technical companion to the [README](../README.md). It covers the dat
 
 Stealth is a **menu-bar macOS agent** (`LSUIElement` — no dock icon) that captures both sides of a call, transcribes them live via the **OpenAI Realtime API**, and suggests spoken replies on a hotkey. It's native **Swift/SwiftUI**, has **no backend**, and stores the API key in the **macOS Keychain**.
 
-Two audio sources each run their own Realtime WebSocket session and feed a single speaker-labelled transcript:
+Standard Mode uses two audio sources, each with its own Realtime WebSocket session:
 
 - **System audio** (what the other people say) → `ScreenCaptureKit` → `RealtimeClient(speaker: .them)` — also owns reply suggestions.
 - **Microphone** (what you say) → `AVAudioEngine` (+ optional AEC) → `RealtimeClient(speaker: .you)` — transcription only.
+
+Phone Mode leaves the call on the iPhone with speakerphone enabled. It skips `AudioCaptureManager`/ScreenCaptureKit, requires the existing mic path, and treats every `.you` mic line as mixed room conversation. `systemRealtime` stays connected only as the existing suggestion transport. No diarization or second model call is used.
 
 ## Data flow
 
@@ -168,14 +170,16 @@ The OpenAI Realtime API is **GA** — this trips people up. The session config i
 
 ## Suggestion pipeline
 
-Only the `.them` client (`handlesSuggestions: true`) generates suggestions.
+Only `systemRealtime` (`handlesSuggestions: true`) generates suggestions, including in Phone Mode where it carries no system audio.
 
 1. User presses a hotkey (`⌥Space` for Reply; other combos for Recap / Follow-up).
-2. `AppCoordinator` calls `systemRealtime.requestSuggestion(context:)` with a rolling transcript window (`Config.suggestionContextWindow`, default 60 s).
+2. Standard Reply assembles new `.them` lines. Phone Reply assembles bounded new `.you` mic lines as mixed conversation, with a separate success-only consumed marker.
 3. The client sends a `response.create` with `instructions` from `Config.suggestionInstructions(mode:tone:)` and tracks the response id (`pendingSuggestionResponseID`) so suggestion output isn't confused with background activity.
 4. Text deltas stream into `SuggestionStore`; the overlay card renders them live.
 
 Modes (`SuggestionMode`): **reply**, **recap**, **followUp**. Tone (`ReplyTone`): **professional**, **casual**.
+
+Phone requests add a mode-only instruction to identify the latest interviewer prompt. Matrix evidence and boundaries remain authoritative; the mixed transcript is context only. Automatic Unverified Reference generation is disabled in Phone Mode because the source segment does not provide a clean interviewer question.
 
 ## Interview Profiles
 
@@ -251,7 +255,7 @@ These were all hit during the first live bring-up. **Don't regress them.**
 - **OpenAI Realtime API (GA)** over WebSocket. Model `gpt-realtime-2.1`; transcription `gpt-transcribe`.
 - **API key in the Keychain**, direct connection. **Personal build — never distribute** (the key would leak).
 - **Manual suggestion hotkey** (`⌥Space`), not auto question-detection. `⌥H` toggles the overlay.
-- **Two-sided transcript**: mic (You, blue) + system (Them, green), each timestamped `HH:mm`.
+- **Standard transcript**: mic (You, blue) + system (Them, green). **Phone transcript**: mic-only mixed room audio labeled Phone. Each line is timestamped `HH:mm`.
 
 ---
 

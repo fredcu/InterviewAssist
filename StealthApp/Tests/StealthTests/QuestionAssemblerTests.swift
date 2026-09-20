@@ -80,6 +80,23 @@ final class QuestionAssemblerTests: XCTestCase {
         XCTAssertEqual(assembled, AssembledQuestion.empty)
     }
 
+    func testPhoneConversationUsesOnlyMicLinesAndKeepsMixedOrder() {
+        let now = Date()
+        let assembled = assembler.assemblePhoneConversation(from: [
+            TranscriptLine(speaker: .them, at: now, content: "Ignored system audio"),
+            TranscriptLine(speaker: .you, at: now.addingTimeInterval(1), content: "Can you tell me about purchasing?"),
+            TranscriptLine(speaker: .you, at: now.addingTimeInterval(2), content: "I handled local and overseas purchasing."),
+            TranscriptLine(speaker: .you, at: now.addingTimeInterval(3), content: "How do you manage urgent purchase orders?")
+        ])
+
+        XCTAssertEqual(assembled.lineCount, 3)
+        XCTAssertFalse(assembled.text.contains("Ignored system audio"))
+        XCTAssertEqual(
+            assembled.text,
+            "Can you tell me about purchasing?\nI handled local and overseas purchasing.\nHow do you manage urgent purchase orders?"
+        )
+    }
+
     // MARK: - Long-Scenario & Long-Question Regression Tests
 
     func testLongScenarioWithLargePausesPreserved() {

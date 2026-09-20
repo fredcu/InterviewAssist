@@ -23,6 +23,7 @@ struct OverlayView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
+            interviewModeRow
             actionRow
             Divider().overlay(Color.white.opacity(0.12))
             transcriptStrip
@@ -60,6 +61,40 @@ struct OverlayView: View {
             if !newText.isEmpty {
                 let desired: CGFloat = newText.count > 300 ? 680 : (newText.count > 150 ? 580 : 500)
                 (NSApp.windows.first(where: { $0 is OverlayWindow }) as? OverlayWindow)?.autoExpandHeight(to: desired)
+            }
+        }
+    }
+
+    private var interviewModeRow: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                Text("Interview Mode")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Picker("Interview Mode", selection: Binding(
+                    get: { coordinator.audioMode },
+                    set: { coordinator.setAudioMode($0) }
+                )) {
+                    ForEach(InterviewAudioMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 190)
+                .disabled(coordinator.isRunning)
+                Spacer()
+            }
+            if coordinator.audioMode == .phone {
+                Text(coordinator.isRunning
+                     ? "Mic-only mixed context for iPhone speakerphone"
+                     : "Mic-only mode for iPhone speakerphone interviews")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.tertiary)
+            } else if coordinator.isRunning {
+                Text("Stop listening to change interview mode")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.tertiary)
             }
         }
     }
@@ -121,12 +156,15 @@ struct OverlayView: View {
             Button {
                 coordinator.toggleMic()
             } label: {
-                Image(systemName: coordinator.micEnabled ? "mic.fill" : "mic.slash.fill")
+                Image(systemName: coordinator.audioMode == .phone || coordinator.micEnabled ? "mic.fill" : "mic.slash.fill")
                     .font(.system(size: 11))
-                    .foregroundStyle(coordinator.micEnabled ? Color.blue : Color.gray.opacity(0.6))
+                    .foregroundStyle(coordinator.audioMode == .phone || coordinator.micEnabled ? Color.blue : Color.gray.opacity(0.6))
             }
             .buttonStyle(.plain)
-            .help(coordinator.micEnabled ? "Mute mic (You)" : "Unmute mic (You)")
+            .disabled(coordinator.audioMode == .phone)
+            .help(coordinator.audioMode == .phone
+                  ? "Phone mode requires the microphone"
+                  : (coordinator.micEnabled ? "Mute mic (You)" : "Unmute mic (You)"))
 
             Spacer()
             Button {
@@ -219,7 +257,7 @@ struct OverlayView: View {
         let accent: Color = speaker == .you ? .blue : .green
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 5) {
-                Text(speaker.rawValue)
+                Text(coordinator.audioMode == .phone && speaker == .you ? "Phone" : speaker.rawValue)
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(accent)
                 if let clock {

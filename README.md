@@ -46,7 +46,7 @@ Swift SwiftUI menu bar app, Zoom Google Meet Teams transcription, interview copi
 
 ## Features
 
-- 🎙️ **Two-sided live transcription** — your microphone ("You", blue) and the meeting's system audio ("Them", green), each timestamped, in one scrollable transcript.
+- 🎙️ **Standard and Phone interview modes** — Standard transcribes system audio ("Them") plus the optional mic ("You"); Phone uses the Mac mic for an iPhone speakerphone conversation.
 - 💬 **AI reply suggestions on a hotkey** — press `⌥Space` and Stealth drafts a short, natural spoken reply to the last thing the other person said.
 - 🧠 **Recap & follow-up modes** — beyond replies, get a quick catch-up summary or a smart follow-up question to ask.
 - 🕶️ **Invisible to screen sharing** — the overlay is an `NSPanel` with `sharingType = .none`, so it's excluded from screen capture/recording. Share your screen freely.
@@ -61,7 +61,7 @@ Swift SwiftUI menu bar app, Zoom Google Meet Teams transcription, interview copi
 
 ## How it works
 
-Stealth runs **two independent audio pipelines**, each with its own OpenAI Realtime transcription session, feeding one speaker-labelled transcript:
+Standard Mode runs two independent audio pipelines, each with its own OpenAI Realtime transcription session:
 
 ```
 System audio (ScreenCaptureKit)  → RealtimeClient(speaker: .them) ─┐
@@ -77,6 +77,8 @@ Microphone   (AVAudioEngine+AEC)  → RealtimeClient(speaker: .you)  ─┤
 - Both audio sources are downsampled to **24 kHz mono PCM16** and streamed over WebSocket to the **OpenAI Realtime API** (model `gpt-realtime-2.1`, transcription `gpt-transcribe`).
 - On `⌥Space`, the app reconstructs the current interviewer turn (`QuestionAssembler`), classifies intent (`QuestionRouter`), retrieves verified evidence and explicit boundaries from in-memory `KnowledgeStore` (`KnowledgeRetriever`), builds a grounded compact prompt (`PromptBuilder`), and streams the answer back.
 - The overlay renders the live transcript plus the latest suggestion card.
+
+Phone Mode keeps the call on the iPhone with speakerphone on. It does not start ScreenCaptureKit. The Mac microphone captures both voices through the existing mic pipeline, displays them as `Phone`, and sends a bounded mixed conversation segment with the same Matrix grounding. `⌥Space` asks the existing suggestion transport to identify and answer the latest interviewer prompt in that mixed context. There is no speaker diarization, and live speech never becomes verified evidence.
 
 See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for the full technical reference, data flow, and the hard-won gotchas from live bring-up.
 
@@ -122,6 +124,7 @@ Then:
 | Action | How |
 |---|---|
 | **Start / stop listening** | Menu bar → **Start Listening** (prompts for permissions the first time) |
+| **Choose interview audio** | Overlay → **Interview Mode** → **Standard** or **Phone** (stop listening before switching) |
 | **Suggest a reply** | `⌥Space` (Option + Space) — drafts a reply to the last thing "Them" said |
 | **Show / hide overlay** | `⌥H` (Option + H) |
 | **Switch mode** | In the overlay card: **Reply**, **Recap**, or **Follow-up** |
@@ -132,7 +135,7 @@ Then:
 | **Set up an interview** | Menu bar → **Interview Profiles…** → fill Company/Role, paste the JD, **Analyse JD Locally** → **Save & Activate** |
 | **Switch active interview** | Menu bar → **Active Interview: … ▸** → pick a profile or **None** |
 
-The transcript shows **You** (blue) and **Them** (green), each line timestamped `HH:mm`. Transcription is **sentence-chunked**, not word-by-word (that's `gpt-transcribe` behavior).
+In Standard Mode the transcript shows **You** (blue) and **Them** (green). In Phone Mode mic lines are shown as **Phone** because either person may be speaking. Each line is timestamped `HH:mm`. Transcription is **sentence-chunked**, not word-by-word (that's `gpt-transcribe` behavior).
 
 ### Knowledge Manager
 

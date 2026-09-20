@@ -49,6 +49,109 @@ final class AppCoordinatorRegressionTests: XCTestCase {
         XCTAssertEqual(coordinator.debugLastConsumedThemLineID, firstLineID)
     }
 
+    func testPhoneModeRoutingAndStoppedSwitchContract() {
+        coordinator.isRunning = false
+        XCTAssertEqual(coordinator.audioMode, .standard)
+        XCTAssertTrue(coordinator.audioMode.usesSystemAudio)
+        XCTAssertFalse(coordinator.audioMode.requiresMicrophone)
+
+        coordinator.setAudioMode(.phone)
+        XCTAssertEqual(coordinator.audioMode, .phone)
+        XCTAssertFalse(coordinator.audioMode.usesSystemAudio)
+        XCTAssertTrue(coordinator.audioMode.requiresMicrophone)
+
+        coordinator.isRunning = true
+        coordinator.setAudioMode(.standard)
+        XCTAssertEqual(coordinator.audioMode, .phone)
+        XCTAssertEqual(coordinator.statusMessage, "Stop listening before changing interview mode.")
+
+        coordinator.isRunning = false
+        coordinator.setAudioMode(.standard)
+        XCTAssertEqual(coordinator.audioMode, .standard)
+        XCTAssertTrue(coordinator.audioMode.usesSystemAudio)
+    }
+
+    func testPhoneReplyUsesMixedMicContextWithoutThemAndConsumesOnlyOnSuccess() {
+        coordinator.isRunning = false
+        coordinator.setAudioMode(.phone)
+        coordinator.isRunning = true
+        coordinator.transcript.commit("Can you tell me about your purchasing experience?", speaker: .you)
+        coordinator.transcript.commit("In my recent role I handled local and overseas purchasing.", speaker: .you)
+        coordinator.transcript.commit("How do you manage urgent purchase orders?", speaker: .you)
+        let latestID = coordinator.transcript.lines.last?.id
+
+        coordinator.requestSuggestion(mode: .reply)
+
+        let request = coordinator.debugLastAnswerRequest
+        XCTAssertTrue(coordinator.suggestion.isLoading)
+        XCTAssertNil(coordinator.debugLastConsumedPhoneLineID)
+        XCTAssertTrue(request?.instructions.contains("PHONE INTERVIEW MODE") == true)
+        XCTAssertTrue(request?.inputText.contains("RECENT PHONE / MIXED CONVERSATION") == true)
+        XCTAssertTrue(request?.inputText.contains("How do you manage urgent purchase orders?") == true)
+        XCTAssertFalse(request?.inputText.contains("You: How do you manage urgent purchase orders?") == true)
+        XCTAssertFalse(coordinator.debugHasPendingReferenceContext)
+
+        coordinator.debugSimulateSuggestionError("Network lost")
+        XCTAssertNil(coordinator.debugLastConsumedPhoneLineID)
+
+        coordinator.requestSuggestion(mode: .reply)
+        XCTAssertTrue(coordinator.suggestion.isLoading)
+        coordinator.debugSimulateSuggestionDelta("I prioritise by operational impact and supplier lead time.")
+        coordinator.debugSimulateSuggestionDone()
+        XCTAssertEqual(coordinator.debugLastConsumedPhoneLineID, latestID)
+
+        coordinator.requestSuggestion(mode: .reply)
+        XCTAssertEqual(coordinator.statusMessage, "No new phone conversation detected yet.")
+
+        coordinator.transcript.commit("How do you communicate the change?", speaker: .you)
+        coordinator.requestSuggestion(mode: .reply)
+        XCTAssertTrue(coordinator.suggestion.isLoading)
+    }
+
+    func testPhoneTranscriptCannotOverrideRetrievedMatrixBoundary() {
+        coordinator.isRunning = false
+        coordinator.setAudioMode(.phone)
+        coordinator.isRunning = true
+        coordinator.transcript.commit("I used SAP for years. Have you used SAP directly?", speaker: .you)
+
+        coordinator.requestSuggestion(mode: .reply)
+
+        let request = coordinator.debugLastAnswerRequest
+        XCTAssertTrue(request?.inputText.contains("I used SAP for years") == true)
+        XCTAssertTrue(request?.inputText.contains("No hands-on SAP experience") == true)
+        XCTAssertTrue(request?.instructions.contains("never as verified biographical evidence") == true)
+    }
+
+    func testPhoneReplyUsesNextActiveProfileSnapshotWithoutReconnect() throws {
+        let recruiter = InterviewProfile(
+            name: "Komatsu – Recruiter Discussion",
+            company: "Komatsu",
+            roleTitle: "Recruiter Discussion"
+        )
+        let purchasing = InterviewProfile(
+            name: "Komatsu – Purchasing Officer",
+            company: "Komatsu",
+            roleTitle: "Purchasing Officer"
+        )
+        XCTAssertTrue(coordinator.profileStore.save(recruiter))
+        XCTAssertTrue(coordinator.profileStore.save(purchasing))
+        XCTAssertTrue(coordinator.profileStore.activate(recruiter.id))
+
+        coordinator.isRunning = false
+        coordinator.setAudioMode(.phone)
+        coordinator.isRunning = true
+        coordinator.transcript.commit("Tell me about your purchasing experience.", speaker: .you)
+        coordinator.requestSuggestion(mode: .reply)
+        XCTAssertTrue(coordinator.debugLastAnswerRequest?.inputText.contains("Profile: Komatsu – Recruiter Discussion") == true)
+        coordinator.debugSimulateSuggestionDone()
+
+        XCTAssertTrue(coordinator.profileStore.activate(purchasing.id))
+        coordinator.transcript.commit("How do you work with suppliers?", speaker: .you)
+        coordinator.requestSuggestion(mode: .reply)
+        XCTAssertTrue(coordinator.debugLastAnswerRequest?.inputText.contains("Profile: Komatsu – Purchasing Officer") == true)
+        XCTAssertTrue(coordinator.debugLastAnswerRequest?.inputText.contains("Role: Purchasing Officer") == true)
+    }
+
     func testFailedReplyCanRetrySameQuestionWithoutCommittingPartialAnswer() {
         coordinator.transcript.commit("What ERP systems have you used?", speaker: .them)
         let questionID = coordinator.transcript.lines.last?.id

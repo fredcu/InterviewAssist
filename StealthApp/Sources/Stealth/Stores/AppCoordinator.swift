@@ -2,6 +2,15 @@ import Foundation
 import Combine
 import SwiftUI
 
+public enum InterviewAudioMode: String, CaseIterable, Identifiable {
+    case standard = "Standard"
+    case phone = "Phone"
+
+    public var id: Self { self }
+    var usesSystemAudio: Bool { self == .standard }
+    var requiresMicrophone: Bool { self == .phone }
+}
+
 /// Wires the pipeline together and exposes high-level app state to the UI.
 ///
 /// Two audio sources, each with its own Realtime transcription session:
@@ -39,6 +48,7 @@ final class AppCoordinator: ObservableObject {
     @Published var isRunning = false
     @Published var hasAPIKey: Bool = KeychainStore.load() != nil
     @Published var statusMessage: String = "Idle"
+    @Published private(set) var audioMode: InterviewAudioMode = .standard
     @Published private(set) var referencePresentation: ReferencePresentation = .idle
 
     /// Whether the user's mic is captured. Off = "Them" only (no speaker bleed
@@ -57,7 +67,9 @@ final class AppCoordinator: ObservableObject {
     /// Consumed interviewer turn marker (ID is primary, timestamp is rollover fallback).
     private var lastConsumedThemLineID: UUID?
     private var lastConsumedThemAt: Date?
-    private var pendingConsumedMarker: (id: UUID, at: Date)?
+    private var lastConsumedPhoneLineID: UUID?
+    private var lastConsumedPhoneAt: Date?
+    private var pendingConsumedMarker: (mode: InterviewAudioMode, id: UUID, at: Date)?
 
     enum PendingRetrievalDisposition: Equatable {
         case commit(PreviousRetrievalContext)
@@ -113,6 +125,8 @@ final class AppCoordinator: ObservableObject {
     func resetConsumedMarker() {
         lastConsumedThemLineID = nil
         lastConsumedThemAt = nil
+        lastConsumedPhoneLineID = nil
+        lastConsumedPhoneAt = nil
         pendingConsumedMarker = nil
         pendingRetrievalDisposition = nil
         previousRetrievalContext = nil
@@ -121,8 +135,14 @@ final class AppCoordinator: ObservableObject {
 
     private func applyPendingRetrievalDispositionOnSuccess() {
         if let marker = pendingConsumedMarker {
-            lastConsumedThemLineID = marker.id
-            lastConsumedThemAt = marker.at
+            switch marker.mode {
+            case .standard:
+                lastConsumedThemLineID = marker.id
+                lastConsumedThemAt = marker.at
+            case .phone:
+                lastConsumedPhoneLineID = marker.id
+                lastConsumedPhoneAt = marker.at
+            }
         }
         pendingConsumedMarker = nil
         switch pendingRetrievalDisposition {
@@ -152,6 +172,12 @@ final class AppCoordinator: ObservableObject {
     }
     var debugLastConsumedThemAt: Date? {
         lastConsumedThemAt
+    }
+    var debugLastConsumedPhoneLineID: UUID? {
+        lastConsumedPhoneLineID
+    }
+    var debugLastConsumedPhoneAt: Date? {
+        lastConsumedPhoneAt
     }
     func debugSetConsumedMarker(id: UUID?, at: Date?) {
         lastConsumedThemLineID = id
@@ -194,6 +220,7 @@ final class AppCoordinator: ObservableObject {
         failSuggestion(message)
     }
     var debugDisableRealtimeSend: Bool = false
+    var debugLastAnswerRequest: AnswerRequest?
     var debugHasPendingReferenceContext: Bool {
         pendingReferenceContext != nil
     }
@@ -281,6 +308,20 @@ final class AppCoordinator: ObservableObject {
                 self?.statusMessage = "Error: \(message)"
             }
         }
+        micRealtime.onError = { [weak self] message in
+            guard let self else { return }
+            if self.audioMode == .phone {
+                self.lifecycleGeneration = UUID()
+                self.isRunning = false
+                self.mic.stop()
+                self.systemRealtime.disconnect()
+                self.micRealtime.disconnect()
+                self.transcript.clearPartial(.you)
+                self.failSuggestion(message)
+            } else {
+                self.statusMessage = "Error: \(message)"
+            }
+        }
 
         // Only the system (them) client streams reply suggestions.
         systemRealtime.onSuggestionDelta = { [weak self] delta in
@@ -298,6 +339,7 @@ final class AppCoordinator: ObservableObject {
         }
         systemAudio.onError = { [weak self] message in
             guard let self else { return }
+            guard self.audioMode == .standard else { return }
             self.cancelActiveReferenceJob(clearPresentation: true)
             self.lifecycleGeneration = UUID()
             self.isRunning = false
@@ -311,6 +353,15 @@ final class AppCoordinator: ObservableObject {
     }
 
     // MARK: - Lifecycle
+
+    func setAudioMode(_ mode: InterviewAudioMode) {
+        guard !isRunning, !isStarting, !isStopping else {
+            statusMessage = "Stop listening before changing interview mode."
+            return
+        }
+        audioMode = mode
+        statusMessage = mode == .phone ? "Phone mode ready — use iPhone speakerphone." : "Idle"
+    }
 
     func start() async {
         guard !isRunning, !isStarting, !isStopping else { return }
@@ -332,20 +383,30 @@ final class AppCoordinator: ObservableObject {
         statusMessage = "Connecting…"
         systemRealtime.setTone(tone)
 
-        await systemAudio.start()
-        guard lifecycleGeneration == generation else { return }
-        if let err = systemAudio.lastError {
-            isRunning = false
-            mic.stop()
-            systemRealtime.disconnect()
-            micRealtime.disconnect()
-            failSuggestion(err)
-            return
+        if audioMode.usesSystemAudio {
+            await systemAudio.start()
+            guard lifecycleGeneration == generation else { return }
+            if let err = systemAudio.lastError {
+                isRunning = false
+                mic.stop()
+                systemRealtime.disconnect()
+                micRealtime.disconnect()
+                failSuggestion(err)
+                return
+            }
         }
         systemRealtime.connect()
-        if micEnabled {
+        if audioMode.requiresMicrophone || micEnabled {
             micRealtime.connect()
-            mic.start()   // mic failure is non-fatal — system audio still works
+            mic.start()
+            if audioMode == .phone, let err = mic.lastError {
+                isRunning = false
+                mic.stop()
+                systemRealtime.disconnect()
+                micRealtime.disconnect()
+                failSuggestion(err)
+                return
+            }
         }
 
         updateListeningStatus()
@@ -355,14 +416,20 @@ final class AppCoordinator: ObservableObject {
         guard isRunning else { return }
         switch systemRealtime.state {
         case .connected:
-            guard systemAudio.isCapturing else {
-                statusMessage = "Audio unavailable — restart listening."
-                return
-            }
-            if micEnabled && (!mic.isCapturing || micRealtime.state != .connected) {
-                statusMessage = "Listening (them only) — microphone unavailable or connecting."
+            if audioMode == .phone {
+                statusMessage = mic.isCapturing && micRealtime.state == .connected
+                    ? "Listening (phone / mic only)"
+                    : "Connecting phone microphone…"
             } else {
-                statusMessage = micEnabled ? "Listening (you + them)" : "Listening (them only)"
+                guard systemAudio.isCapturing else {
+                    statusMessage = "Audio unavailable — restart listening."
+                    return
+                }
+                if micEnabled && (!mic.isCapturing || micRealtime.state != .connected) {
+                    statusMessage = "Listening (them only) — microphone unavailable or connecting."
+                } else {
+                    statusMessage = micEnabled ? "Listening (you + them)" : "Listening (them only)"
+                }
             }
         case .connecting:
             statusMessage = "Connecting / reconnecting…"
@@ -376,6 +443,10 @@ final class AppCoordinator: ObservableObject {
     /// Turn the user's mic on/off, live if a session is running. Disconnecting the
     /// "You" realtime session when muted avoids an idle socket and stray state.
     func toggleMic() {
+        guard audioMode == .standard else {
+            statusMessage = "Phone mode requires the microphone."
+            return
+        }
         micEnabled.toggle()
         guard isRunning, !isStarting else { return }
         if micEnabled {
@@ -451,26 +522,48 @@ final class AppCoordinator: ObservableObject {
                 return
             }
             #endif
-            systemRealtime.requestSuggestion(context: transcript.recentContext(), mode: mode)
+            systemRealtime.requestSuggestion(
+                context: transcript.recentContext(phoneMode: audioMode == .phone),
+                mode: mode
+            )
             return
         }
 
-        let candidateLines = QuestionAssembler.unconsumedLines(
-            from: transcript.lines,
-            lastConsumedID: lastConsumedThemLineID,
-            lastConsumedAt: lastConsumedThemAt
-        )
-
-        guard let latestThemLine = candidateLines.last(where: { $0.speaker == .them }) else {
-            InterviewDiagnostics.logQuestionSkipped(reason: "no_new_them_line")
-            statusMessage = "No new interviewer question detected yet."
-            return
+        let candidateLines: [TranscriptLine]
+        let markerLine: TranscriptLine
+        let assembled: AssembledQuestion
+        if audioMode == .phone {
+            candidateLines = QuestionAssembler.unconsumedLines(
+                from: transcript.lines,
+                lastConsumedID: lastConsumedPhoneLineID,
+                lastConsumedAt: lastConsumedPhoneAt
+            )
+            guard let latestPhoneLine = candidateLines.last(where: { $0.speaker == .you }) else {
+                InterviewDiagnostics.logQuestionSkipped(reason: "no_new_phone_line")
+                statusMessage = "No new phone conversation detected yet."
+                return
+            }
+            markerLine = latestPhoneLine
+            assembled = questionAssembler.assemblePhoneConversation(from: candidateLines)
+        } else {
+            candidateLines = QuestionAssembler.unconsumedLines(
+                from: transcript.lines,
+                lastConsumedID: lastConsumedThemLineID,
+                lastConsumedAt: lastConsumedThemAt
+            )
+            guard let latestThemLine = candidateLines.last(where: { $0.speaker == .them }) else {
+                InterviewDiagnostics.logQuestionSkipped(reason: "no_new_them_line")
+                statusMessage = "No new interviewer question detected yet."
+                return
+            }
+            markerLine = latestThemLine
+            assembled = questionAssembler.assemble(from: candidateLines)
         }
-
-        let assembled = questionAssembler.assemble(from: candidateLines)
         guard !assembled.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            InterviewDiagnostics.logQuestionSkipped(reason: "no_new_them_line")
-            statusMessage = "No new interviewer question detected yet."
+            InterviewDiagnostics.logQuestionSkipped(reason: audioMode == .phone ? "no_new_phone_line" : "no_new_them_line")
+            statusMessage = audioMode == .phone
+                ? "No new phone conversation detected yet."
+                : "No new interviewer question detected yet."
             return
         }
 
@@ -498,11 +591,15 @@ final class AppCoordinator: ObservableObject {
             question: assembled,
             route: route,
             retrieved: retrieved,
-            recentContext: transcript.recentContext(),
+            recentContext: audioMode == .phone ? "" : transcript.recentContext(),
             tone: tone,
             isSafeMode: isSafeMode,
-            interviewContext: interviewContext
+            interviewContext: interviewContext,
+            audioMode: audioMode
         )
+        #if DEBUG
+        debugLastAnswerRequest = request
+        #endif
 
         let knowledgeAvailable: Bool
         if case .ready = knowledgeStore.state {
@@ -511,7 +608,7 @@ final class AppCoordinator: ObservableObject {
             knowledgeAvailable = false
         }
 
-        if let eligibility = ReferenceEligibilityEvaluator.evaluate(
+        if audioMode == .standard, let eligibility = ReferenceEligibilityEvaluator.evaluate(
             question: assembled,
             route: route,
             retrieved: retrieved,
@@ -552,7 +649,7 @@ final class AppCoordinator: ObservableObject {
                 roleTitle: interviewContext?.roleTitle,
                 roleSummaryLines: interviewContext?.roleContextLines ?? [],
                 profileNotes: interviewContext?.interviewNotes,
-                consumedMarker: (id: latestThemLine.id, at: latestThemLine.at)
+                consumedMarker: (id: markerLine.id, at: markerLine.at)
             )
         } else {
             self.pendingReferenceContext = nil
@@ -592,7 +689,7 @@ final class AppCoordinator: ObservableObject {
             roleContextChars: request.roleContextChars
         )
 
-        pendingConsumedMarker = (latestThemLine.id, latestThemLine.at)
+        pendingConsumedMarker = (audioMode, markerLine.id, markerLine.at)
 
         suggestion.begin(mode: .reply)
         statusMessage = "Generating reply…"

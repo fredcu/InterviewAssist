@@ -153,4 +153,24 @@ public final class QuestionAssembler: Sendable {
             containsScenarioCue: hasScenarioCue
         )
     }
+
+    /// Phone Mode receives both voices through the microphone (`.you`) path. Treat all
+    /// new mic lines as mixed conversation and keep the newest bounded text.
+    func assemblePhoneConversation(from lines: [TranscriptLine]) -> AssembledQuestion {
+        let micLines = lines.filter { $0.speaker == .you }
+        guard !micLines.isEmpty else { return .empty }
+
+        var text = micLines.map(\.content).joined(separator: "\n")
+        if text.count > Self.maxCharacterLimit {
+            text = String(text.suffix(Self.maxCharacterLimit))
+        }
+        let lowered = text.lowercased()
+        return AssembledQuestion(
+            text: text,
+            lineCount: micLines.count,
+            startedAt: micLines.first?.at,
+            endedAt: micLines.last?.at,
+            containsScenarioCue: Self.scenarioCues.contains { lowered.contains($0) }
+        )
+    }
 }

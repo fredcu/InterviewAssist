@@ -30,6 +30,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: InterviewAssist
+        PRODUCT_MODULE_NAME: Stealth
         PRODUCT_BUNDLE_IDENTIFIER: com.stealth.app
         INFOPLIST_FILE: Resources/Info.plist
         CODE_SIGN_ENTITLEMENTS: Resources/Stealth.entitlements
@@ -39,6 +40,7 @@ targets:
   StealthTests:
     type: bundle.unit-test
     platform: macOS
+    hostApplication: Stealth
     sources:
       - path: Tests/StealthTests
     dependencies:
@@ -46,4 +48,15 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.stealth.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/InterviewAssist.app/Contents/MacOS/InterviewAssist"
+        BUNDLE_LOADER: "$(TEST_HOST)"
 
+schemes:
+  Stealth:
+    build:
+      targets:
+        Stealth: all
+        StealthTests: [test]
+    test:
+      targets:
+        - StealthTests
