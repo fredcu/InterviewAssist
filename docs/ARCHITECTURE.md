@@ -222,7 +222,7 @@ Phase 6C closed the remaining product experience refinements:
 
 - **`run.sh`** stamps a fresh build number (`YYYYMMDD.HHMM` in `CFBundleVersion`), runs `xcodegen generate`, builds **Release**, installs to `/Applications/InterviewAssist.app` (a stable path), signs inside-out, and launches. The build number is visible in the menu bar / overlay footer / settings — use it to confirm the running app is your latest code.
 - **`setup-signing.sh`** (run once, with `sudo`) creates a self-signed **"Stealth Local Signing"** identity in the login keychain, trusted for code signing. Why: macOS TCC keys permission grants to the code signature (cdhash). Ad-hoc signing changes the cdhash every build → grants orphaned → endless re-prompts. A stable cert fixes this.
-- **Release, not Debug:** Debug produces a separate `Stealth.debug.dylib`, which breaks re-signing with the custom identity. Release links a single binary.
+- **Release, not Debug:** Release links the installable product used by `run.sh`. The Xcode target/scheme remains `Stealth`, while `PRODUCT_NAME = InterviewAssist` produces `InterviewAssist.app` with the `InterviewAssist` executable.
 - **App Sandbox is OFF** for the MVP (`Resources/Stealth.entitlements`: network client + audio input only). Unsandboxed is the most reliable combo for ScreenCaptureKit system-audio + a raw WebSocket in a personal build. Re-enable the sandbox in Phase 2 for distribution.
 
 The Xcode project (`Stealth.xcodeproj`) is **generated** from `project.yml` and is `.gitignore`d — always regenerate with `xcodegen generate` (or just run `./run.sh`).
