@@ -1,327 +1,62 @@
-# Next Execute Prompt — Gemini 3.8 Flash Phase 3 Final Performance / Provenance Hardening
+# Next Execute Prompt — Gemini 3.8 Flash Phase 4: Knowledge Manager Reference Browsing + Delete
 
 ## Objective
 
-Perform one **final Phase 3 hardening pass only** before Phase 4.
+Implement **Phase 4 only** of the approved Unverified Reference / Prep Knowledge feature.
 
-Current implementation baseline:
-
-```text
-f2fe50758548d9167ff1684b5618f4c383a0f85c
-Harden live reference presentation and failures
-```
-
-Phase 3 architecture is accepted.
-
-Do **not** start Phase 4.
-
-This pass closes four remaining gaps:
-
-1. exact dedupe must happen **before** Reference network generation;
-2. known-unwritable / busy / full ReferenceStore states must not trigger wasted network generation;
-3. sourceBoundaryItemIDs must correctly capture selected items that carry boundary text even if the item itself is not a hard-boundary item;
-4. regression coverage must lock these behaviors without changing frozen Live semantics.
-
-The product priority remains:
+Current accepted baseline:
 
 ```text
-Live interview performance first.
-Optional Reference work must never add avoidable network work or contaminate verified provenance.
+c42ef912e45546fc377d084fe00e4f00b8fccb18
+Avoid redundant reference generation
 ```
+
+Phases 1–3 are frozen.
+
+Authoritative documents:
+
+- `docs/UNVERIFIED_REFERENCE_DESIGN.md`
+- `docs/UNVERIFIED_REFERENCE_IMPLEMENTATION_PLAN.md`
+
+Phase 4 adds native Knowledge Manager browsing for References, read-only detail, filtering/search, and Reference-only deletion.
+
+Do **not** implement Verify-to-Matrix yet.
+
+Do **not** modify Matrix persistence/compiler semantics.
+
+Do **not** change Live integration.
 
 ---
 
-## 1. Pre-network exact dedupe is mandatory
+## 1. Implementation Agent
 
-The approved design requires dedupe before the Reference model call.
+This task is for **Gemini 3.8 Flash**.
 
-Current Phase 3 flow always generates first and lets `ReferenceStore.saveGenerated` dedupe afterward.
+Implement one bounded Phase 4 commit only.
 
-Change the background post-success Reference flow so that, after the Live answer is already committed and the Reference job has passed stale-token checks:
+Do not redesign the feature.
 
-```text
-exact duplicate lookup in ReferenceStore
-→ if duplicate exists:
-     recordOccurrence(...)
-     DO NOT call ReferenceGenerator
-→ else:
-     continue to generator
-```
-
-Use only the existing store-owned exact policy:
-
-```swift
-referenceStore.findDuplicate(
-    question:route:kind:profileID:
-)
-```
-
-and:
-
-```swift
-await referenceStore.recordOccurrence(...)
-```
-
-Do not reimplement or copy the dedupe key in AppCoordinator.
-
-Do not add fuzzy/semantic matching.
-
-### Duplicate behavior
-
-For an exact duplicate:
-
-- generator call count = 0;
-- no new Reference UUID is created;
-- occurrenceCount increments through ReferenceStore;
-- title / Reference Answer / STAR / source provenance remain unchanged;
-- promoted status/linkage remain unchanged;
-- presentation resolves to the existing winner ID;
-- overlay uses that winner's current status;
-- promoted duplicate is **never regenerated**.
-
-Presentation may move:
-
-```text
-preparing → saved(existing winner ID)
-```
-
-or use another equivalent Reference-only transition.
-
-Do not block Live while occurrence persistence runs.
-
-### Preemption / stale behavior
-
-The occurrence update is still optional background work.
-
-Before admitting `recordOccurrence`:
-
-- validate jobID / epoch / lifecycle tokens.
-
-Once `recordOccurrence` has been admitted to the store and its persistence is in flight, an accepted newer Live action may invalidate the old overlay/job token, but the admitted atomic update may finish.
-
-After it finishes:
-
-- stale old result must not overwrite newer overlay presentation.
-
-Preserve the current admitted-persistence semantics already tested for generated References.
+If a genuine architecture blocker appears, stop and report it rather than broadening scope.
 
 ---
 
-## 2. Do not call the generator when Reference persistence is already known to be unavailable
+## 2. Expected Production Changes
 
-Before a **new** Reference network generation, inspect the current ReferenceStore state on MainActor.
+Add:
 
-### Read-only / corrupt store
+- `StealthApp/Sources/Stealth/Reference/ReferenceManagerView.swift`
 
-If:
+Modify:
 
-```swift
-referenceStore.isWritable == false
-```
+- `StealthApp/Sources/Stealth/Reference/ReferenceDetailView.swift`
+- `StealthApp/Sources/Stealth/KnowledgeManager/KnowledgeManagerView.swift`
+- `StealthApp/Sources/Stealth/StealthApp.swift`
 
-then:
+Only modify `ReferenceStore.swift` if a **small pure helper** is genuinely needed for deterministic filtering/sorting or selection behavior.
 
-- do not call ReferenceGenerator;
-- do not queue work;
-- leave Live success untouched;
-- show a short Reference-only unavailable/failed state.
+Do not modify production code in:
 
-Do not overwrite the store's warning.
-
-Do not write the corrupt file.
-
-### Busy store
-
-If:
-
-```swift
-referenceStore.isBusy == true
-```
-
-and there is no already-admitted mutation owned by this same Reference job:
-
-- skip optional Reference generation;
-- generator call count = 0;
-- no queue;
-- no wait before Live continues;
-- use a short Reference-only unavailable/busy presentation.
-
-Do not wait for the busy operation.
-
-### Full store
-
-If:
-
-```swift
-referenceStore.references.count >= ReferenceValidator.maxRecords
-```
-
-and **no exact duplicate exists**:
-
-- do not call ReferenceGenerator;
-- do not evict records;
-- do not queue;
-- show Reference-only unavailable/full state.
-
-If an exact duplicate exists, `recordOccurrence` is still allowed even at the 200-record cap.
-
-### Races
-
-These checks are optimization/admission checks, not a substitute for ReferenceStore validation.
-
-If the store becomes busy/unwritable/full after preflight:
-
-- existing save failure handling remains authoritative;
-- Live answer remains successful;
-- do not retry network generation automatically.
-
----
-
-## 3. Keep all preflight work off the Live latency path
-
-The Live callback order remains:
-
-```text
-suggestion.finish()
-→ consumed marker commit
-→ retrieval context commit/clear
-→ listening status update
-→ schedule optional Reference task
-→ return
-```
-
-Do not await:
-
-- duplicate occurrence persistence;
-- ReferenceStore mutation;
-- ReferenceGenerator;
-- JSON encoding;
-- filesystem I/O
-
-inside the Live completion callback.
-
-In-memory exact lookup is allowed only inside the already-scheduled optional Reference post-processing path.
-
-Do not move disk/network work into `requestSuggestion`.
-
----
-
-## 4. Fix sourceBoundaryItemIDs provenance
-
-Current coordinator mapping uses only:
-
-```swift
-item.isBoundary
-```
-
-to populate sourceBoundaryItemIDs.
-
-That misses ordinary selected KnowledgeItems whose:
-
-```swift
-item.boundaries.isEmpty == false
-```
-
-Examples in current knowledge include regular items such as ERP / WMS / planning records that carry factual limits.
-
-For every ID already admitted to `sourceKnowledgeItemIDs`, include it in `sourceBoundaryItemIDs` when:
-
-```swift
-item.isBoundary || !item.boundaries.isEmpty
-```
-
-Requirements:
-
-- sourceBoundaryItemIDs must remain a subset of sourceKnowledgeItemIDs;
-- preserve sourceKnowledgeItemIDs order;
-- preserve sourceBoundaryItemIDs deterministic source order;
-- no duplicates;
-- continue excluding `profile.core` from personal sourceKnowledgeItemIDs under the existing Phase 3 rule;
-- do not add arbitrary item IDs solely because similar boundary text exists elsewhere;
-- do not change Retriever output;
-- do not change ReferenceGenerator validation.
-
-The actual `boundaries: [String]` sent to ReferenceGenerator must remain the complete retrieved boundary text snapshot.
-
----
-
-## 5. Grouped candidate provenance
-
-For grouped behavioural / personal fallback:
-
-- sourceKnowledgeItemIDs already include the grouped selected item IDs;
-- if a grouped candidate's underlying KnowledgeItem has non-empty boundaries, its item ID must also appear in sourceBoundaryItemIDs;
-- keep each `ReferenceGenerationCandidate.boundaries` intact;
-- do not flatten candidate stories;
-- do not invent a separate provenance mapping.
-
-Add a deterministic regression fixture if current bundled knowledge does not guarantee a stable eligible case.
-
----
-
-## 6. Existing promoted-reference semantics remain frozen
-
-Do not regress the latest Phase 3 hardening.
-
-For exact duplicate where existing winner is `.promoted`:
-
-```text
-ReferenceGenerator call count = 0
-ReferenceStore.recordOccurrence updates count only
-status remains promoted
-promotedKnowledgeItemID remains unchanged
-overlay = Reference already promoted
-detail = original AI draft + verified edited version exists in Knowledge
-```
-
-Do not overwrite the original draft with newly generated text because there must be no new generation.
-
----
-
-## 7. AppCoordinator structure
-
-You may refactor the private Reference post-success flow for clarity, for example:
-
-```text
-startReferencePostProcessing(...)
-  → exact duplicate?
-      yes → record occurrence path
-      no  → store admission preflight
-             → generator path
-```
-
-Keep all job/epoch stale checks.
-
-Do not create a second coordinator or a generic job queue.
-
-Only one optional Reference job remains active.
-
-Do not alter:
-
-- consumed-marker state machine;
-- pendingRetrievalDisposition semantics;
-- previousRetrievalContext semantics;
-- Realtime request/response correlation;
-- new-question suppression;
-- accepted action preemption;
-- no-new-question Reply behavior.
-
----
-
-## 8. Scope
-
-Expected production change:
-
-- `StealthApp/Sources/Stealth/Stores/AppCoordinator.swift`
-
-Test changes:
-
-- `StealthApp/Tests/StealthTests/ReferenceCoordinatorRegressionTests.swift`
-
-Only change Overlay / ReferenceDetailView if a tiny presentation correction is genuinely required by the new zero-generation duplicate path. Existing wording should normally remain unchanged.
-
-Do NOT modify:
-
+- AppCoordinator.swift
 - RealtimeClient.swift
 - PromptBuilder.swift
 - QuestionRouter.swift
@@ -330,175 +65,610 @@ Do NOT modify:
 - KnowledgeItem.swift
 - ReferenceGenerator.swift
 - ReferenceEligibilityEvaluator.swift
-- ReferenceStore.swift
 - ReferencePersistence.swift
 - ReferenceModels.swift
-- Matrix code
-- KnowledgeManagerView.swift
+- MatrixCompiler.swift
+- MatrixPersistence.swift
+- EditableMatrixDocument.swift
 - Interview Profile production code
 - Config.swift
 - run.sh
 - Info.plist
 
-No Phase 4 code.
-
-No Verify/Delete.
-
-No Matrix promotion.
+No Phase 5 promotion logic.
 
 ---
 
-## 9. Required tests — exact duplicate before network
+## 3. Shared Store Wiring
 
-### Unverified duplicate
+Knowledge Manager must use the **same retained ReferenceStore** already owned by:
 
-1. prepopulate ReferenceStore with one unverified exact-match record;
-2. run eligible Live Reply successfully;
-3. wait for Reference post-processing;
-4. assert:
-   - generator call count == 0;
-   - exactly one Reference remains;
-   - same reference ID;
-   - occurrenceCount incremented by 1;
-   - existing title / answer / STAR unchanged;
-   - presentation resolves existing ID;
-   - status remains unverified.
+```swift
+AppDelegate.coordinator.referenceStore
+```
 
-### Promoted duplicate
+Do not instantiate a second production ReferenceStore for Knowledge Manager.
 
-1. prepopulate exact-match promoted record with promotedKnowledgeItemID;
-2. run eligible Live Reply successfully;
-3. assert:
-   - generator call count == 0;
-   - same record ID;
-   - occurrenceCount increments;
-   - status remains promoted;
-   - promotedKnowledgeItemID unchanged;
-   - AI draft content unchanged;
-   - presentation resolves promoted existing ID.
+Update `openKnowledgeManager()` so the root view receives:
 
-Update any existing test that currently expects a second model generation for an exact duplicate. The new correct contract is **zero network generation on exact duplicate**.
+- the retained MatrixStore;
+- coordinator.referenceStore;
+- coordinator.knowledgeStore.
+
+Recommended shape:
+
+```swift
+KnowledgeManagerView(
+    store: matrixStore,
+    referenceStore: coordinator.referenceStore,
+    knowledgeStore: coordinator.knowledgeStore
+)
+```
+
+Names may differ.
+
+The shared ReferenceStore may already contain records generated during Live before Knowledge Manager opens; those must appear immediately.
+
+No additional Application Support writer.
 
 ---
 
-## 10. Required tests — ReferenceStore admission preflight
+## 4. Knowledge Manager Navigation
 
-### Read-only
+Extend the existing Knowledge Manager with a native segmented selector:
 
-Use test persistence/load state to make ReferenceStore read-only.
+```text
+Verified Facts | References (N)
+```
 
-Eligible successful Live:
+Where:
 
-- generator call count == 0;
-- no new record;
-- Live suggestion/marker/context remain successful;
-- Reference presentation becomes unavailable/failed only.
+```text
+N = referenceStore.unverifiedCount
+```
 
-### Busy
+Promoted rows do not count toward N.
 
-Use a controlled suspended ReferenceStore mutation/load to keep:
+Default section when opening Knowledge Manager remains:
+
+```text
+Verified Facts
+```
+
+### Important state preservation
+
+Switching:
+
+```text
+Verified Facts → References → Verified Facts
+```
+
+must preserve the existing Matrix fact editor state:
+
+- selectedFactID;
+- draft text;
+- draft kind;
+- selected runtime item IDs;
+- dirty state;
+- existing fact search text if practical.
+
+Do not call MatrixStore selection/reset/generate methods merely because the segment changes.
+
+The References section must not mutate MatrixStore.
+
+---
+
+## 5. Reference Manager View
+
+Create:
+
+```swift
+ReferenceManagerView
+```
+
+It observes the shared ReferenceStore.
+
+It owns Reference UI-only state such as:
+
+- search text;
+- selected Reference ID if not using ReferenceStore.selectedReferenceID;
+- Show promoted toggle;
+- pending delete confirmation.
+
+Prefer small deterministic pure helpers for filtering/sorting so they can be unit tested.
+
+Do not create another window.
+
+Render inside the existing Knowledge Manager window.
+
+---
+
+## 6. Default Filtering
+
+By default:
+
+```text
+show promoted = false
+```
+
+So the list shows only:
+
+```swift
+status == .unverified
+```
+
+Provide a native toggle:
+
+```text
+Show promoted
+```
+
+When enabled:
+
+- include both unverified and promoted records;
+- keep textual status badges visible.
+
+Changing this toggle must not mutate persistence.
+
+If the currently selected promoted record becomes hidden when toggled off:
+
+- clear Reference selection safely;
+- do not delete anything.
+
+---
+
+## 7. Search Semantics
+
+Search must use deterministic local normalized matching.
+
+Use existing:
+
+```swift
+TextNormalizer.normalize(...)
+```
+
+Search across:
+
+- title;
+- originalQuestion;
+- associatedQuestions;
+- referenceAnswer;
+- STAR situation;
+- STAR task;
+- STAR action;
+- STAR result;
+- profileName;
+- company;
+- roleTitle.
+
+Empty normalized query returns all records allowed by the promoted filter.
+
+Do not search using embeddings or a model.
+
+Do not search Matrix facts from inside the References section.
+
+---
+
+## 8. Sort Order
+
+Reference list order must be deterministic:
+
+1. `lastSeenAt` descending;
+2. `createdAt` descending;
+3. lowercase UUID string ascending.
+
+Do not rely on references.json physical order.
+
+Add pure tests for ties.
+
+---
+
+## 9. Reference List Row
+
+Each row should provide enough information to scan quickly.
+
+Show:
+
+- textual status badge:
+  - `UNVERIFIED`
+  - `PROMOTED`
+- title;
+- original-question snippet, maximum two lines;
+- kind;
+- primary route;
+- historical profile name if available;
+- last-seen date/time or compact date;
+- occurrence count.
+
+Do not communicate status by color alone.
+
+Use native SwiftUI controls and text.
+
+No custom design system.
+
+---
+
+## 10. Reference Detail — Knowledge Manager Mode
+
+Extend `ReferenceDetailView` so it can be reused both:
+
+- compactly in Overlay;
+- fully in Knowledge Manager.
+
+Do not break the existing Overlay bounded-height behavior.
+
+A small display-mode parameter is acceptable, for example:
+
+```swift
+enum ReferenceDetailMode {
+    case overlay
+    case manager
+}
+```
+
+or equivalent.
+
+### Manager detail must show
+
+- current status banner using existing correct promoted/unverified semantics;
+- title;
+- original question;
+- associated questions, if any;
+- Reference Answer;
+- complete labelled STAR fields when present;
+- kind;
+- route primary;
+- route secondary values;
+- gap reason;
+- createdAt;
+- updatedAt;
+- lastSeenAt;
+- occurrence count;
+- historical profile metadata:
+  - profileName;
+  - company;
+  - roleTitle;
+- source knowledge IDs;
+- source boundary IDs.
+
+All long answer/STAR/source text should be selectable.
+
+Do not hide the unverified warning.
+
+For promoted record:
+
+```text
+A verified edited version exists in Knowledge.
+This view shows the original AI-generated reference draft.
+```
+
+must remain the semantic message.
+
+Do not call the stored AI draft verified.
+
+---
+
+## 11. Source Item Display
+
+For each source ID, attempt to resolve the **current** KnowledgeStore item.
+
+If found, show:
+
+```text
+<item title> (<item ID>)
+```
+
+Clearly label this as current source information, for example:
+
+```text
+Current source
+```
+
+Do not imply that the current item text is an immutable snapshot from Reference generation time.
+
+If the ID no longer exists:
+
+```text
+Source no longer available (<item ID>)
+```
+
+Do not crash.
+
+Do not silently remove missing IDs from the Reference record.
+
+ReferenceDetailView / ReferenceManagerView may receive KnowledgeStore or a read-only title resolver.
+
+Do not modify KnowledgeStore.
+
+---
+
+## 12. Delete Behavior
+
+Phase 4 adds **Reference-only Delete**.
+
+Provide destructive confirmation before calling:
+
+```swift
+await referenceStore.delete(id:)
+```
+
+### Confirmation copy
+
+For unverified Reference, wording equivalent to:
+
+```text
+Delete this Reference?
+This removes only the saved preparation Reference.
+```
+
+For promoted Reference, explicitly say:
+
+```text
+Deleting this Reference does not delete its verified Matrix/Knowledge item.
+```
+
+This is critical.
+
+### Success
+
+On successful deletion:
+
+- Reference row disappears;
+- selected Reference clears if it was deleted;
+- Reference detail clears;
+- Matrix facts and knowledge.json remain unchanged.
+
+### Failure
+
+On failed deletion:
+
+- row remains;
+- selected Reference remains;
+- detail remains visible;
+- show a retryable local error using ReferenceStore.lastError;
+- do not fake success.
+
+Delete must remain disabled while:
 
 ```swift
 referenceStore.isBusy == true
 ```
 
-Eligible successful Live:
+Do not queue multiple Reference mutations.
 
-- must not wait for busy store;
-- generator call count == 0;
-- no queued generation;
-- Live state unchanged.
+---
 
-Use continuations/gates rather than arbitrary sleeps.
+## 13. Verify Control — visible but unavailable
 
-### Full store
+Phase 4 must **not** implement verification.
 
-Load a valid 200-record ReferenceDocument with no exact match for the incoming question.
-
-Eligible successful Live:
-
-- generator call count == 0;
-- record count remains 200;
-- no eviction;
-- Live state successful.
-
-Then separately prove:
+The detail may show a button/control:
 
 ```text
-full store + exact duplicate
-→ recordOccurrence allowed
-→ generator call count 0
-→ occurrenceCount increments
+Verify
 ```
 
----
-
-## 11. Required tests — boundary provenance
-
-Add a test with an eligible Reference request whose sourceKnowledgeItemIDs include a regular non-boundary item containing one or more boundaries.
-
-Assert the captured fake generator request contains:
+but it must be disabled with clear explanatory text/help:
 
 ```text
-sourceKnowledgeItemIDs includes item ID
-sourceBoundaryItemIDs includes same item ID
-boundaries includes the boundary text
+Verification available after Phase 5
 ```
 
-Also assert:
+No hidden Matrix write.
 
-- sourceBoundaryItemIDs subset sourceKnowledgeItemIDs;
-- no duplicate IDs;
-- profile.core remains excluded from personal source provenance under the current rule.
+No fake success toast.
 
-Add grouped-candidate coverage if needed to prove an ordinary behavioural candidate with boundary text is captured.
+No draft verification sheet.
 
-Do not mutate production knowledge.json merely to make this test pass. A small test fixture KnowledgeDocument is preferred.
+No `markPromoted` call from the UI in Phase 4.
 
----
-
-## 12. Required regression preservation
-
-All existing Phase 3 behaviors must remain green:
-
-- Live success occurs before Reference work;
-- failed/cancelled/incomplete/transport Live creates no Reference;
-- empty Live answer creates no Reference;
-- retry works;
-- newer completed interviewer line suppresses old Reference;
-- interviewer speech alone does not cancel active Reference;
-- accepted Reply/Recap/Follow-up preempts without awaiting;
-- no-new-question Reply does not cancel;
-- suspended Reference never blocks Live;
-- stale generator completion cannot mutate current overlay;
-- admitted persistence may finish without overlay corruption;
-- Reference failure cannot mutate completed Live state;
-- Reference cancellation cannot mutate completed Live state;
-- profile snapshot remains immutable;
-- promoted/unverified overlay semantics remain correct;
-- terminal Reference bookkeeping remains correct.
-
-Do not weaken existing assertions.
+Existing promoted records may be displayed because tests/older data can contain them; Phase 4 itself does not create promoted records.
 
 ---
 
-## 13. Verification
+## 14. Reference Store Load / Warning State
+
+References errors must not contaminate Matrix editor state.
+
+If ReferenceStore is read-only/corrupt:
+
+- References section remains browsable using any published snapshot;
+- show ReferenceStore.lastError / warning locally in References UI;
+- Delete disabled;
+- Verify disabled;
+- Verified Facts editor continues to work as before.
+
+If ReferenceStore is busy:
+
+- show lightweight busy state;
+- list remains readable;
+- mutation controls disabled.
+
+Do not put Reference load failures into MatrixStore.statusMessage.
+
+---
+
+## 15. Accessibility / Native UI
+
+Use native SwiftUI components.
+
+Required:
+
+- textual labels, not icon-only status;
+- keyboard-selectable list rows;
+- selectable long text in detail;
+- visible search field;
+- visible Show promoted control;
+- clear Delete button label;
+- disabled Verify has accessible explanatory help/text;
+- no status conveyed only by red/green/blue.
+
+No new UI-testing framework is required.
+
+---
+
+## 16. Pure Helper Tests
+
+Add:
+
+- `StealthApp/Tests/StealthTests/ReferenceManagerTests.swift`
+
+Prefer testing pure/static helpers for:
+
+### Filtering
+
+- default excludes promoted;
+- Show promoted includes both;
+- search matches title;
+- original question;
+- associated question;
+- answer;
+- STAR fields;
+- profile/company/role title;
+- normalized/case-insensitive matching;
+- no-match returns empty.
+
+### Sorting
+
+- lastSeenAt descending;
+- tie -> createdAt descending;
+- full tie -> lowercase UUID ascending.
+
+### Count
+
+- segment count uses unverifiedCount only.
+
+### Status / display
+
+- UNVERIFIED textual badge;
+- PROMOTED textual badge;
+- promoted detail wording remains correct;
+- missing source gives `Source no longer available`.
+
+Keep helpers small and production-relevant.
+
+---
+
+## 17. Delete Regression Tests
+
+Extend ReferenceStoreTests or ReferenceManagerTests.
+
+Required:
+
+### Unverified delete success
+
+- record saved;
+- delete succeeds;
+- record removed;
+- selectedReferenceID clears if selected.
+
+### Promoted delete success
+
+- promoted Reference record deleted;
+- test does not mutate any MatrixStore / KnowledgeStore fixture.
+
+### Delete persistence failure
+
+Use failing ReferencePersisting:
+
+- delete returns false;
+- published record remains;
+- selectedReferenceID remains;
+- lastError visible;
+- persisted prior document unchanged.
+
+### Busy delete
+
+Use suspended mutation/persistence:
+
+- second delete/mutation rejected busy;
+- not queued.
+
+Do not weaken existing ReferenceStore tests.
+
+---
+
+## 18. Verified-Facts State Preservation Tests
+
+Add a focused test around KnowledgeManager/MatrixStore state if practical without a UI test framework.
+
+At minimum prove using the existing MatrixStore model that changing the Knowledge Manager section does not call:
+
+- `selectFact`;
+- `discardDraft`;
+- `generate`;
+- `deleteFact`;
+- `addFact`.
+
+If the segmented selection is pure SwiftUI state and cannot be meaningfully inspected without UI automation, keep implementation obviously isolated and report that source-level invariant.
+
+Do not add brittle snapshot/UI automation.
+
+---
+
+## 19. File Isolation Proof
+
+Add or extend a regression proving Reference deletion changes only Reference persistence.
+
+Use:
+
+- temporary MatrixPersistence or known Matrix bytes;
+- temporary/in-memory Reference persistence.
+
+Capture Matrix state/file bytes before Reference delete.
+
+After delete assert Matrix state/file bytes are unchanged.
+
+If direct file-byte setup is excessive, a focused dependency-level test proving no MatrixStore method is invoked is acceptable.
+
+Do not modify Matrix production code merely to make this test easy.
+
+---
+
+## 20. Existing Regression Scope
 
 Run focused:
 
+- ReferenceManagerTests
+- ReferenceStoreTests
 - ReferenceCoordinatorRegressionTests
 - AppCoordinatorRegressionTests
 - ReferenceGenerationContractTests
 - ReferenceEligibilityTests
-- ReferenceStoreTests
 - ReferencePersistenceTests
 - KnowledgeRetrieverTests
-- RealtimeClientLifecycleTests
-- RealtimeClientSessionPayloadTests
 
-Then run full XCTest.
+Then the full XCTest suite.
 
-Then Debug and Release builds with signing disabled.
+Existing Live/Reference behavior must remain unchanged.
+
+---
+
+## 21. Build Verification
+
+From `StealthApp`:
+
+```sh
+xcodegen generate
+```
+
+Then:
+
+```sh
+xcodebuild -project Stealth.xcodeproj -scheme Stealth -destination 'platform=macOS' -configuration Debug CODE_SIGNING_ALLOWED=NO test
+```
+
+Then Debug build:
+
+```sh
+xcodebuild -project Stealth.xcodeproj -scheme Stealth -configuration Debug CODE_SIGNING_ALLOWED=NO build
+```
+
+Then Release build:
+
+```sh
+xcodebuild -project Stealth.xcodeproj -scheme Stealth -configuration Release CODE_SIGNING_ALLOWED=NO build
+```
 
 Do not run `./run.sh`.
 
@@ -508,70 +678,77 @@ Do not make live OpenAI calls.
 
 ---
 
-## 14. Pre-Commit Audit
+## 22. Pre-Commit Audit
 
 Confirm:
 
-1. exact duplicate check occurs before ReferenceGenerator
-2. unverified duplicate calls generator zero times
-3. promoted duplicate calls generator zero times
-4. duplicate occurrence persistence remains stale-safe
-5. full store duplicate can still update occurrence
-6. read-only store calls generator zero times
-7. busy store calls generator zero times
-8. full nonduplicate store calls generator zero times
-9. none of these conditions affect Live answer success
-10. sourceBoundaryItemIDs includes ordinary selected items with boundary text
-11. sourceBoundaryItemIDs remains subset of sourceKnowledgeItemIDs
-12. grouped candidate boundaries preserve provenance
-13. no RealtimeClient change
-14. no Router/Retriever/PromptBuilder change
-15. no ReferenceStore/Generator/Persistence/Models change
-16. no Matrix/Knowledge Manager change
-17. no Phase 4 work
-18. no live API calls
+1. Knowledge Manager uses coordinator.referenceStore, not a second store
+2. default tab remains Verified Facts
+3. tab switch preserves Matrix draft/selection
+4. References count = unverifiedCount
+5. promoted hidden by default
+6. Show promoted includes promoted rows
+7. deterministic local search only
+8. deterministic sort order
+9. promoted/unverified status textual
+10. manager detail shows complete Reference metadata
+11. source IDs resolve current titles or show missing-source text
+12. Delete calls ReferenceStore only
+13. promoted Delete warning says Matrix item is not deleted
+14. failed Delete preserves record/selection/detail
+15. Verify visible but disabled/unavailable
+16. no `markPromoted` UI call
+17. no AppCoordinator Live changes
+18. no Realtime/Router/Retriever/PromptBuilder changes
+19. no Matrix compiler/persistence changes
+20. no Phase 5 code
+21. no live API calls
 
 ---
 
-## 15. Commit
+## 23. Commit
 
 Commit message:
 
 ```text
-Avoid redundant reference generation
+Add reference browsing and deletion to Knowledge Manager
 ```
 
-Push to main.
+Push to `main`.
 
-Stop after this pass.
-
-Do not start Phase 4.
+Do not start Phase 5.
 
 ---
 
-## 16. Completion Report
+## 24. Completion Report
 
 Report:
 
 1. commit SHA
-2. exact changed files
-3. exact pre-network dedupe flow
-4. unverified duplicate test result
-5. promoted duplicate test result
-6. read-only zero-generator behavior
-7. busy zero-generator behavior
-8. full-store zero-generator behavior
-9. full-store duplicate occurrence behavior
-10. sourceBoundaryItemIDs mapping change
-11. boundary-provenance tests
-12. focused test results
-13. full XCTest result
-14. Debug build result
-15. Release build result
-16. proof no RealtimeClient/Router/Retriever/PromptBuilder/ReferenceStore/Generator/Matrix changes
-17. proof no live OpenAI calls
-18. HEAD/origin-main sync
-19. working-tree status
-20. deviations from this prompt
+2. exact changed/new files
+3. shared-store wiring
+4. segmented navigation behavior
+5. verified-fact state preservation
+6. default promoted filtering
+7. search fields and normalization
+8. deterministic sort order
+9. list-row fields
+10. manager detail fields
+11. current-source / missing-source behavior
+12. Delete confirmation semantics
+13. Delete success/failure/busy behavior
+14. disabled Verify behavior
+15. ReferenceManagerTests count/results
+16. ReferenceStore delete regression results
+17. full XCTest count/result
+18. Debug build result
+19. Release build result
+20. proof no AppCoordinator/Realtime/Router/Retriever/PromptBuilder/Matrix production changes
+21. proof no live OpenAI calls
+22. HEAD/origin-main sync
+23. working-tree status
+24. deviations from this prompt
 
-Stop.
+Stop after Phase 4.
+
+Do not start Phase 5.
