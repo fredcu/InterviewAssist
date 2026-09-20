@@ -163,17 +163,69 @@ final class UATTruthRegressionTests: XCTestCase {
         )
     }
 
-    /// 8. Current installed-app local Matrix/runtime correction via native MatrixPersistence & MatrixCompiler
-    func testApplyProductionUATCorrectionIfPresent() throws {
-        let persistence = MatrixPersistence()
-        guard FileManager.default.fileExists(atPath: persistence.matrixURL.path) else {
-            return
+    /// 8. Isolated integration test: exercises legacy fixture seeding, UAT truth correction,
+    /// MatrixCompiler compilation, atomic two-file generation persistence, and reload in a
+    /// dedicated temporary directory without touching production Application Support.
+    func testUATCorrectionPersistsAtomicallyInIsolatedStore() throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("InterviewAssist-UATTruth-\(UUID().uuidString)", isDirectory: true)
+        let persistence = MatrixPersistence(baseDirectory: tempRoot)
+        defer {
+            try? FileManager.default.removeItem(at: tempRoot)
         }
-        var matrix = try persistence.loadOrBootstrapMatrix()
 
-        // 1. Update runtime item
+        // 1. Seed deterministic synthetic legacy fixture
+        let legacyUATItem = MatrixRuntimeItem(
+            id: "erp.uat-migration",
+            title: "ERP UAT and Migration Lead",
+            category: "ERP",
+            questionTypes: [.personalExperience, .behavioural],
+            topics: ["UAT", "ERP", "migration"],
+            aliases: ["UAT", "migration"],
+            priority: 80
+        )
+        let unrelatedItem = MatrixRuntimeItem(
+            id: "architecture.event-driven",
+            title: "Event-Driven System Architecture",
+            category: "Architecture",
+            questionTypes: [.factualBackground],
+            topics: ["Architecture", "Event-Driven"],
+            aliases: ["events", "messaging"],
+            priority: 70
+        )
+
+        let initialDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let legacyUATFacts = [
+            MatrixFact(text: "Led 200+ UAT scenarios across supply chain departments.", kind: .evidence, itemIDs: ["erp.uat-migration"], createdAt: initialDate, updatedAt: initialDate),
+            MatrixFact(text: "Identified and managed 50+ defects across enterprise modules.", kind: .evidence, itemIDs: ["erp.uat-migration"], createdAt: initialDate, updatedAt: initialDate),
+            MatrixFact(text: "Reduced defect escape rate from 30+ per week to 2 per week.", kind: .evidence, itemIDs: ["erp.uat-migration"], createdAt: initialDate, updatedAt: initialDate),
+            MatrixFact(text: "Smooth operational sign-off across all business units.", kind: .outcome, itemIDs: ["erp.uat-migration"], createdAt: initialDate, updatedAt: initialDate)
+        ]
+        let unrelatedFacts = [
+            MatrixFact(text: "Designed event stream pipeline processing 50k events/sec.", kind: .evidence, itemIDs: ["architecture.event-driven"], createdAt: initialDate, updatedAt: initialDate),
+            MatrixFact(text: "Boundary: UI layer never bypasses backend business validation.", kind: .boundary, itemIDs: ["architecture.event-driven"], createdAt: initialDate, updatedAt: initialDate)
+        ]
+
+        let initialMatrix = EditableMatrixDocument(
+            schemaVersion: 1,
+            runtimeItems: [legacyUATItem, unrelatedItem],
+            facts: legacyUATFacts + unrelatedFacts
+        )
+
+        let initialCompiled = try MatrixCompiler().compile(initialMatrix)
+        try persistence.persistGeneration(matrix: initialMatrix, document: initialCompiled)
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: persistence.matrixURL.path), "Seeded matrix.json must exist in temp directory")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: persistence.knowledgeURL.path), "Seeded knowledge.json must exist in temp directory")
+
+        // 2. Load seeded matrix from isolated persistence
+        var matrix = try persistence.loadOrBootstrapMatrix()
+        XCTAssertEqual(matrix.runtimeItems.count, 2)
+        XCTAssertEqual(matrix.facts.count, 6)
+
+        // 3. Apply UAT correction logic inside isolated store
         guard let itemIdx = matrix.runtimeItems.firstIndex(where: { $0.id == "erp.uat-migration" }) else {
-            XCTFail("erp.uat-migration missing from production matrix")
+            XCTFail("erp.uat-migration missing from isolated fixture")
             return
         }
         matrix.runtimeItems[itemIdx].title = "ERP Transformation and Supply Chain UAT"
@@ -182,10 +234,10 @@ final class UATTruthRegressionTests: XCTestCase {
         if !aliases.contains("systems validation") { aliases.append("systems validation") }
         matrix.runtimeItems[itemIdx].aliases = aliases
 
-        // 2. Remove old UAT-specific facts
+        // Remove old UAT-specific facts
         matrix.facts.removeAll { $0.itemIDs == ["erp.uat-migration"] }
 
-        // 3. Add approved facts
+        // Add approved facts
         let now = Date()
         let approvedEvidence = [
             "Sole Supply Chain UAT representative for the 2019 TSM-to-IFS migration, with subsequent warehouse user training.",
@@ -223,20 +275,75 @@ final class UATTruthRegressionTests: XCTestCase {
         let document = try compiler.compile(matrix)
         try persistence.persistGeneration(matrix: matrix, document: document)
 
-        // 5. Verification:
+        // 5. Verification: temp files exist and are valid
+        XCTAssertTrue(FileManager.default.fileExists(atPath: persistence.matrixURL.path), "matrix.json must exist in temp store")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: persistence.knowledgeURL.path), "knowledge.json must exist in temp store")
+
+        // 6. Verification: Reload matrix and knowledge
         let reloadedMatrix = try persistence.loadOrBootstrapMatrix()
-        XCTAssertEqual(reloadedMatrix.runtimeItems.count, 25)
+        XCTAssertEqual(reloadedMatrix.runtimeItems.count, 2, "Runtime item count must remain 2")
+
         let reloadedKnowledgeData = try Data(contentsOf: persistence.knowledgeURL)
         let reloadedKnowledge = try JSONDecoder().decode(KnowledgeDocument.self, from: reloadedKnowledgeData)
-        XCTAssertEqual(reloadedKnowledge.items.count, 25)
+        XCTAssertEqual(reloadedKnowledge.items.count, 2, "Compiled knowledge items count must remain 2")
+
+        // 7. Verify UAT item in reloaded knowledge
         guard let uat = reloadedKnowledge.items.first(where: { $0.id == "erp.uat-migration" }) else {
-            XCTFail("erp.uat-migration missing")
+            XCTFail("erp.uat-migration missing from reloaded knowledge")
             return
         }
         XCTAssertEqual(uat.title, "ERP Transformation and Supply Chain UAT")
-        XCTAssertEqual(uat.evidence.count, 9)
-        XCTAssertEqual(uat.outcomes.count, 0)
-        XCTAssertEqual(uat.boundaries.count, 3)
-        XCTAssertEqual(uat.bridges.count, 1)
+        XCTAssertEqual(uat.evidence.count, 9, "Approved evidence count must be 9")
+        XCTAssertEqual(uat.outcomes.count, 0, "Outcomes must be empty")
+        XCTAssertEqual(uat.boundaries.count, 3, "Approved boundaries count must be 3")
+        XCTAssertEqual(uat.bridges.count, 1, "Approved bridges count must be 1")
+
+        // Verify approved evidence content
+        let joinedEvidence = uat.evidence.joined(separator: "\n")
+        XCTAssertTrue(joinedEvidence.contains("Sole Supply Chain UAT representative"))
+        XCTAssertTrue(joinedEvidence.contains("six-person UAT team"))
+        XCTAssertTrue(joinedEvidence.contains("50+ implementation and hypercare issues"))
+        XCTAssertTrue(joinedEvidence.contains("2–3 weeks of post-go-live hypercare"))
+
+        // Verify approved boundaries content
+        let joinedBoundaries = uat.boundaries.joined(separator: "\n")
+        XCTAssertTrue(joinedBoundaries.contains("Not the overall ERP project lead"))
+        XCTAssertTrue(joinedBoundaries.contains("Developers and technical teams owned"))
+
+        // Verify revoked claims are absent
+        let allUATText = (uat.evidence + uat.outcomes + uat.boundaries + uat.bridges).joined(separator: " ")
+        let revokedPhrases = [
+            "200+",
+            "50+ defects",
+            "30+ per week",
+            "2 per week",
+            "smooth operational sign-off"
+        ]
+        for phrase in revokedPhrases {
+            XCTAssertFalse(
+                allUATText.localizedCaseInsensitiveContains(phrase),
+                "Revoked phrase '\(phrase)' must not be present in reloaded UAT item"
+            )
+        }
+
+        // 8. Verify unrelated runtime item and facts survive unchanged
+        guard let unrelatedReloaded = reloadedKnowledge.items.first(where: { $0.id == "architecture.event-driven" }) else {
+            XCTFail("Unrelated item must survive unchanged in reloaded knowledge")
+            return
+        }
+        XCTAssertEqual(unrelatedReloaded.title, "Event-Driven System Architecture")
+        XCTAssertEqual(unrelatedReloaded.category, "Architecture")
+        XCTAssertEqual(unrelatedReloaded.evidence, ["Designed event stream pipeline processing 50k events/sec."])
+        XCTAssertEqual(unrelatedReloaded.boundaries, ["Boundary: UI layer never bypasses backend business validation."])
+        XCTAssertEqual(unrelatedReloaded.outcomes, [])
+        XCTAssertEqual(unrelatedReloaded.bridges, [])
+
+        // Also check unrelated facts in reloadedMatrix
+        let unrelatedMatrixFacts = reloadedMatrix.facts.filter { $0.itemIDs.contains("architecture.event-driven") }
+        XCTAssertEqual(unrelatedMatrixFacts.count, 2)
+
+        // 9. Verify reloaded Matrix and reloaded Knowledge agree
+        let recompiledFromReloaded = try compiler.compile(reloadedMatrix)
+        XCTAssertEqual(recompiledFromReloaded.items, reloadedKnowledge.items)
     }
 }

@@ -155,3 +155,27 @@ Live validation against the running application (`Stealth.app` build `20260920.2
 - **Residual Ambiguity**: None. All UAT facts, metrics, and boundaries are strictly reconciled against the approved evidence baseline.
 - **Phase 6D Status**: **CLOSED / ACCEPTED**
 
+---
+
+## 10. Phase 6E Post-Audit Closure Note: Test Isolation Closure
+
+Following Phase 6D completion, an independent audit identified a P1 test-isolation defect in `StealthApp/Tests/StealthTests/UATTruthRegressionTests.swift`:
+- The previous test `testApplyProductionUATCorrectionIfPresent()` instantiated `MatrixPersistence()` using default parameters, which resolved to real user storage (`~/Library/Application Support/InterviewAssist/Knowledge/`).
+- Consequently, test execution could mutate production user data on local machines, or return early without exercising persistence logic on clean machines lacking local Matrix data.
+
+### Resolution & Verification:
+1. **Isolated Temp-Directory Fixture**:
+   - Replaced `testApplyProductionUATCorrectionIfPresent()` with `testUATCorrectionPersistsAtomicallyInIsolatedStore()`.
+   - The test dynamically provisions a dedicated temporary directory (`FileManager.default.temporaryDirectory.appendingPathComponent("InterviewAssist-UATTruth-\(UUID().uuidString)")`), explicitly injecting `baseDirectory: tempRoot` into `MatrixPersistence`.
+   - Seeds an isolated synthetic legacy fixture containing legacy UAT claims alongside unrelated runtime items/facts.
+   - Genuinely exercises UAT truth correction, `MatrixCompiler.compile()`, atomic two-file generation persistence (`persistGeneration`), and reload verification.
+   - Fully asserts UAT title correction, approved evidence/boundary presence, revoked claim absence, and strict survival of unrelated runtime items and facts.
+2. **Production Storage Invariance**:
+   - Audited production Application Support files before and after running the full XCTest suite (436 tests, 0 failures, 0 skipped).
+   - Pre-test and post-test metadata and SHA-256 hashes for `matrix.json`, `knowledge.json`, and `references.json` under `~/Library/Application Support/InterviewAssist/Knowledge/` are byte-for-byte identical.
+   - External audit confirmed no unit or integration tests touch real Application Support.
+3. **Production Truth & Scope Invariance**:
+   - Zero production Swift, `Matrix.md`, bundled `knowledge.json`, prompt builder logic, or UI code was modified.
+   - No installed-app live retest was required; Phase 6D live answers and evidence baseline remain authoritative and accepted.
+   - Debug and Release compilation gates passed with exit code 0.
+- **Phase 6E Status**: **CLOSED / ACCEPTED**
