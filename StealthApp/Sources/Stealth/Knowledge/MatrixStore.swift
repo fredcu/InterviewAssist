@@ -10,6 +10,7 @@ public final class MatrixStore: ObservableObject {
     @Published public var selectedFactID: UUID?
     @Published public var statusMessage: String = "Ready"
     @Published public var lastError: String?
+    @Published public private(set) var isMatrixReady: Bool = false
 
     /// True when the in-memory Matrix has pending changes (e.g. a deletion) not yet
     /// reflected in the persisted `matrix.json`/`knowledge.json`. Lets Generate JSON
@@ -38,6 +39,7 @@ public final class MatrixStore: ObservableObject {
         do {
             let loaded = try persistence.loadOrBootstrapMatrix()
             self.matrix = loaded
+            self.isMatrixReady = true
             let factCount = loaded.facts.filter(\.isEnabled).count
             self.statusMessage = "Loaded \(loaded.runtimeItems.count) runtime items · \(factCount) facts"
         } catch {
@@ -176,8 +178,10 @@ public final class MatrixStore: ObservableObject {
         defer { isMutating = false }
         do {
             matrix = try persistence.loadOrBootstrapMatrix()
+            isMatrixReady = true
             lastError = nil
         } catch {
+            isMatrixReady = false
             lastError = "Failed to reload Matrix: \(Self.message(for: error))"
         }
     }
@@ -187,6 +191,9 @@ public final class MatrixStore: ObservableObject {
     /// Leaves the ordinary fact-editor draft, selection, and dirty state untouched.
     @discardableResult
     public func promoteReference(candidateItem: MatrixRuntimeItem, candidateFacts: [MatrixFact]) throws -> String {
+        guard isMatrixReady else {
+            throw MatrixPromotionError.matrixUnavailable
+        }
         guard !isMutating else {
             throw MatrixPromotionError.busy
         }
@@ -244,6 +251,7 @@ public final class MatrixStore: ObservableObject {
 }
 
 public enum MatrixPromotionError: LocalizedError, Equatable {
+    case matrixUnavailable
     case busy
     case dirtyEditor
     case itemAlreadyExists(String)
@@ -253,6 +261,8 @@ public enum MatrixPromotionError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
+        case .matrixUnavailable:
+            return "Matrix is unavailable. Reload or repair Verified Facts before verifying a Reference."
         case .busy:
             return "Matrix is currently busy with another operation."
         case .dirtyEditor:

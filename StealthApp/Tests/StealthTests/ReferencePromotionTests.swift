@@ -179,9 +179,105 @@ final class ReferencePromotionTests: XCTestCase {
         XCTAssertFalse(answer.isConfirmed)
     }
 
+    func testVerificationEditorLocksInFlightAndForCleanupButUnlocksAfterOrdinaryFailure() {
+        let reference = makeReference(kind: .answer)
+        let submitted = confirmedAnswer(from: reference)
+
+        XCTAssertTrue(ReferenceVerificationView.editingLocked(isSubmitting: true, isCleanupNeeded: false))
+        XCTAssertTrue(ReferenceVerificationView.editingLocked(isSubmitting: false, isCleanupNeeded: true))
+
+        var displayed = submitted
+        if !ReferenceVerificationView.editingLocked(isSubmitting: false, isCleanupNeeded: true),
+           case .answer(var answer) = displayed {
+            answer.verifiedWording = "Must not replace committed truth"
+            displayed = .answer(answer)
+        }
+        XCTAssertEqual(displayed, submitted)
+
+        XCTAssertFalse(ReferenceVerificationView.editingLocked(isSubmitting: false, isCleanupNeeded: false))
+        XCTAssertEqual(displayed, submitted)
+        XCTAssertTrue(displayed.isConfirmed)
+    }
+
+    func testMatrixLoadFailureBlocksPromotionWithoutMutatingEitherStoreAndReloadRepairsReadiness() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+
+        let persistence = MatrixPersistence(baseDirectory: directory)
+        let validMatrix = seedMatrix()
+        let validKnowledge = try MatrixCompiler().compile(validMatrix)
+        try persistence.writeRuntimeKnowledge(validKnowledge)
+        let malformedMatrix = Data("{ malformed matrix".utf8)
+        try malformedMatrix.write(to: persistence.matrixURL)
+
+        let knowledgeStore = KnowledgeStore(fileURL: persistence.knowledgeURL)
+        let activeItems = knowledgeStore.items
+        let matrixStore = MatrixStore(persistence: persistence, knowledgeStore: knowledgeStore)
+        XCTAssertFalse(matrixStore.isMatrixReady)
+        XCTAssertEqual(
+            ReferencePromotionService.verifyBlockedReason(
+                isLiveRunning: false,
+                matrixStore: matrixStore,
+                isReferenceBusy: false,
+                isPromoting: false,
+                isWritable: true
+            ),
+            "Matrix is unavailable. Reload or repair Verified Facts before verifying a Reference."
+        )
+        let inMemoryMatrix = matrixStore.matrix
+
+        let reference = makeReference()
+        let referencePersistence = InMemoryReferencePersistence(document: ReferenceDocument(references: [reference]))
+        let referenceStore = ReferenceStore(persistence: referencePersistence, preload: false)
+        await referenceStore.load()
+        let service = ReferencePromotionService(
+            referenceStore: referenceStore,
+            matrixStore: matrixStore,
+            knowledgeStore: knowledgeStore
+        )
+        let knowledgeBytes = try Data(contentsOf: persistence.knowledgeURL)
+        let draft = confirmedSTAR(from: reference)
+        let draftBefore = draft
+
+        let result = await service.promote(referenceID: reference.id, draft: draft)
+        XCTAssertEqual(
+            result,
+            .failed("Matrix is unavailable. Reload or repair Verified Facts before verifying a Reference.")
+        )
+        XCTAssertEqual(try Data(contentsOf: persistence.matrixURL), malformedMatrix)
+        XCTAssertEqual(try Data(contentsOf: persistence.knowledgeURL), knowledgeBytes)
+        XCTAssertEqual(knowledgeStore.items, activeItems)
+        XCTAssertEqual(matrixStore.matrix, inMemoryMatrix)
+        XCTAssertEqual(referenceStore.reference(for: reference.id)?.status, .unverified)
+        let stableID = ReferencePromotionNaming.runtimeItemID(for: reference.id)
+        XCTAssertFalse(matrixStore.runtimeItems.contains { $0.id == stableID })
+        XCTAssertNil(knowledgeStore.index.byID[stableID])
+        XCTAssertEqual(draft, draftBefore)
+
+        try persistence.saveMatrix(validMatrix)
+        matrixStore.reloadFromDisk()
+        XCTAssertTrue(matrixStore.isMatrixReady)
+        XCTAssertNil(matrixStore.lastError)
+
+        let validEmptyMatrix = EditableMatrixDocument()
+        try persistence.saveMatrix(validEmptyMatrix)
+        let validEmptyStore = MatrixStore(persistence: persistence, knowledgeStore: knowledgeStore)
+        XCTAssertTrue(validEmptyStore.isMatrixReady)
+        XCTAssertTrue(validEmptyStore.runtimeItems.isEmpty)
+
+        try malformedMatrix.write(to: persistence.matrixURL)
+        let loadedMatrix = validEmptyStore.matrix
+        validEmptyStore.reloadFromDisk()
+        XCTAssertFalse(validEmptyStore.isMatrixReady)
+        XCTAssertEqual(validEmptyStore.matrix, loadedMatrix)
+    }
+
     func testUncheckedAndInvalidDraftsAreRejectedWithoutMutation() async throws {
         let reference = makeReference()
         let environment = try await makeEnvironment(reference: reference)
+        XCTAssertTrue(environment.matrixStore.isMatrixReady)
         let before = environment.matrixStore.matrix
 
         let unchecked = ReferenceVerificationDraft.initial(from: reference)
@@ -390,6 +486,51 @@ final class ReferencePromotionTests: XCTestCase {
         let missing = try await makeEnvironment(reference: promoted)
         let missingResult = await missing.service.promote(referenceID: id, draft: confirmedSTAR(from: promoted))
         XCTAssertEqual(missingResult, .failed("Verified item missing."))
+    }
+
+    func testRetryAlreadyPromotedRequiresCorrectLinkAndBothVerifiedStores() async throws {
+        let id = UUID()
+        let stableID = ReferencePromotionNaming.runtimeItemID(for: id)
+        let promoted = makeReference(id: id, status: .promoted, promotedKnowledgeItemID: stableID)
+
+        let valid = try await makeEnvironment(reference: promoted, matrix: seedMatrix(extraItemID: stableID))
+        let validResult = await valid.service.retryStatusUpdate(referenceID: id)
+        XCTAssertEqual(
+            validResult,
+            .alreadyPromoted(promotedItemID: stableID)
+        )
+
+        let knowledgeWithStableID = try MatrixCompiler().compile(seedMatrix(extraItemID: stableID))
+        let matrixMissing = try await makeEnvironment(
+            reference: promoted,
+            matrix: seedMatrix(),
+            knowledgeDocument: knowledgeWithStableID
+        )
+        let matrixMissingResult = await matrixMissing.service.retryStatusUpdate(referenceID: id)
+        XCTAssertEqual(
+            matrixMissingResult,
+            .failed("Verified item missing.")
+        )
+
+        let knowledgeWithoutStableID = try MatrixCompiler().compile(seedMatrix())
+        let knowledgeMissing = try await makeEnvironment(
+            reference: promoted,
+            matrix: seedMatrix(extraItemID: stableID),
+            knowledgeDocument: knowledgeWithoutStableID
+        )
+        let knowledgeMissingResult = await knowledgeMissing.service.retryStatusUpdate(referenceID: id)
+        XCTAssertEqual(
+            knowledgeMissingResult,
+            .failed("Verified item missing.")
+        )
+
+        let wrongLink = makeReference(id: id, status: .promoted, promotedKnowledgeItemID: "wrong.id")
+        let inconsistent = try await makeEnvironment(reference: wrongLink, matrix: seedMatrix(extraItemID: stableID))
+        let inconsistentResult = await inconsistent.service.retryStatusUpdate(referenceID: id)
+        XCTAssertEqual(
+            inconsistentResult,
+            .failed("Promoted reference has inconsistent linkage ID.")
+        )
     }
 
     func testCompilePrevalidationAndPersistenceFailuresAreAtomic() async throws {

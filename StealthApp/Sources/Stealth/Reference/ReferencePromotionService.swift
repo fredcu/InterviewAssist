@@ -183,6 +183,9 @@ public final class ReferencePromotionService {
             return "Stop listening before verifying a Reference."
         }
         if let matrixStore {
+            if !matrixStore.isMatrixReady {
+                return "Matrix is unavailable. Reload or repair Verified Facts before verifying a Reference."
+            }
             if !matrixStore.isEditorClean {
                 return "Save or discard the current Verified Facts edit before verifying a Reference."
             }
@@ -208,6 +211,10 @@ public final class ReferencePromotionService {
         // 1. Resolve still-existing Reference
         guard let reference = referenceStore.reference(for: referenceID) else {
             return .failed("Reference not found.")
+        }
+
+        guard matrixStore.isMatrixReady else {
+            return .failed("Matrix is unavailable. Reload or repair Verified Facts before verifying a Reference.")
         }
 
         let stableID = ReferencePromotionNaming.runtimeItemID(for: referenceID)
@@ -391,6 +398,10 @@ public final class ReferencePromotionService {
         if reference.status == .promoted {
             guard reference.promotedKnowledgeItemID == stableID else {
                 return .failed("Promoted reference has inconsistent linkage ID.")
+            }
+            guard matrixStore.matrix.runtimeItems.contains(where: { $0.id == stableID }) &&
+                  knowledgeStore.items.contains(where: { $0.id == stableID }) else {
+                return .failed("Verified item missing.")
             }
             return .alreadyPromoted(promotedItemID: stableID)
         }

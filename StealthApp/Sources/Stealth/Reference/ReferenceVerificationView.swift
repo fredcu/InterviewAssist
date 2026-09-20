@@ -12,6 +12,14 @@ public struct ReferenceVerificationView: View {
     @State private var errorMessage: String?
     @State private var isCleanupNeeded: Bool = false
 
+    static func editingLocked(isSubmitting: Bool, isCleanupNeeded: Bool) -> Bool {
+        isSubmitting || isCleanupNeeded
+    }
+
+    private var isEditingLocked: Bool {
+        Self.editingLocked(isSubmitting: isSubmitting, isCleanupNeeded: isCleanupNeeded)
+    }
+
     public init(
         reference: UnverifiedReference,
         knowledgeStore: KnowledgeStore?,
@@ -74,17 +82,21 @@ public struct ReferenceVerificationView: View {
                     Divider()
 
                     // Editable content
-                    switch draft {
-                    case .star:
-                        starEditorSection
-                    case .answer:
-                        answerEditorSection
+                    Group {
+                        switch draft {
+                        case .star:
+                            starEditorSection
+                        case .answer:
+                            answerEditorSection
+                        }
                     }
+                    .disabled(isEditingLocked)
 
                     Divider()
 
                     // Confirmation Checkbox
                     confirmationSection
+                        .disabled(isEditingLocked)
                 }
                 .padding()
             }
@@ -408,6 +420,7 @@ public struct ReferenceVerificationView: View {
                 Toggle(isOn: Binding(
                     get: { star.isConfirmed },
                     set: { newValue in
+                        guard !isEditingLocked else { return }
                         if case .star(var s) = draft {
                             s.isConfirmed = newValue
                             draft = .star(s)
@@ -423,6 +436,7 @@ public struct ReferenceVerificationView: View {
                 Toggle(isOn: Binding(
                     get: { answer.isConfirmed },
                     set: { newValue in
+                        guard !isEditingLocked else { return }
                         if case .answer(var a) = draft {
                             a.isConfirmed = newValue
                             draft = .answer(a)
@@ -480,6 +494,7 @@ public struct ReferenceVerificationView: View {
     }
 
     private func updateStarField(_ keyPath: WritableKeyPath<VerifiedSTARDraft, String>, value: String) {
+        guard !isEditingLocked else { return }
         if case .star(var s) = draft {
             if s[keyPath: keyPath] != value {
                 s[keyPath: keyPath] = value
@@ -490,6 +505,7 @@ public struct ReferenceVerificationView: View {
     }
 
     private func updateAnswerField(_ keyPath: WritableKeyPath<VerifiedAnswerDraft, String>, value: String) {
+        guard !isEditingLocked else { return }
         if case .answer(var a) = draft {
             if a[keyPath: keyPath] != value {
                 a[keyPath: keyPath] = value
@@ -502,25 +518,28 @@ public struct ReferenceVerificationView: View {
     // MARK: - Actions
 
     private func submitPromotion() {
+        guard !isEditingLocked else { return }
         guard draft.isConfirmed else {
             errorMessage = "Please confirm the draft before verifying."
             return
         }
+        let submittedDraft = draft
         isSubmitting = true
         errorMessage = nil
 
         Task {
-            let result = await promotionService.promote(referenceID: reference.id, draft: draft)
-            isSubmitting = false
+            let result = await promotionService.promote(referenceID: reference.id, draft: submittedDraft)
             switch result {
             case .success, .alreadyPromoted:
                 onDismiss()
             case .statusCleanupNeeded(_, _, let error):
+                draft = submittedDraft
                 isCleanupNeeded = true
                 errorMessage = "Verified in Matrix; Reference status needs repair: \(error)"
             case .failed(let error):
                 errorMessage = error
             }
+            isSubmitting = false
         }
     }
 
@@ -530,7 +549,6 @@ public struct ReferenceVerificationView: View {
 
         Task {
             let result = await promotionService.retryStatusUpdate(referenceID: reference.id)
-            isSubmitting = false
             switch result {
             case .success, .alreadyPromoted:
                 onDismiss()
@@ -540,6 +558,7 @@ public struct ReferenceVerificationView: View {
             case .failed(let error):
                 errorMessage = error
             }
+            isSubmitting = false
         }
     }
 }
