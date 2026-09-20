@@ -42,7 +42,7 @@ The current baseline has already been manually verified on Fred's Mac for:
 
 - app build through `StealthApp/run.sh`;
 - stable local code-signing identity;
-- install to `/Applications/Stealth.app`;
+- install to `/Applications/InterviewAssist.app`;
 - ScreenCaptureKit system-audio capture;
 - system audio -> OpenAI Realtime transcription;
 - `Them` transcript rendering in the overlay;
