@@ -55,7 +55,7 @@ Swift SwiftUI menu bar app, Zoom Google Meet Teams transcription, interview copi
 - ⌨️ **Global hotkeys** — `⌥Space` to suggest, `⌥H` to show/hide the overlay.
 - 🔐 **Key stays in the Keychain** — your OpenAI API key is stored in the macOS Keychain, never on disk or in the repo.
 - 🗂️ **Session history** — past meeting transcripts are kept locally so you can review them.
-- 🧾 **In-app Knowledge Manager** — add, edit, and delete verified interview facts from the menu bar (no Terminal/Xcode/rebuild); Generate JSON compiles them and hot-reloads the live knowledge base immediately.
+- 🧾 **In-app Knowledge Manager** — add/edit verified facts and runtime-item metadata from the menu bar (no Terminal/Xcode/rebuild); existing item IDs stay fixed and runtime items cannot be deleted here. Generate JSON compiles and hot-reloads the live knowledge base immediately.
 - 🎯 **Interview Profiles** — save a JD, company, and role per interview, and let a local (offline, no-LLM) analyzer suggest which verified facts to emphasize; switch the active profile from the menu with no restart.
 - ⚡ **Native performance** — Swift/SwiftUI + ScreenCaptureKit + AVAudioEngine. No browser, no Electron, no Node.
 
@@ -132,6 +132,7 @@ Then:
 | **Move / resize overlay** | Drag anywhere; resize from the bottom-right handle |
 | **Review past sessions** | Settings → **History** |
 | **Add/edit interview facts** | Menu bar → **Knowledge Manager…** → Add Fact → choose Evidence/Boundary/Outcome/Bridge → select one or more runtime items → **Generate JSON** |
+| **Add/edit runtime metadata** | Menu bar → **Knowledge Manager…** → Runtime Items → Add Runtime Item or select an item → **Generate JSON** |
 | **Set up an interview** | Menu bar → **Interview Profiles…** → fill Company/Role, paste the JD, **Analyse JD Locally** → **Save & Activate** |
 | **Switch active interview** | Menu bar → **Active Interview: … ▸** → pick a profile or **None** |
 
@@ -157,6 +158,8 @@ never sent to the model.
 - **Generate JSON** deterministically compiles it (native Swift, no LLM, no network call) into
   `~/Library/Application Support/InterviewAssist/Knowledge/knowledge.json` and hot-reloads the
   live `KnowledgeStore` — the very next `⌥Space` answer can use a fact you just added.
+- **Runtime Items** supports local add/edit of item title, category, question types, topics,
+  aliases, and priority. Existing IDs are read-only; item rename and deletion are not offered.
 - On first launch, `matrix.json` is bootstrapped from the bundled
   `Resources/Knowledge/knowledge.json` (exact-text merge only — no paraphrasing or inference).
 - If the local `knowledge.json` is ever missing or invalid, the app falls back to the bundled

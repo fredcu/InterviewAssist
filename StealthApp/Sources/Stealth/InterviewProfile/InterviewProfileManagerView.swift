@@ -6,13 +6,37 @@ import SwiftUI
 /// matrix.json/knowledge.json.
 struct InterviewProfileManagerView: View {
     @ObservedObject var profileStore: InterviewProfileStore
-    let knowledgeItems: [KnowledgeItem]
+    @ObservedObject var matrixStore: MatrixStore
 
     @State private var draft: InterviewProfile = InterviewProfile(name: "")
     @State private var searchText: String = ""
     @State private var pendingDelete: InterviewProfile?
     @State private var matchedScores: [String: Int] = [:]
     @State private var staleItemWarning: String?
+
+    /// Profiles use metadata only. Reading MatrixStore keeps this list current after a
+    /// runtime-item hot reload while preserving the profile's stable ID semantics.
+    private var knowledgeItems: [KnowledgeItem] {
+        Self.profileItems(from: matrixStore.runtimeItems)
+    }
+
+    static func profileItems(from runtimeItems: [MatrixRuntimeItem]) -> [KnowledgeItem] {
+        runtimeItems.map { item in
+            KnowledgeItem(
+                id: item.id,
+                title: item.title,
+                category: item.category,
+                questionTypes: item.questionTypes,
+                topics: item.topics,
+                aliases: item.aliases,
+                evidence: [],
+                outcomes: [],
+                boundaries: [],
+                bridges: [],
+                priority: item.priority
+            )
+        }
+    }
 
     private var boundaryItemIDs: Set<String> {
         Set(knowledgeItems.filter(\.isBoundary).map(\.id))
@@ -90,6 +114,7 @@ struct InterviewProfileManagerView: View {
         }
         .frame(minWidth: 900, minHeight: 650)
         .onAppear { validateStaleItems() }
+        .onChange(of: matrixStore.runtimeItems) { _ in validateStaleItems() }
         .alert(
             "Delete this Interview Profile?",
             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),

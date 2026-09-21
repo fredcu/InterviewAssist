@@ -11,12 +11,12 @@ struct RuntimeItemSelectorView: View {
     private var filteredItems: [MatrixRuntimeItem] {
         let query = TextNormalizer.normalize(searchText)
         guard !query.isEmpty else { return items }
-        return items.filter { item in
-            let haystack = TextNormalizer.normalize(
-                ([item.id, item.title, item.category] + item.topics + item.aliases).joined(separator: " ")
-            )
-            return haystack.contains(query)
-        }
+        return items.filter { Self.matches($0, query: query) }
+    }
+
+    static func matches(_ item: MatrixRuntimeItem, query: String) -> Bool {
+        TextNormalizer.normalize(([item.id, item.title, item.category] + item.topics + item.aliases).joined(separator: " "))
+            .contains(TextNormalizer.normalize(query))
     }
 
     var body: some View {
@@ -52,7 +52,7 @@ struct RuntimeItemSelectorView: View {
                     }
                 }
             }
-            .frame(minHeight: 160)
+            .frame(minHeight: 160, maxHeight: .infinity)
         }
     }
 

@@ -7,34 +7,39 @@ struct FactEditorView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Fact")
-                .font(.headline)
-            TextEditor(text: $store.draftText)
-                .font(.body)
-                .frame(minHeight: 100)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Fact")
+                        .font(.headline)
+                    TextEditor(text: $store.draftText)
+                        .font(.body)
+                        .frame(minHeight: 100)
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
 
-            Text("Type")
-                .font(.headline)
-            Picker("Type", selection: $store.draftKind) {
-                Text("Evidence").tag(KnowledgePayloadKind.evidence)
-                Text("Boundary").tag(KnowledgePayloadKind.boundary)
-                Text("Outcome").tag(KnowledgePayloadKind.outcome)
-                Text("Bridge").tag(KnowledgePayloadKind.bridge)
+                    Text("Type")
+                        .font(.headline)
+                    Picker("Type", selection: $store.draftKind) {
+                        Text("Evidence").tag(KnowledgePayloadKind.evidence)
+                        Text("Boundary").tag(KnowledgePayloadKind.boundary)
+                        Text("Outcome").tag(KnowledgePayloadKind.outcome)
+                        Text("Bridge").tag(KnowledgePayloadKind.bridge)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+
+                    Text("Runtime Items")
+                        .font(.headline)
+                    RuntimeItemSelectorView(items: store.runtimeItems, selectedIDs: $store.draftItemIDs)
+
+                    if let lastError = store.lastError {
+                        Text(lastError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
 
-            Text("Runtime Items")
-                .font(.headline)
-            RuntimeItemSelectorView(items: store.runtimeItems, selectedIDs: $store.draftItemIDs)
-
-            if let lastError = store.lastError {
-                Text(lastError)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            }
-
+            Divider()
             HStack {
                 Button("Delete", role: .destructive, action: onDeleteRequested)
                     .disabled(store.selectedFactID == nil)

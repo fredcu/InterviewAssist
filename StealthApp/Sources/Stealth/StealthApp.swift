@@ -213,9 +213,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
             return
         }
+        let store = matrixStore ?? MatrixStore(persistence: MatrixPersistence(), knowledgeStore: coordinator.knowledgeStore)
+        self.matrixStore = store
         let hosting = NSHostingController(rootView: InterviewProfileManagerView(
             profileStore: coordinator.profileStore,
-            knowledgeItems: coordinator.knowledgeStore.items
+            matrixStore: store
         ))
         let window = NSWindow(contentViewController: hosting)
         window.title = "InterviewAssist — Interview Profiles"

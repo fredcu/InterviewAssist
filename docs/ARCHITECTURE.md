@@ -96,8 +96,8 @@ All source lives under `StealthApp/Sources/Stealth/`.
 | `EditableMatrixDocument.swift` | Editable Matrix model (`MatrixRuntimeItem`, `MatrixFact`, `KnowledgePayloadKind`) plus `bootstrap(from:)` — one-time exact-text-merge migration from a bundled `KnowledgeDocument`. |
 | `MatrixCompiler.swift` | Deterministic, native Swift compile of `EditableMatrixDocument` → `KnowledgeDocument`. No LLM, no network call, no rewriting. |
 | `MatrixPersistence.swift` | Reads/writes `matrix.json` and `knowledge.json` under `~/Library/Application Support/InterviewAssist/Knowledge/`, atomically. Never touches the signed app bundle. |
-| `MatrixStore.swift` | `@MainActor` `ObservableObject` backing the Knowledge Manager UI: fact-editor draft state, add/edit/delete, and the Generate JSON flow (compile → persist → hot reload). |
-| **KnowledgeManager/** | SwiftUI Knowledge Manager window (`Knowledge Manager…` in the menu bar) — `KnowledgeManagerView`, `FactEditorView`, `RuntimeItemSelectorView`, and the References manager entry point. |
+| `MatrixStore.swift` | `@MainActor` `ObservableObject` backing Knowledge Manager fact and runtime-item metadata drafts. Both save paths compile → prevalidate → atomically persist → hot reload; neither saves the other dirty draft. |
+| **KnowledgeManager/** | SwiftUI Knowledge Manager window (`Knowledge Manager…`) with Verified Facts, Runtime Items, and References. Runtime items can be added or edited locally; existing IDs are read-only and deletion is not offered. |
 | **Reference/** | Unverified post-success preparation content, its separate `references.json` persistence/store, presentation and verification UI, and the explicit promotion service. Reference data is not an input to normal retrieval or prompt construction. |
 | **InterviewProfile/** | |
 | `InterviewProfile.swift` | Models: `InterviewProfileDocument`, `InterviewProfile` (name/company/role, stored JD, editable role-context lines, Focus/Support `KnowledgeItem` IDs), and `ActiveInterviewContext` — the compact runtime snapshot that deliberately excludes the full JD. |

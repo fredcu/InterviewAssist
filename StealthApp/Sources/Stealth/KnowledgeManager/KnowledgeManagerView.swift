@@ -3,6 +3,7 @@ import SwiftUI
 /// Logical sections within Knowledge Manager.
 public enum KnowledgeManagerSection: String, CaseIterable, Identifiable {
     case verifiedFacts = "Verified Facts"
+    case runtimeItems = "Runtime Items"
     case references = "References"
 
     public var id: String { rawValue }
@@ -17,6 +18,7 @@ struct KnowledgeManagerView: View {
 
     @State private var selectedSection: KnowledgeManagerSection = .verifiedFacts
     @State private var factSearchText: String = ""
+    @State private var runtimeItemSearchText: String = ""
     @State private var factPendingDelete: MatrixFact?
 
     @MainActor
@@ -38,10 +40,17 @@ struct KnowledgeManagerView: View {
         return store.facts.filter { TextNormalizer.normalize($0.text).contains(query) }
     }
 
+    private var filteredRuntimeItems: [MatrixRuntimeItem] {
+        let query = TextNormalizer.normalize(runtimeItemSearchText)
+        guard !query.isEmpty else { return store.runtimeItems }
+        return store.runtimeItems.filter { RuntimeItemSelectorView.matches($0, query: query) }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             Picker("Section", selection: $selectedSection) {
                 Text("Verified Facts").tag(KnowledgeManagerSection.verifiedFacts)
+                Text("Runtime Items").tag(KnowledgeManagerSection.runtimeItems)
                 Text("References (\(referenceStore.unverifiedCount))").tag(KnowledgeManagerSection.references)
             }
             .pickerStyle(.segmented)
@@ -54,7 +63,8 @@ struct KnowledgeManagerView: View {
             Group {
                 switch selectedSection {
                 case .verifiedFacts:
-                    HSplitView {
+                    VStack(spacing: 0) {
+                        HSplitView {
                         VStack(alignment: .leading, spacing: 8) {
                             TextField("Search facts…", text: $factSearchText)
                                 .textFieldStyle(.roundedBorder)
@@ -84,8 +94,44 @@ struct KnowledgeManagerView: View {
                             factPendingDelete = store.facts.first { $0.id == store.selectedFactID }
                         }
                         .frame(minWidth: 480)
+                        }
+                        .frame(maxHeight: .infinity)
+                        Divider()
+                        Text(store.statusMessage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(8)
+                            .background(.bar)
                     }
-                    .safeAreaInset(edge: .bottom) {
+                case .runtimeItems:
+                    VStack(spacing: 0) {
+                        HSplitView {
+                            VStack(alignment: .leading, spacing: 8) {
+                                TextField("Search runtime items…", text: $runtimeItemSearchText)
+                                    .textFieldStyle(.roundedBorder)
+                                Button("+ Add Runtime Item") { store.addRuntimeItem() }
+                                List(filteredRuntimeItems, selection: Binding(
+                                    get: { store.selectedRuntimeItemID },
+                                    set: { if let id = $0 { store.selectRuntimeItem(id) } }
+                                )) { item in
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.id).font(.system(.caption, design: .monospaced))
+                                        Text(item.title).font(.callout)
+                                        Text(item.category).font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                    .tag(item.id)
+                                }
+                                .listStyle(.inset)
+                            }
+                            .padding(8)
+                            .frame(minWidth: 280, idealWidth: 320)
+
+                            RuntimeItemEditorView(store: store)
+                                .frame(minWidth: 480)
+                        }
+                        .frame(maxHeight: .infinity)
+                        Divider()
                         Text(store.statusMessage)
                             .font(.caption)
                             .foregroundStyle(.secondary)

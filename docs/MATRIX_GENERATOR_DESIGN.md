@@ -108,6 +108,17 @@ No Terminal command, Python script, Xcode build, app restart, or Git action is r
 
 ## 5. Knowledge Manager UI
 
+The window has three sections: **Verified Facts**, **Runtime Items**, and **References**.
+Runtime Items manages only `MatrixRuntimeItem` metadata: ID, title, category, question
+types, topics, aliases, and priority. A new item is appended only after the deterministic
+Matrix compile, prevalidation, atomic pair persistence, and `KnowledgeStore` hot reload all
+succeed. Existing IDs are read-only; rename and deletion are deliberately out of scope.
+Topics and aliases are one trimmed line each and reject normalized duplicates. This workflow
+is local and deterministic: it does not call an LLM or the network.
+
+Fact and Runtime Items drafts are independent. A dirty draft blocks saving the other editor
+and blocks Reference promotion, so navigation preserves work without silently committing it.
+
 ### 5.1 Window Layout
 
 Recommended initial size: approximately 860 x 600.
@@ -140,6 +151,10 @@ Use a three-area layout:
 | Status: Runtime knowledge ready · 25 items · 84 facts       |
 +--------------------------------------------------------------+
 ```
+
+The editors keep their action row outside the scrollable form and the status row outside the
+split pane. At the minimum window height, the selector and form scroll while Delete, Generate
+JSON, and status remain visible.
 
 ### 5.2 Fact Text
 

@@ -198,4 +198,184 @@ final class MatrixStoreTests: XCTestCase {
 
         XCTAssertTrue(retrieved.evidence.contains("Hands-on WMS experience in IFS and Pronto."))
     }
+
+    // MARK: - Runtime items
+
+    private func fillNewRuntimeItem(_ store: MatrixStore, id: String = "service.customer") {
+        store.addRuntimeItem()
+        store.runtimeDraft.id = id
+        store.runtimeDraft.title = "Customer service"
+        store.runtimeDraft.category = "behavioural"
+        store.runtimeDraft.questionTypes = [.behavioural, .personalExperience]
+        store.runtimeDraft.topicsText = "customer service\nstock transfer"
+        store.runtimeDraft.aliasesText = "customer request"
+        store.runtimeDraft.priority = 60
+    }
+
+    private func loadPersistedMatrix(_ persistence: MatrixPersistence) throws -> EditableMatrixDocument {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(EditableMatrixDocument.self, from: Data(contentsOf: persistence.matrixURL))
+    }
+
+    func testAddRuntimeItemResetsCleanNewDraft() throws {
+        let (store, _, _) = try makeSeededStore()
+        store.selectRuntimeItem("warehouse.wms")
+        store.addRuntimeItem()
+        XCTAssertNil(store.selectedRuntimeItemID)
+        XCTAssertEqual(store.runtimeDraft, RuntimeItemDraft())
+        XCTAssertTrue(store.isRuntimeItemDraftClean)
+    }
+
+    func testSelectingRuntimeItemLoadsExactMetadata() throws {
+        let (store, _, _) = try makeSeededStore()
+        let item = try XCTUnwrap(store.runtimeItems.first { $0.id == "warehouse.wms" })
+        store.selectRuntimeItem(item.id)
+        XCTAssertEqual(store.runtimeDraft.id, item.id)
+        XCTAssertEqual(store.runtimeDraft.title, item.title)
+        XCTAssertEqual(store.runtimeDraft.questionTypes, Set(item.questionTypes))
+        XCTAssertEqual(store.runtimeDraft.topicsText, item.topics.joined(separator: "\n"))
+    }
+
+    func testRuntimeItemValidationLeavesMatrixAndKnowledgeUnchanged() throws {
+        let (store, _, knowledgeStore) = try makeSeededStore()
+        let before = store.matrix
+        let beforeItems = knowledgeStore.items
+        fillNewRuntimeItem(store, id: "Bad ID")
+        store.saveRuntimeItemAndGenerate()
+        XCTAssertEqual(store.matrix, before)
+        XCTAssertEqual(knowledgeStore.items, beforeItems)
+        XCTAssertEqual(store.lastError, "ID must be lowercase, start with a letter or number, contain only a-z, 0-9, dot, underscore, or hyphen, and be at most 200 characters.")
+    }
+
+    func testRuntimeItemRequiredFieldAndRangeValidation() throws {
+        let (store, _, _) = try makeSeededStore()
+        fillNewRuntimeItem(store)
+        store.runtimeDraft.title = " "
+        store.saveRuntimeItemAndGenerate()
+        XCTAssertEqual(store.lastError, "Title is required.")
+        store.runtimeDraft.title = "Customer service"
+        store.runtimeDraft.category = " "
+        store.saveRuntimeItemAndGenerate()
+        XCTAssertEqual(store.lastError, "Category is required.")
+        store.runtimeDraft.category = "behavioural"
+        store.runtimeDraft.questionTypes = []
+        store.saveRuntimeItemAndGenerate()
+        XCTAssertEqual(store.lastError, "Select at least one question type.")
+        store.runtimeDraft.questionTypes = [.behavioural]
+        store.runtimeDraft.priority = -1
+        store.saveRuntimeItemAndGenerate()
+        XCTAssertEqual(store.lastError, "Priority must be between 0 and 100.")
+        store.runtimeDraft.priority = 101
+        store.saveRuntimeItemAndGenerate()
+        XCTAssertEqual(store.lastError, "Priority must be between 0 and 100.")
+    }
+
+    func testRuntimeItemRejectsDuplicateIDTopicsAndAliases() throws {
+        let (store, _, _) = try makeSeededStore()
+        fillNewRuntimeItem(store, id: "warehouse.wms")
+        store.saveRuntimeItemAndGenerate()
+        XCTAssertEqual(store.lastError, "Runtime item 'warehouse.wms' already exists.")
+        fillNewRuntimeItem(store)
+        store.runtimeDraft.topicsText = "Customer service\ncustomer   service"
+        store.saveRuntimeItemAndGenerate()
+        XCTAssertEqual(store.lastError, "Topics contains duplicate entries.")
+        store.runtimeDraft.topicsText = "customer service"
+        store.runtimeDraft.aliasesText = "Request\nrequest"
+        store.saveRuntimeItemAndGenerate()
+        XCTAssertEqual(store.lastError, "Aliases contains duplicate entries.")
+    }
+
+    func testRuntimeItemCreationPersistsHotReloadsAndAppearsInSelectors() throws {
+        let (store, persistence, knowledgeStore) = try makeSeededStore()
+        fillNewRuntimeItem(store)
+        store.saveRuntimeItemAndGenerate()
+        let item = try XCTUnwrap(store.runtimeItems.first { $0.id == "service.customer" })
+        XCTAssertEqual(item.priority, 60)
+        XCTAssertEqual(store.selectedRuntimeItemID, item.id)
+        XCTAssertTrue(knowledgeStore.items.contains { $0.id == item.id })
+        let disk = try loadPersistedMatrix(persistence)
+        XCTAssertTrue(disk.runtimeItems.contains { $0.id == item.id })
+        XCTAssertTrue(RuntimeItemSelectorView.matches(item, query: "stock transfer"))
+    }
+
+    func testRuntimeItemEditKeepsIDFactsMappingsAndOrdering() throws {
+        let (store, persistence, knowledgeStore) = try makeSeededStore()
+        let beforeFacts = store.matrix.facts
+        let beforeOrder = store.runtimeItems.map(\.id)
+        store.selectRuntimeItem("planning.forecast-core")
+        store.runtimeDraft.id = "attempted.rename"
+        store.runtimeDraft.title = "Forecasting updated"
+        store.runtimeDraft.aliasesText = "demand plan"
+        store.saveRuntimeItemAndGenerate()
+        XCTAssertNil(store.lastError)
+        XCTAssertEqual(store.runtimeItems.map(\.id), beforeOrder)
+        XCTAssertEqual(store.matrix.facts, beforeFacts)
+        XCTAssertEqual(store.runtimeItems.first?.id, "planning.forecast-core")
+        XCTAssertEqual(store.runtimeItems.first?.title, "Forecasting updated")
+        XCTAssertTrue(knowledgeStore.items.contains { $0.id == "planning.forecast-core" && $0.title == "Forecasting updated" })
+        let disk = try loadPersistedMatrix(persistence)
+        XCTAssertEqual(disk.facts, beforeFacts)
+    }
+
+    func testProfileSelectorMetadataRefreshKeepsExistingIDs() throws {
+        let (store, _, _) = try makeSeededStore()
+        let before = InterviewProfileManagerView.profileItems(from: store.runtimeItems)
+        fillNewRuntimeItem(store)
+        store.saveRuntimeItemAndGenerate()
+        let after = InterviewProfileManagerView.profileItems(from: store.runtimeItems)
+        XCTAssertTrue(after.contains { $0.id == "service.customer" })
+        XCTAssertTrue(after.contains { $0.id == "planning.forecast-core" })
+        XCTAssertEqual(before.first { $0.id == "planning.forecast-core" }?.id, after.first { $0.id == "planning.forecast-core" }?.id)
+    }
+
+    func testFailedRuntimeItemPrevalidationAndPersistenceLeaveActiveKnowledgeUnchanged() throws {
+        let (store, persistence, knowledgeStore) = try makeSeededStore()
+        let beforeMatrix = store.matrix
+        let beforeItems = knowledgeStore.items
+        fillNewRuntimeItem(store)
+        store.prepareKnowledgeReload = { _ in throw KnowledgeStore.ReloadError.invalid("blocked") }
+        store.saveRuntimeItemAndGenerate()
+        XCTAssertEqual(store.matrix, beforeMatrix)
+        XCTAssertEqual(knowledgeStore.items, beforeItems)
+        store.prepareKnowledgeReload = { try knowledgeStore.prepareReload(from: $0) }
+        persistence.replaceItem = { _, _ in throw NSError(domain: "test", code: 1) }
+        store.saveRuntimeItemAndGenerate()
+        XCTAssertEqual(store.matrix, beforeMatrix)
+        XCTAssertEqual(knowledgeStore.items, beforeItems)
+    }
+
+    func testRuntimeDraftDirtyBlocksFactGenerationAndReferencePromotion() throws {
+        let (store, _, _) = try makeSeededStore()
+        store.selectRuntimeItem("warehouse.wms")
+        store.runtimeDraft.title = "Changed"
+        XCTAssertFalse(store.isRuntimeItemDraftClean)
+        XCTAssertFalse(store.isEditorClean)
+        XCTAssertFalse(store.canGenerate)
+        XCTAssertThrowsError(try store.promoteReference(
+            candidateItem: MatrixRuntimeItem(id: "new", title: "New", category: "cat", questionTypes: [.behavioural], topics: [], aliases: [], priority: 50),
+            candidateFacts: []
+        )) { error in
+            XCTAssertEqual(error as? MatrixPromotionError, .dirtyEditor)
+        }
+    }
+
+    func testFactAndRuntimeDraftsDoNotCommitEachOther() throws {
+        let (store, _, _) = try makeSeededStore()
+        store.addFact()
+        store.draftText = "Unsaved fact"
+        store.draftItemIDs = ["warehouse.wms"]
+        fillNewRuntimeItem(store)
+        store.saveRuntimeItemAndGenerate()
+        XCTAssertEqual(store.runtimeItems.count, 2)
+        XCTAssertEqual(store.facts.count, 1)
+        store.addFact()
+        store.draftText = "Another unsaved fact"
+        store.draftItemIDs = ["warehouse.wms"]
+        store.selectRuntimeItem("warehouse.wms")
+        store.runtimeDraft.title = "Unsaved runtime change"
+        store.generate()
+        XCTAssertEqual(store.facts.count, 1)
+        XCTAssertEqual(store.runtimeItems.first { $0.id == "warehouse.wms" }?.title, "WMS")
+    }
 }

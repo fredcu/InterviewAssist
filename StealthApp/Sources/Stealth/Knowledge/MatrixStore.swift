@@ -1,6 +1,18 @@
 import Foundation
 import Combine
 
+public struct RuntimeItemDraft: Equatable, Sendable {
+    public var id = ""
+    public var title = ""
+    public var category = ""
+    public var questionTypes: Set<QuestionType> = []
+    public var topicsText = ""
+    public var aliasesText = ""
+    public var priority = 50
+
+    public init() {}
+}
+
 /// Observable store backing the Knowledge Manager UI. Owns the editable Matrix and the
 /// current fact-editor draft; drives compilation, atomic persistence, and hot reload of
 /// the live `KnowledgeStore`. Does not own audio, mic, transcript, RealtimeClient, or hotkeys.
@@ -27,6 +39,11 @@ public final class MatrixStore: ObservableObject {
     @Published public var draftKind: KnowledgePayloadKind = .evidence
     @Published public var draftItemIDs: Set<String> = []
 
+    /// Runtime-item metadata draft. Existing IDs remain immutable; a blank selection
+    /// represents a new item until the first successful save.
+    @Published public var selectedRuntimeItemID: String?
+    @Published public var runtimeDraft = RuntimeItemDraft()
+
     private let persistence: MatrixPersistence
     private let compiler = MatrixCompiler()
     private let knowledgeStore: KnowledgeStore
@@ -52,7 +69,11 @@ public final class MatrixStore: ObservableObject {
     public var runtimeItems: [MatrixRuntimeItem] { matrix.runtimeItems }
 
     public var canGenerate: Bool {
-        !isMutating && (((!MatrixCompiler.normalizeFactText(draftText).isEmpty && !draftItemIDs.isEmpty) || isDirty))
+        !isMutating && isRuntimeItemDraftClean && (((!MatrixCompiler.normalizeFactText(draftText).isEmpty && !draftItemIDs.isEmpty) || isDirty))
+    }
+
+    public var canGenerateRuntimeItem: Bool {
+        !isMutating && isEditorDraftClean && !isDirty && !isRuntimeItemDraftClean
     }
 
     /// True if the fact-editor draft fields match their clean state (either matching the selected fact or empty).
@@ -73,7 +94,15 @@ public final class MatrixStore: ObservableObject {
 
     /// True if the Matrix editor is completely clean: not dirty and editor draft matches its clean source.
     public var isEditorClean: Bool {
-        !isDirty && isEditorDraftClean
+        !isDirty && isEditorDraftClean && isRuntimeItemDraftClean
+    }
+
+    public var isRuntimeItemDraftClean: Bool {
+        if let selectedRuntimeItemID {
+            guard let item = matrix.runtimeItems.first(where: { $0.id == selectedRuntimeItemID }) else { return false }
+            return runtimeDraft == Self.draft(from: item)
+        }
+        return runtimeDraft == RuntimeItemDraft()
     }
 
     public func addFact() {
@@ -93,6 +122,65 @@ public final class MatrixStore: ObservableObject {
         lastError = nil
     }
 
+    public func addRuntimeItem() {
+        selectedRuntimeItemID = nil
+        runtimeDraft = RuntimeItemDraft()
+        lastError = nil
+    }
+
+    public func selectRuntimeItem(_ id: String) {
+        guard let item = matrix.runtimeItems.first(where: { $0.id == id }) else { return }
+        selectedRuntimeItemID = id
+        runtimeDraft = Self.draft(from: item)
+        lastError = nil
+    }
+
+    /// Validates and atomically saves only the runtime-item metadata draft. Facts are
+    /// copied unchanged into the candidate Matrix and remain untouched on every path.
+    public func saveRuntimeItemAndGenerate() {
+        guard !isMutating else { return }
+        guard isEditorDraftClean && !isDirty else {
+            lastError = "Save or discard the current Verified Facts edit before generating runtime items."
+            return
+        }
+        isMutating = true
+        defer { isMutating = false }
+        lastError = nil
+
+        let item: MatrixRuntimeItem
+        do {
+            item = try validatedRuntimeItem()
+        } catch {
+            lastError = Self.message(for: error)
+            return
+        }
+
+        var candidate = matrix
+        if let selectedRuntimeItemID {
+            guard let index = candidate.runtimeItems.firstIndex(where: { $0.id == selectedRuntimeItemID }) else {
+                lastError = "Selected runtime item no longer exists."
+                return
+            }
+            candidate.runtimeItems[index] = item
+        } else {
+            candidate.runtimeItems.append(item)
+        }
+
+        do {
+            let document = try compiler.compile(candidate)
+            let prepared = try prepareKnowledgeReload(document)
+            try persistence.persistGeneration(matrix: candidate, document: document)
+            knowledgeStore.applyPreparedReload(prepared, source: "matrixHotReload")
+            matrix = candidate
+            selectedRuntimeItemID = item.id
+            runtimeDraft = Self.draft(from: item)
+            let factCount = candidate.facts.filter(\.isEnabled).count
+            statusMessage = "Generated successfully · \(document.items.count) runtime items · \(factCount) facts · knowledge reloaded"
+        } catch {
+            lastError = Self.message(for: error)
+        }
+    }
+
     /// Removes the fact from the in-memory Matrix immediately. The removal only reaches
     /// the persisted runtime knowledge once the user clicks Generate JSON.
     public func deleteFact(_ id: UUID) {
@@ -109,6 +197,10 @@ public final class MatrixStore: ObservableObject {
     /// runtime knowledge, and the user's draft are all left untouched.
     public func generate() {
         guard !isMutating else { return }
+        guard isRuntimeItemDraftClean else {
+            lastError = "Save or discard the current Runtime Items edit before generating facts."
+            return
+        }
         isMutating = true
         defer { isMutating = false }
         lastError = nil
@@ -247,6 +339,72 @@ public final class MatrixStore: ObservableObject {
             return description
         }
         return "\(error)"
+    }
+
+    private static func draft(from item: MatrixRuntimeItem) -> RuntimeItemDraft {
+        var draft = RuntimeItemDraft()
+        draft.id = item.id
+        draft.title = item.title
+        draft.category = item.category
+        draft.questionTypes = Set(item.questionTypes)
+        draft.topicsText = item.topics.joined(separator: "\n")
+        draft.aliasesText = item.aliases.joined(separator: "\n")
+        draft.priority = item.priority
+        return draft
+    }
+
+    private func validatedRuntimeItem() throws -> MatrixRuntimeItem {
+        let id = runtimeDraft.id.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = runtimeDraft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let category = runtimeDraft.category.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty else { throw RuntimeItemValidationError.idRequired }
+        guard id.count <= 200, id.range(of: "^[a-z0-9][a-z0-9._-]{0,199}$", options: .regularExpression) != nil else {
+            throw RuntimeItemValidationError.invalidID
+        }
+        if selectedRuntimeItemID == nil,
+           matrix.runtimeItems.contains(where: { $0.id == id }) || knowledgeStore.items.contains(where: { $0.id == id }) {
+            throw RuntimeItemValidationError.duplicateID(id)
+        }
+        guard !title.isEmpty else { throw RuntimeItemValidationError.titleRequired }
+        guard !category.isEmpty else { throw RuntimeItemValidationError.categoryRequired }
+        guard !runtimeDraft.questionTypes.isEmpty else { throw RuntimeItemValidationError.questionTypeRequired }
+        guard (0...100).contains(runtimeDraft.priority) else { throw RuntimeItemValidationError.invalidPriority }
+
+        let topics = try Self.parseLines(runtimeDraft.topicsText, field: "Topics")
+        let aliases = try Self.parseLines(runtimeDraft.aliasesText, field: "Aliases")
+        let original = selectedRuntimeItemID.flatMap { id in matrix.runtimeItems.first(where: { $0.id == id }) }
+        let questionTypes = original.map { Set($0.questionTypes) == runtimeDraft.questionTypes ? $0.questionTypes : QuestionType.allCases.filter(runtimeDraft.questionTypes.contains) }
+            ?? QuestionType.allCases.filter(runtimeDraft.questionTypes.contains)
+        return MatrixRuntimeItem(id: original?.id ?? id, title: title, category: category, questionTypes: questionTypes, topics: topics, aliases: aliases, priority: runtimeDraft.priority)
+    }
+
+    private static func parseLines(_ text: String, field: String) throws -> [String] {
+        let lines = text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        var seen = Set<String>()
+        for line in lines {
+            let normalized = TextNormalizer.normalize(line)
+            if !seen.insert(normalized).inserted { throw RuntimeItemValidationError.duplicateLine(field) }
+        }
+        return lines
+    }
+}
+
+public enum RuntimeItemValidationError: LocalizedError, Equatable {
+    case idRequired, invalidID, duplicateID(String), titleRequired, categoryRequired, questionTypeRequired, invalidPriority, duplicateLine(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .idRequired: return "Runtime item ID is required."
+        case .invalidID: return "ID must be lowercase, start with a letter or number, contain only a-z, 0-9, dot, underscore, or hyphen, and be at most 200 characters."
+        case .duplicateID(let id): return "Runtime item '\(id)' already exists."
+        case .titleRequired: return "Title is required."
+        case .categoryRequired: return "Category is required."
+        case .questionTypeRequired: return "Select at least one question type."
+        case .invalidPriority: return "Priority must be between 0 and 100."
+        case .duplicateLine(let field): return "\(field) contains duplicate entries."
+        }
     }
 }
 
