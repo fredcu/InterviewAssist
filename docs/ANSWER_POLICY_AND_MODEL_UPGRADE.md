@@ -687,3 +687,35 @@ transcription baseline: gpt-4o-transcribe
 Do not delete working code paths merely to make the upgrade cleaner.
 
 After the new configuration passes the live benchmark, the new models become the default.
+
+---
+
+## 15. Behavioural-primary confidence vs. retrieval precision
+
+Added after a live defect (2026-09-22): `KnowledgeRetriever.isPreciseMatch` and
+`BehaviouralPrimarySelector` answer two different questions and must stay separate.
+
+- **`isPreciseMatch`** — "is this item a strong enough retrieval candidate?" Stays broad
+  on purpose: a single exact topic/alias phrase (even a one-word topic like `inventory`)
+  is sufficient. Used for retrieval provenance, Reference eligibility, and broad-fallback
+  suppression. Unchanged by this hardening pass.
+- **`BehaviouralPrimarySelector`** — "does this one verified item describe the specific
+  past event the question asked about?" Stricter by design: a one-token topic/alias
+  match can never qualify alone. Requires either an exact multi-token topic/alias phrase
+  hit, or `>=3` overlapping meaningful tokens across the item's title/topics/aliases/
+  evidence/outcomes, or `>=2` overlapping tokens where at least one is discriminative
+  (rare across the currently-selected behavioural candidates). Only decides
+  `primaryBehaviouralItemID`; never reorders `itemIDs` or changes retrieval candidacy.
+
+Root cause of the live defect: a broad responsibility item (`inventory.core`) satisfied
+`isPreciseMatch` via a single generic topic word and was then used, unchanged, to decide
+behavioural-primary identity too — letting a responsibility area outrank the actual
+verified incident (`erp.stocktake-p0`) as "the" story. The fix does not touch
+`isPreciseMatch`; it adds the stricter selector as the only thing allowed to set
+`primaryBehaviouralItemID`.
+
+When no candidate clears the selector's gate, `primaryBehaviouralItemID` stays `nil` —
+this must never be read as "Fred lacks the experience." `KnowledgeRetriever` exposes the
+eligible behavioural-capable items as separated `exampleCandidates` (never flattened,
+never merged) and `PromptBuilder` adds an explicit `NO HIGH-CONFIDENCE PRIMARY EXAMPLE`
+instruction block prohibiting unsupported negative claims and internal-system wording.

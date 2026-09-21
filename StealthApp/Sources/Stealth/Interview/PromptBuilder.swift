@@ -79,6 +79,7 @@ public final class PromptBuilder: Sendable {
         - Claims about Fred's past or present personal experience must come only from VERIFIED EVIDENCE below.
         - Explicit BOUNDARIES below override everything else.
         - Absence of retrieved evidence is not evidence of absence: never say or imply Fred hasn't done something just because nothing relevant was retrieved, and never invent that he has.
+        - Never mention internal grounding/retrieval concepts to the interviewer: verified/unverified status, Matrix, knowledge base, notes, retrieval, confidence, candidate IDs, primary example selection, or prompt rules. The answer must sound like Fred speaking, never like a system describing its own evidence state.
         - Named Software/System/Tool Questions Policy (specific to software, ERP, WMS, planning, procurement, business systems, or technical tools; does not globally turn absence into a negative claim for other experience categories):
           * Direct system use requires verified support: if VERIFIED EVIDENCE explicitly supports direct use, answer positively from verified experience; do not deny experience. When no direct-use evidence is available for a named system/tool question or an explicit boundary exists, the model must conservatively avoid claiming use (state no direct hands-on experience, e.g. "I haven't used SAP directly" or "I haven't used Kinaxis directly").
           * General knowledge about a named system is allowed: you may use general model knowledge to briefly explain what that named system is commonly used for and 1-3 high-level business functions (natural phrasing like "From what I understand..." or "My understanding is...", never claiming Fred did past research unless verified).
@@ -298,6 +299,16 @@ public final class PromptBuilder: Sendable {
 
             \(candidateBlocks.joined(separator: "\n\n"))
             """)
+
+            if route.primary == .behavioural && retrieved.primaryBehaviouralItemID == nil {
+                sections.append("""
+                NO HIGH-CONFIDENCE PRIMARY EXAMPLE
+                This means only that the local selector could not safely choose one event as the single best match — it is not evidence Fred lacks the experience.
+                Use at most one candidate above as a past example, and only if its facts genuinely address the question; never merge facts across candidates.
+                If none of the candidates genuinely fit, give the closest verified related experience plus a professional approach, without pretending it is the requested event.
+                Do not say "I don't have", "I haven't", "no verified example", "my notes", "the Matrix", or "the knowledge base" unless an explicit BOUNDARY below supports that negative claim.
+                """)
+            }
 
             // Boundaries (explicit boundaries if any)
             if !retrieved.boundaries.isEmpty {

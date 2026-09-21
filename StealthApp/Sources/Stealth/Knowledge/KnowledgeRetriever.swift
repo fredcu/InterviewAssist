@@ -292,6 +292,7 @@ public final class KnowledgeRetriever: Sendable {
             from items: [KnowledgeItem],
             provenance: RetrievalProvenance = RetrievalProvenance(origin: .selected, hasPreciseVerifiedMatch: false, hasExplicitBoundaryTrigger: false),
             primaryBehaviouralItemID: String? = nil,
+            exampleCandidates overrideExampleCandidates: [RetrievedExampleCandidate]? = nil,
             previousSpokenAnswer: String? = nil
         ) -> RetrievedKnowledge {
             var itemIDs = [String]()
@@ -302,6 +303,7 @@ public final class KnowledgeRetriever: Sendable {
             let selectedItems = items
                 .filter { !$0.isBoundary && $0.id != profileFallbackItemID }
                 .map { RetrievedExampleCandidate(item: $0) }
+            let exampleCandidates = overrideExampleCandidates ?? []
             var hardBoundaries = [String]()
 
             var seenEvidence = Set<String>()
@@ -377,6 +379,7 @@ public final class KnowledgeRetriever: Sendable {
                 selectedItems: selectedItems,
                 hardBoundaries: hardBoundaries,
                 primaryBehaviouralItemID: primaryBehaviouralItemID,
+                exampleCandidates: exampleCandidates,
                 previousSpokenAnswer: previousSpokenAnswer,
                 provenance: provenance
             )
@@ -782,6 +785,7 @@ public final class KnowledgeRetriever: Sendable {
                     boundariesCount: fallback.boundaries.count,
                     durationMs: durationMs
                 )
+                InterviewDiagnostics.logBehaviouralPrimary(itemID: nil, phraseHits: 0, discriminativeOverlap: 0, totalOverlap: 0)
                 return fallback
             }
 
@@ -912,24 +916,57 @@ public final class KnowledgeRetriever: Sendable {
         }
         let hasExplicitBoundaryTrigger = !forceIncludedIDs.isEmpty
 
+        // Behavioural-primary eligibility pool: candidates already selected by normal
+        // retrieval (finalItems, in that order) that are behavioural-capable, non-boundary,
+        // and carry actual evidence/outcomes. Priority, profile boost, and route score
+        // already shaped `finalItems`'s order — they play no further role in deciding
+        // event identity below.
+        let behaviouralEligiblePool: [KnowledgeItem] = route.primary == .behavioural
+            ? finalItems.filter { item in
+                item.id != profileFallbackItemID
+                && !isBoundary(item)
+                && item.questionTypes.contains(.behavioural)
+                && (!item.evidence.isEmpty || !item.outcomes.isEmpty)
+            }
+            : []
+
+        // Retrieval precision (`isPreciseMatch` above) answers "is this a useful
+        // candidate at all?" and stays broad on purpose. Behavioural-primary confidence
+        // answers a stricter question — "does this one item describe THE specific event
+        // the question asked about?" — via `BehaviouralPrimarySelector`, so a single
+        // generic topic token (e.g. "inventory") can never alone crown a broad
+        // responsibility item as the primary past-event story.
+        let behaviouralOutcome: BehaviouralPrimarySelector.Outcome = route.primary == .behavioural
+            ? BehaviouralPrimarySelector.select(
+                candidates: behaviouralEligiblePool,
+                query: BehaviouralPrimarySelector.Query(norm: normQuestion, tokens: questionTokens),
+                subqueries: subqueryData.map { BehaviouralPrimarySelector.Query(norm: $0.norm, tokens: $0.tokens) }
+            )
+            : .none
+        let primaryBehaviouralItemID = behaviouralOutcome.itemID
+
+        // A confirmed behavioural primary is, by construction, at least as specific as
+        // `isPreciseMatch` requires — this only strengthens the derived flag that gates
+        // exposing PRIMARY VERIFIED EXAMPLE; it does not alter `isPreciseMatch` itself.
         let finalProvenance = RetrievalProvenance(
             origin: .selected,
-            hasPreciseVerifiedMatch: hasPreciseVerifiedMatch,
+            hasPreciseVerifiedMatch: hasPreciseVerifiedMatch || primaryBehaviouralItemID != nil,
             hasExplicitBoundaryTrigger: hasExplicitBoundaryTrigger
         )
 
-        let primaryBehaviouralItemID = route.primary == .behavioural
-            ? finalItems.first { item in
-                guard item.id != profileFallbackItemID, !isBoundary(item) else { return false }
-                guard !item.evidence.isEmpty || !item.outcomes.isEmpty else { return false }
-                guard let scored = scoredItemsByID[item.id] else { return false }
-                return isPreciseMatch(scored: scored)
-            }?.id
+        // No high-confidence primary for a behavioural question: never fall back to
+        // flattened, mergeable evidence. Expose the eligible items as separated
+        // candidate blocks instead (same shape PromptBuilder already uses for grouped
+        // fallbacks), so the model can use at most one and never blend facts across them.
+        let noPrimaryExampleCandidates: [RetrievedExampleCandidate]? = (route.primary == .behavioural && primaryBehaviouralItemID == nil && !behaviouralEligiblePool.isEmpty)
+            ? behaviouralEligiblePool.map { RetrievedExampleCandidate(item: $0) }
             : nil
+
         let result = buildRetrievedKnowledge(
             from: finalItems,
             provenance: finalProvenance,
-            primaryBehaviouralItemID: primaryBehaviouralItemID
+            primaryBehaviouralItemID: primaryBehaviouralItemID,
+            exampleCandidates: noPrimaryExampleCandidates
         )
 
         let endTime = DispatchTime.now()
@@ -941,6 +978,15 @@ public final class KnowledgeRetriever: Sendable {
             boundariesCount: result.boundaries.count,
             durationMs: durationMs
         )
+
+        if route.primary == .behavioural {
+            InterviewDiagnostics.logBehaviouralPrimary(
+                itemID: behaviouralOutcome.itemID,
+                phraseHits: behaviouralOutcome.phraseHits,
+                discriminativeOverlap: behaviouralOutcome.discriminativeOverlap,
+                totalOverlap: behaviouralOutcome.totalOverlap
+            )
+        }
 
         return result
     }

@@ -669,4 +669,80 @@ final class PromptBuilderTests: XCTestCase {
         XCTAssertTrue(request.instructions.contains("continue that same verified candidate without switching candidates"))
         XCTAssertTrue(request.instructions.contains("never combine facts across candidates into one event"))
     }
+
+    // MARK: - Behavioural-primary reliability hardening (see next-execute-prompt.md)
+
+    func testBehaviouralNoPrimaryPromptForbidsUnsupportedNegativeClaims() {
+        let question = AssembledQuestion(
+            text: "Tell me about a time you dealt with an inventory challenge.",
+            lineCount: 1,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = QuestionRoute(primary: .behavioural)
+        let candidate = RetrievedExampleCandidate(
+            itemID: "inventory.broad-responsibility",
+            title: "Inventory Operations Oversight",
+            category: "erp",
+            evidence: ["Owned inventory accuracy targets across three warehouses."],
+            outcomes: [],
+            boundaries: [],
+            bridges: []
+        )
+        let retrieved = RetrievedKnowledge(
+            itemIDs: [candidate.itemID],
+            evidence: [],
+            outcomes: [],
+            boundaries: [],
+            bridges: [],
+            primaryBehaviouralItemID: nil,
+            exampleCandidates: [candidate]
+        )
+
+        let request = builder.buildRequest(question: question, route: route, retrieved: retrieved)
+
+        XCTAssertTrue(request.inputText.contains("VERIFIED EXAMPLE CANDIDATES"))
+        XCTAssertTrue(request.inputText.contains("NO HIGH-CONFIDENCE PRIMARY EXAMPLE"))
+        XCTAssertTrue(request.inputText.contains("not evidence Fred lacks the experience"))
+        XCTAssertTrue(request.inputText.contains("never merge facts across candidates"))
+        XCTAssertTrue(request.instructions.contains("Never mention internal grounding/retrieval concepts"))
+    }
+
+    func testBehaviouralNoPrimaryStillExposesExplicitBoundary() {
+        let question = AssembledQuestion(
+            text: "Have you ever led a SAP implementation end to end?",
+            lineCount: 1,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = QuestionRoute(primary: .behavioural)
+        let candidate = RetrievedExampleCandidate(
+            itemID: "erp.systems.core",
+            title: "ERP Systems Experience",
+            category: "erp",
+            evidence: ["Worked extensively with Pronto and IFS."],
+            outcomes: [],
+            boundaries: [],
+            bridges: []
+        )
+        let retrieved = RetrievedKnowledge(
+            itemIDs: [candidate.itemID],
+            evidence: [],
+            outcomes: [],
+            boundaries: ["No hands-on SAP experience."],
+            bridges: [],
+            primaryBehaviouralItemID: nil,
+            exampleCandidates: [candidate]
+        )
+
+        let request = builder.buildRequest(question: question, route: route, retrieved: retrieved)
+
+        // Explicit verified negative boundaries must still reach the model even when the
+        // no-high-confidence-primary rule is also present — boundary truth overrides the
+        // no-negative-inference rule, it doesn't get suppressed by it.
+        XCTAssertTrue(request.inputText.contains("No hands-on SAP experience."))
+        XCTAssertTrue(request.inputText.contains("NO HIGH-CONFIDENCE PRIMARY EXAMPLE"))
+    }
 }
