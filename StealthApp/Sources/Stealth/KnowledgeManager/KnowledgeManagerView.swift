@@ -11,6 +11,11 @@ public enum KnowledgeManagerSection: String, CaseIterable, Identifiable {
 
 /// Knowledge Manager: maintain verified interview facts and browse/manage preparation references.
 struct KnowledgeManagerView: View {
+    enum RuntimeItemNavigation: Equatable {
+        case add
+        case select(String)
+    }
+
     @ObservedObject var store: MatrixStore
     @ObservedObject var referenceStore: ReferenceStore
     var knowledgeStore: KnowledgeStore?
@@ -20,6 +25,11 @@ struct KnowledgeManagerView: View {
     @State private var factSearchText: String = ""
     @State private var runtimeItemSearchText: String = ""
     @State private var factPendingDelete: MatrixFact?
+    @State private var pendingRuntimeItemNavigation: RuntimeItemNavigation?
+
+    static func requiresRuntimeItemDiscardConfirmation(isDraftClean: Bool) -> Bool {
+        !isDraftClean
+    }
 
     @MainActor
     init(
@@ -110,10 +120,10 @@ struct KnowledgeManagerView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 TextField("Search runtime items…", text: $runtimeItemSearchText)
                                     .textFieldStyle(.roundedBorder)
-                                Button("+ Add Runtime Item") { store.addRuntimeItem() }
+                                Button("+ Add Runtime Item") { requestRuntimeItemNavigation(.add) }
                                 List(filteredRuntimeItems, selection: Binding(
                                     get: { store.selectedRuntimeItemID },
-                                    set: { if let id = $0 { store.selectRuntimeItem(id) } }
+                                    set: { if let id = $0 { requestRuntimeItemNavigation(.select(id)) } }
                                 )) { item in
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(item.id).font(.system(.caption, design: .monospaced))
@@ -162,6 +172,35 @@ struct KnowledgeManagerView: View {
             Button("Cancel", role: .cancel) { factPendingDelete = nil }
         } message: { _ in
             Text("This will remove it from the generated runtime knowledge after generation.")
+        }
+        .alert(
+            "Discard unsaved Runtime Item changes?",
+            isPresented: Binding(
+                get: { pendingRuntimeItemNavigation != nil },
+                set: { if !$0 { pendingRuntimeItemNavigation = nil } }
+            )
+        ) {
+            Button("Discard", role: .destructive) {
+                if let navigation = pendingRuntimeItemNavigation { performRuntimeItemNavigation(navigation) }
+                pendingRuntimeItemNavigation = nil
+            }
+            Button("Cancel", role: .cancel) { pendingRuntimeItemNavigation = nil }
+        }
+    }
+
+    private func requestRuntimeItemNavigation(_ navigation: RuntimeItemNavigation) {
+        if case .select(let id) = navigation, id == store.selectedRuntimeItemID { return }
+        if Self.requiresRuntimeItemDiscardConfirmation(isDraftClean: store.isRuntimeItemDraftClean) {
+            pendingRuntimeItemNavigation = navigation
+        } else {
+            performRuntimeItemNavigation(navigation)
+        }
+    }
+
+    private func performRuntimeItemNavigation(_ navigation: RuntimeItemNavigation) {
+        switch navigation {
+        case .add: store.addRuntimeItem()
+        case .select(let id): store.selectRuntimeItem(id)
         }
     }
 }

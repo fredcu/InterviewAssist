@@ -76,6 +76,17 @@ public final class MatrixStore: ObservableObject {
         !isMutating && isEditorDraftClean && !isDirty && !isRuntimeItemDraftClean
     }
 
+    public var factGenerationBlockerMessage: String? {
+        let hasFactChanges = (!MatrixCompiler.normalizeFactText(draftText).isEmpty && !draftItemIDs.isEmpty) || isDirty
+        guard !isMutating, hasFactChanges, !isRuntimeItemDraftClean else { return nil }
+        return "Unsaved changes exist in Runtime Items. Save or discard them before generating Verified Facts."
+    }
+
+    public var runtimeItemGenerationBlockerMessage: String? {
+        guard !isMutating, !isRuntimeItemDraftClean, !isEditorDraftClean || isDirty else { return nil }
+        return "Unsaved changes exist in Verified Facts. Save or discard them before generating Runtime Items."
+    }
+
     /// True if the fact-editor draft fields match their clean state (either matching the selected fact or empty).
     public var isEditorDraftClean: Bool {
         if let selectedFactID {
@@ -354,7 +365,7 @@ public final class MatrixStore: ObservableObject {
     }
 
     private func validatedRuntimeItem() throws -> MatrixRuntimeItem {
-        let id = runtimeDraft.id.trimmingCharacters(in: .whitespacesAndNewlines)
+        let id = runtimeDraft.id
         let title = runtimeDraft.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let category = runtimeDraft.category.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !id.isEmpty else { throw RuntimeItemValidationError.idRequired }

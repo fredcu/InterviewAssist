@@ -237,6 +237,46 @@ final class MatrixStoreTests: XCTestCase {
         XCTAssertEqual(store.runtimeDraft.topicsText, item.topics.joined(separator: "\n"))
     }
 
+    func testDirtyRuntimeNavigationCancelPreservesDraftExactly() throws {
+        let (store, _, _) = try makeSeededStore()
+        store.selectRuntimeItem("warehouse.wms")
+        store.runtimeDraft.title = "Unsaved title"
+        store.runtimeDraft.topicsText = "unsaved topic"
+        let selected = store.selectedRuntimeItemID
+        let draft = store.runtimeDraft
+
+        XCTAssertTrue(KnowledgeManagerView.requiresRuntimeItemDiscardConfirmation(isDraftClean: store.isRuntimeItemDraftClean))
+        // Cancel performs no store transition.
+        XCTAssertEqual(store.selectedRuntimeItemID, selected)
+        XCTAssertEqual(store.runtimeDraft, draft)
+    }
+
+    func testDiscardThenSelectLoadsTargetAndDiscardThenAddResetsCleanDraft() throws {
+        let (store, _, _) = try makeSeededStore()
+        store.selectRuntimeItem("warehouse.wms")
+        store.runtimeDraft.title = "Discard me"
+        XCTAssertFalse(store.isRuntimeItemDraftClean)
+
+        store.selectRuntimeItem("planning.forecast-core")
+        XCTAssertEqual(store.selectedRuntimeItemID, "planning.forecast-core")
+        XCTAssertEqual(store.runtimeDraft.title, "Forecasting")
+        XCTAssertTrue(store.isRuntimeItemDraftClean)
+
+        store.runtimeDraft.title = "Discard again"
+        store.addRuntimeItem()
+        XCTAssertNil(store.selectedRuntimeItemID)
+        XCTAssertEqual(store.runtimeDraft, RuntimeItemDraft())
+        XCTAssertTrue(store.isRuntimeItemDraftClean)
+    }
+
+    func testCleanRuntimeNavigationNeedsNoConfirmation() throws {
+        let (store, _, _) = try makeSeededStore()
+        store.selectRuntimeItem("warehouse.wms")
+        XCTAssertFalse(KnowledgeManagerView.requiresRuntimeItemDiscardConfirmation(isDraftClean: store.isRuntimeItemDraftClean))
+        store.selectRuntimeItem("planning.forecast-core")
+        XCTAssertEqual(store.selectedRuntimeItemID, "planning.forecast-core")
+    }
+
     func testRuntimeItemValidationLeavesMatrixAndKnowledgeUnchanged() throws {
         let (store, _, knowledgeStore) = try makeSeededStore()
         let before = store.matrix
@@ -246,6 +286,56 @@ final class MatrixStoreTests: XCTestCase {
         XCTAssertEqual(store.matrix, before)
         XCTAssertEqual(knowledgeStore.items, beforeItems)
         XCTAssertEqual(store.lastError, "ID must be lowercase, start with a letter or number, contain only a-z, 0-9, dot, underscore, or hyphen, and be at most 200 characters.")
+    }
+
+    func testNewRuntimeItemIDRejectsWhitespaceUppercasePunctuationAndLengthWithoutRewriting() throws {
+        let (store, _, _) = try makeSeededStore()
+        let invalidIDs = [
+            " service.customer",
+            "service.customer ",
+            "service customer",
+            "Service.customer",
+            "service/customer",
+            String(repeating: "a", count: 201)
+        ]
+        for id in invalidIDs {
+            fillNewRuntimeItem(store, id: id)
+            store.saveRuntimeItemAndGenerate()
+            XCTAssertEqual(store.lastError, "ID must be lowercase, start with a letter or number, contain only a-z, 0-9, dot, underscore, or hyphen, and be at most 200 characters.")
+            XCTAssertEqual(store.runtimeDraft.id, id)
+        }
+
+        fillNewRuntimeItem(store, id: "")
+        store.saveRuntimeItemAndGenerate()
+        XCTAssertEqual(store.lastError, "Runtime item ID is required.")
+        XCTAssertEqual(store.runtimeDraft.id, "")
+    }
+
+    func testNewRuntimeItemAcceptsValidTwoHundredCharacterID() throws {
+        let (store, _, _) = try makeSeededStore()
+        let id = String(repeating: "a", count: 200)
+        fillNewRuntimeItem(store, id: id)
+        store.saveRuntimeItemAndGenerate()
+        XCTAssertNil(store.lastError)
+        XCTAssertTrue(store.runtimeItems.contains { $0.id == id })
+    }
+
+    func testNewRuntimeItemRejectsActiveKnowledgeStoreCollision() throws {
+        let (store, _, knowledgeStore) = try makeSeededStore()
+        let activeOnly = KnowledgeItem(
+            id: "active.only", title: "Active only", category: "test",
+            questionTypes: [.behavioural], topics: [], aliases: [], evidence: [], outcomes: [], boundaries: [], bridges: [], priority: 50
+        )
+        let activeDocument = KnowledgeDocument(
+            schemaVersion: KnowledgeStore.currentSchemaVersion,
+            generatedFrom: "test",
+            items: knowledgeStore.items + [activeOnly]
+        )
+        try knowledgeStore.reload(from: activeDocument)
+        fillNewRuntimeItem(store, id: "active.only")
+        store.saveRuntimeItemAndGenerate()
+        XCTAssertEqual(store.lastError, "Runtime item 'active.only' already exists.")
+        XCTAssertEqual(store.runtimeDraft.id, "active.only")
     }
 
     func testRuntimeItemRequiredFieldAndRangeValidation() throws {
@@ -358,6 +448,24 @@ final class MatrixStoreTests: XCTestCase {
         )) { error in
             XCTAssertEqual(error as? MatrixPromotionError, .dirtyEditor)
         }
+    }
+
+    func testCrossEditorBlockerMessagesAreDerivedWithoutOverwritingErrors() throws {
+        let (store, _, _) = try makeSeededStore()
+        store.addFact()
+        store.draftText = "Ready fact"
+        store.draftItemIDs = ["warehouse.wms"]
+        store.selectRuntimeItem("warehouse.wms")
+        store.runtimeDraft.title = "Unsaved runtime title"
+        XCTAssertEqual(store.factGenerationBlockerMessage, "Unsaved changes exist in Runtime Items. Save or discard them before generating Verified Facts.")
+
+        store.selectRuntimeItem("warehouse.wms")
+        store.addFact()
+        store.draftText = "Unsaved fact"
+        store.draftItemIDs = ["warehouse.wms"]
+        store.runtimeDraft.title = "Unsaved runtime title"
+        XCTAssertEqual(store.runtimeItemGenerationBlockerMessage, "Unsaved changes exist in Verified Facts. Save or discard them before generating Runtime Items.")
+        XCTAssertNil(store.lastError)
     }
 
     func testFactAndRuntimeDraftsDoNotCommitEachOther() throws {

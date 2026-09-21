@@ -39,6 +39,11 @@ struct FactEditorView: View {
                 }
             }
 
+            if let blocker = store.factGenerationBlockerMessage {
+                Text(blocker)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
             Divider()
             HStack {
                 Button("Delete", role: .destructive, action: onDeleteRequested)

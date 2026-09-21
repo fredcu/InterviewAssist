@@ -220,6 +220,64 @@ final class KnowledgeRetrieverTests: XCTestCase {
         XCTAssertTrue(hasDefectRecord, "Expected serial-truncation or negative-stock in \(retrieved.itemIDs)")
     }
 
+    func testSyntheticWACustomerTransferWinsUrgentCustomerQuestionWithoutHijackingSystemDefect() throws {
+        let waEvidence = [
+            "A WA customer urgently needed a machine.",
+            "WA had no available stock.",
+            "Stock and material availability was checked across the network.",
+            "An interstate transfer and dispatch solution was coordinated.",
+            "The machine arrived before the required date and the customer opening remained on time."
+        ]
+        let waItem = MatrixRuntimeItem(
+            id: "behavioural.wa-customer-transfer",
+            title: "Urgent WA Customer Interstate Stock Transfer",
+            category: "behavioural",
+            questionTypes: [.behavioural, .personalExperience],
+            topics: [
+                "urgent customer requirement", "customer service", "stock shortage", "interstate stock transfer",
+                "material availability", "warehouse coordination", "inventory", "service support"
+            ],
+            aliases: [
+                "urgent customer request", "urgent customer need", "customer requirement", "customer service example",
+                "no stock available", "interstate transfer", "stock transfer", "urgent material request"
+            ],
+            priority: 60
+        )
+        let stocktake = MatrixRuntimeItem(
+            id: "erp.stocktake-p0", title: "Stocktake P0 Recovery", category: "behavioural",
+            questionTypes: [.behavioural, .personalExperience], topics: ["inventory", "stocktake", "warehouse coordination"],
+            aliases: ["stock issue", "inventory incident"], priority: 90
+        )
+        let systemDefect = MatrixRuntimeItem(
+            id: "erp.transaction-defect", title: "System Transaction Defect", category: "behavioural",
+            questionTypes: [.behavioural, .personalExperience], topics: ["system transaction defect", "ERP defect"],
+            aliases: ["transaction issue", "system defect"], priority: 50
+        )
+        let matrix = EditableMatrixDocument(
+            runtimeItems: [stocktake, waItem, systemDefect],
+            facts: waEvidence.map { MatrixFact(text: $0, kind: .evidence, itemIDs: [waItem.id]) } + [
+                MatrixFact(text: "Resolved a stocktake P0 discrepancy.", kind: .evidence, itemIDs: [stocktake.id]),
+                MatrixFact(text: "Found and resolved a system transaction defect.", kind: .evidence, itemIDs: [systemDefect.id])
+            ]
+        )
+        let data = try JSONEncoder().encode(MatrixCompiler().compile(matrix))
+        let syntheticRetriever = KnowledgeRetriever(store: KnowledgeStore(jsonData: data))
+
+        let urgentText = "Tell me about a time when you had to respond to an urgent customer requirement."
+        let urgentQuestion = AssembledQuestion(text: urgentText, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let urgentResult = syntheticRetriever.retrieve(question: urgentQuestion, route: router.classify(urgentText))
+        XCTAssertEqual(urgentResult.provenance.origin, .selected)
+        XCTAssertTrue(urgentResult.provenance.hasPreciseVerifiedMatch)
+        XCTAssertTrue(urgentResult.itemIDs.contains(waItem.id), "Expected WA item over competing P0 fixture: \(urgentResult.itemIDs)")
+        XCTAssertTrue(waEvidence.allSatisfy(urgentResult.evidence.contains))
+
+        let defectText = "Tell me about a time you found a system transaction defect."
+        let defectQuestion = AssembledQuestion(text: defectText, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let defectResult = syntheticRetriever.retrieve(question: defectQuestion, route: router.classify(defectText))
+        XCTAssertTrue(defectResult.itemIDs.contains(systemDefect.id), "Expected system incident: \(defectResult.itemIDs)")
+        XCTAssertFalse(defectResult.itemIDs.contains(waItem.id), "WA item must not be priority-forced into unrelated defect retrieval")
+    }
+
     func testWMSRetrieval() {
         let text = "What WMS have you used?"
         let question = AssembledQuestion(
@@ -1054,4 +1112,3 @@ final class KnowledgeRetrieverTests: XCTestCase {
         XCTAssertEqual(erpRetrieved.provenance, erpRetrievedAgain.provenance)
     }
 }
-

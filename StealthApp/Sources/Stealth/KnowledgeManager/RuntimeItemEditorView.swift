@@ -55,6 +55,11 @@ struct RuntimeItemEditorView: View {
                 }
             }
 
+            if let blocker = store.runtimeItemGenerationBlockerMessage {
+                Text(blocker)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
             Divider()
             HStack {
                 if isExisting {
