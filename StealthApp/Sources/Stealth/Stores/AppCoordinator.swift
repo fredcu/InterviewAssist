@@ -746,6 +746,7 @@ final class AppCoordinator: ObservableObject {
                     exampleCandidateIDs: exampleIDs,
                     isGroupedCandidates: isGrouped,
                     boundaryItemIDs: boundaryIDs,
+                    primaryBehaviouralItemID: retrieved.primaryBehaviouralItemID,
                     completedAnswerText: nil
                 )
             )

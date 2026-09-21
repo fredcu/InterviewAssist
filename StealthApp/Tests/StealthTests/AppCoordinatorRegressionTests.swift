@@ -530,6 +530,26 @@ final class AppCoordinatorRegressionTests: XCTestCase {
         XCTAssertNotNil(coordinator.debugPreviousRetrievalContext)
     }
 
+    func testPreciseBehaviouralFollowUpKeepsOnlyPrimaryEvent() {
+        let t0 = Date()
+        coordinator.debugSetPreviousRetrievalContext(
+            PreviousRetrievalContext(
+                itemIDs: ["erp.stocktake-p0", "erp.serial-truncation"],
+                route: QuestionRoute(primary: .behavioural),
+                questionText: "Tell me about a critical inventory system issue.",
+                primaryBehaviouralItemID: "erp.stocktake-p0",
+                completedAnswerText: "I recommended immediate P0 escalation and managed the operational contingency."
+            )
+        )
+        coordinator.transcript.commit("What was the outcome?", speaker: .them, now: t0)
+        coordinator.requestSuggestion(mode: .reply)
+
+        XCTAssertEqual(coordinator.debugPendingRetrievalContext?.primaryBehaviouralItemID, "erp.stocktake-p0")
+        XCTAssertTrue(coordinator.debugLastAnswerRequest?.inputText.contains("PREVIOUS SPOKEN ANSWER") == true)
+        XCTAssertTrue(coordinator.debugLastAnswerRequest?.inputText.contains("PRIMARY VERIFIED EXAMPLE") == true)
+        XCTAssertFalse(coordinator.debugLastAnswerRequest?.inputText.contains("end-to-end serial traceability") == true)
+    }
+
     func testExplicitBoundaryOverridesPriorRetrievalContext() {
         let t0 = Date()
         coordinator.transcript.commit("Tell me about a system issue you identified and resolved.", speaker: .them, now: t0)

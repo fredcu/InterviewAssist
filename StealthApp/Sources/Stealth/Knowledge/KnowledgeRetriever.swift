@@ -290,13 +290,19 @@ public final class KnowledgeRetriever: Sendable {
         // fallback/augmentation paths so they can never diverge in behavior.
         func buildRetrievedKnowledge(
             from items: [KnowledgeItem],
-            provenance: RetrievalProvenance = RetrievalProvenance(origin: .selected, hasPreciseVerifiedMatch: false, hasExplicitBoundaryTrigger: false)
+            provenance: RetrievalProvenance = RetrievalProvenance(origin: .selected, hasPreciseVerifiedMatch: false, hasExplicitBoundaryTrigger: false),
+            primaryBehaviouralItemID: String? = nil,
+            previousSpokenAnswer: String? = nil
         ) -> RetrievedKnowledge {
             var itemIDs = [String]()
             var evidenceList = [String]()
             var outcomesList = [String]()
             var boundariesList = [String]()
             var bridgesList = [String]()
+            let selectedItems = items
+                .filter { !$0.isBoundary && $0.id != profileFallbackItemID }
+                .map { RetrievedExampleCandidate(item: $0) }
+            var hardBoundaries = [String]()
 
             var seenEvidence = Set<String>()
             var seenOutcomes = Set<String>()
@@ -346,6 +352,9 @@ public final class KnowledgeRetriever: Sendable {
                         seenBoundaries.insert(boundary)
                         boundariesList.append(boundary)
                     }
+                    if item.isBoundary && !hardBoundaries.contains(boundary) {
+                        hardBoundaries.append(boundary)
+                    }
                 }
 
                 for bridge in item.bridges {
@@ -365,6 +374,10 @@ public final class KnowledgeRetriever: Sendable {
                 outcomes: outcomesList,
                 boundaries: boundariesList,
                 bridges: bridgesList,
+                selectedItems: selectedItems,
+                hardBoundaries: hardBoundaries,
+                primaryBehaviouralItemID: primaryBehaviouralItemID,
+                previousSpokenAnswer: previousSpokenAnswer,
                 provenance: provenance
             )
         }
@@ -532,7 +545,11 @@ public final class KnowledgeRetriever: Sendable {
             let endTime = DispatchTime.now()
             let durationMs = Double(endTime.uptimeNanoseconds - startTime.uptimeNanoseconds) / 1_000_000.0
 
-            let followUpProvenance = RetrievalProvenance(origin: .reusedPrevious, hasPreciseVerifiedMatch: false, hasExplicitBoundaryTrigger: false)
+            let followUpProvenance = RetrievalProvenance(
+                origin: .reusedPrevious,
+                hasPreciseVerifiedMatch: previousContext.primaryBehaviouralItemID != nil,
+                hasExplicitBoundaryTrigger: false
+            )
 
             if previousContext.isGroupedCandidates {
                 let idsToLookup = !previousContext.exampleCandidateIDs.isEmpty ? previousContext.exampleCandidateIDs : previousContext.itemIDs
@@ -574,7 +591,8 @@ public final class KnowledgeRetriever: Sendable {
                 // Precise single-item or boundary-only follow-up: reconstruct previous items (including boundaries)
                 var allPreviousIDs = [String]()
                 var seenIDs = Set<String>()
-                for id in (previousContext.itemIDs + previousContext.boundaryItemIDs) {
+                let continuationIDs = previousContext.primaryBehaviouralItemID.map { [$0] } ?? previousContext.itemIDs
+                for id in (continuationIDs + previousContext.boundaryItemIDs) {
                     if !seenIDs.contains(id) && id != profileFallbackItemID {
                         seenIDs.insert(id)
                         allPreviousIDs.append(id)
@@ -582,7 +600,12 @@ public final class KnowledgeRetriever: Sendable {
                 }
                 let validItems = allPreviousIDs.compactMap { store.index.byID[$0] }
                 if !validItems.isEmpty {
-                    let result = buildRetrievedKnowledge(from: validItems, provenance: followUpProvenance)
+                    let result = buildRetrievedKnowledge(
+                        from: validItems,
+                        provenance: followUpProvenance,
+                        primaryBehaviouralItemID: previousContext.primaryBehaviouralItemID,
+                        previousSpokenAnswer: previousContext.completedAnswerText
+                    )
                     InterviewDiagnostics.logRetrieval(
                         itemIDs: result.itemIDs,
                         evidenceCount: result.evidence.count,
@@ -895,7 +918,14 @@ public final class KnowledgeRetriever: Sendable {
             hasExplicitBoundaryTrigger: hasExplicitBoundaryTrigger
         )
 
-        let result = buildRetrievedKnowledge(from: finalItems, provenance: finalProvenance)
+        let primaryBehaviouralItemID = route.primary == .behavioural && hasPreciseVerifiedMatch
+            ? finalItems.first { !$0.isBoundary && $0.id != profileFallbackItemID }?.id
+            : nil
+        let result = buildRetrievedKnowledge(
+            from: finalItems,
+            provenance: finalProvenance,
+            primaryBehaviouralItemID: primaryBehaviouralItemID
+        )
 
         let endTime = DispatchTime.now()
         let durationMs = Double(endTime.uptimeNanoseconds - startTime.uptimeNanoseconds) / 1_000_000.0

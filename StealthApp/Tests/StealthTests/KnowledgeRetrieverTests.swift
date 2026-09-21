@@ -1111,4 +1111,68 @@ final class KnowledgeRetrieverTests: XCTestCase {
         XCTAssertEqual(erpRetrieved.previousSpokenAnswer, erpRetrievedAgain.previousSpokenAnswer)
         XCTAssertEqual(erpRetrieved.provenance, erpRetrievedAgain.provenance)
     }
+
+    func testPreciseBehaviouralSelectionPreservesOrderedItemBoundaries() throws {
+        let p0 = KnowledgeItem(
+            id: "erp.stocktake-p0",
+            title: "Critical Inventory System Stocktake Incident",
+            category: "erp",
+            questionTypes: [.behavioural],
+            topics: ["critical inventory system incident", "stocktake operations"],
+            aliases: ["critical system issue inventory operations"],
+            evidence: ["Recommended immediate P0 escalation.", "Established temporary manual tracking."],
+            outcomes: ["Participated in post-fix validation."],
+            boundaries: ["Did not resolve backend code or perform the technical fix."],
+            bridges: [],
+            priority: 90
+        )
+        let serial = KnowledgeItem(
+            id: "erp.serial-truncation",
+            title: "Critical Inventory System Serial Incident",
+            category: "erp",
+            questionTypes: [.behavioural],
+            topics: ["critical inventory system incident", "serial operations"],
+            aliases: ["critical system issue inventory operations"],
+            evidence: ["Restored serial traceability between Pronto and Salesforce."],
+            outcomes: ["Corrected serial records."],
+            boundaries: [],
+            bridges: [],
+            priority: 80
+        )
+        let data = try JSONEncoder().encode(KnowledgeDocument(schemaVersion: 1, generatedFrom: "test", items: [p0, serial]))
+        let localRetriever = KnowledgeRetriever(store: KnowledgeStore(jsonData: data))
+        let text = "Tell me about a critical inventory system issue that affected operations."
+        let question = AssembledQuestion(text: text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let route = QuestionRoute(primary: .behavioural)
+
+        let initial = localRetriever.retrieve(question: question, route: route)
+
+        XCTAssertEqual(Array(initial.itemIDs.prefix(2)), [p0.id, serial.id])
+        XCTAssertEqual(initial.selectedItems.map(\.itemID), [p0.id, serial.id])
+        XCTAssertEqual(initial.selectedItems[0].evidence, p0.evidence)
+        XCTAssertFalse(initial.selectedItems[0].evidence.contains(serial.evidence[0]))
+        XCTAssertEqual(initial.primaryBehaviouralItemID, p0.id)
+        XCTAssertTrue(initial.provenance.hasPreciseVerifiedMatch)
+
+        let context = PreviousRetrievalContext(
+            itemIDs: initial.itemIDs,
+            route: route,
+            questionText: text,
+            boundaryItemIDs: [],
+            primaryBehaviouralItemID: initial.primaryBehaviouralItemID,
+            completedAnswerText: "I recommended P0 escalation and managed the operational contingency."
+        )
+        let followUpText = "What was the outcome?"
+        let followUp = localRetriever.retrieve(
+            question: AssembledQuestion(text: followUpText, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false),
+            route: router.classify(followUpText),
+            previousContext: context
+        )
+
+        XCTAssertEqual(followUp.itemIDs, [p0.id])
+        XCTAssertEqual(followUp.selectedItems.map(\.itemID), [p0.id])
+        XCTAssertEqual(followUp.primaryBehaviouralItemID, p0.id)
+        XCTAssertFalse(followUp.evidence.contains(serial.evidence[0]))
+        XCTAssertEqual(followUp.previousSpokenAnswer, context.completedAnswerText)
+    }
 }

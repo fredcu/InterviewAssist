@@ -254,7 +254,7 @@
         "Avoided inventory count distortion while maintaining critical customer deliveries during a major system outage."
       ],
       "boundaries": [
-        "Did not resolve the backend lock code; managed operational contingency, P0 escalation, and post-fix data reconciliation."
+        "Did not resolve the backend lock code or perform the technical fix. Recommended immediate P0 escalation; managed the operational contingency and participated in post-fix validation and reconciliation."
       ],
       "bridges": [
         "High-stakes incident management and pragmatic operational contingency planning under pressure."

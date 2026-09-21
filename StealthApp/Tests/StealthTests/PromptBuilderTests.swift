@@ -193,10 +193,13 @@ final class PromptBuilderTests: XCTestCase {
         XCTAssertTrue(instructions.contains("never \"I escalated\" or \"I decided\""))
         XCTAssertTrue(instructions.contains("If an event is verified but its actor is not, leave the actor unspecified"))
         XCTAssertTrue(instructions.contains("must not become \"after developers/IT fixed it\""))
-        XCTAssertTrue(instructions.contains("Do not add intermediate actions"))
-        XCTAssertTrue(instructions.contains("turn correlation, sequence, or an outcome into an unsupported motive"))
-        XCTAssertTrue(instructions.contains("must not become \"before doing/moving anything\""))
+        XCTAssertTrue(instructions.contains("every factual clause must be directly supported"))
+        XCTAssertTrue(instructions.contains("Do not add plausible routine steps, preparation, communications, actors, motives, controls, or intermediate actions"))
+        XCTAssertTrue(instructions.contains("Causal words such as \"because\""))
+        XCTAssertTrue(instructions.contains("must not introduce an unverified motive or relationship"))
+        XCTAssertTrue(instructions.contains("may become \"before arranging delivery\", but never \"before arranging anything\""))
         XCTAssertTrue(instructions.contains("use one verified item/event and stop"))
+        XCTAssertTrue(instructions.contains("professional reasoning is fully allowed even with no exact evidence match"))
     }
 
     func testP0SourceFactsReachPromptUnchangedWithGroundingDistinctions() {
@@ -205,7 +208,7 @@ final class PromptBuilderTests: XCTestCase {
             "Established a temporary manual paper tracking process for critical urgent customer dispatches during the system lock.",
             "After the technical fix, I worked with Supply Chain, Finance and C&I to validate affected transactions and inventory state."
         ]
-        let boundary = "Did not resolve the backend lock code; managed operational contingency, P0 escalation, and post-fix data reconciliation."
+        let boundary = "Did not resolve the backend lock code or perform the technical fix. Recommended immediate P0 escalation; managed the operational contingency and participated in post-fix validation and reconciliation."
         let request = builder.buildRequest(
             question: AssembledQuestion(
                 text: "Tell me about a critical system issue that affected inventory operations.",
@@ -228,7 +231,7 @@ final class PromptBuilderTests: XCTestCase {
         XCTAssertTrue(request.inputText.contains(boundary))
         XCTAssertTrue(request.instructions.contains("never \"I escalated\" or \"I decided\""))
         XCTAssertTrue(request.instructions.contains("leave the actor unspecified"))
-        XCTAssertTrue(request.instructions.contains("outcome into an unsupported motive"))
+        XCTAssertTrue(request.instructions.contains("must not introduce an unverified motive or relationship"))
         XCTAssertTrue(request.instructions.contains("Explicit BOUNDARIES override evidence and all other context"))
     }
 
@@ -253,7 +256,74 @@ final class PromptBuilderTests: XCTestCase {
         )
 
         XCTAssertTrue(request.inputText.contains(fact))
-        XCTAssertTrue(request.instructions.contains("must not become \"before doing/moving anything\""))
+        XCTAssertTrue(request.instructions.contains("may become \"before arranging delivery\", but never \"before arranging anything\""))
+    }
+
+    func testPreciseBehaviouralPromptExposesOnlyPrimaryExample() {
+        let p0 = RetrievedExampleCandidate(
+            itemID: "erp.stocktake-p0",
+            title: "Stocktake P0 Incident",
+            category: "erp",
+            evidence: ["Recommended immediate P0 escalation.", "Established temporary manual tracking."],
+            outcomes: ["Participated in post-fix validation."],
+            boundaries: ["Did not resolve backend code or perform the technical fix."],
+            bridges: ["Operational contingency under pressure."]
+        )
+        let serial = RetrievedExampleCandidate(
+            itemID: "erp.serial-truncation",
+            title: "Serial Truncation Defect",
+            category: "erp",
+            evidence: ["Restored serial traceability between Pronto and Salesforce."],
+            outcomes: ["Corrected serial records."],
+            boundaries: [],
+            bridges: []
+        )
+        let retrieved = RetrievedKnowledge(
+            itemIDs: [p0.itemID, serial.itemID],
+            evidence: p0.evidence + serial.evidence,
+            outcomes: p0.outcomes + serial.outcomes,
+            boundaries: p0.boundaries,
+            bridges: p0.bridges,
+            selectedItems: [p0, serial],
+            hardBoundaries: ["No technical-fix ownership."],
+            primaryBehaviouralItemID: p0.itemID,
+            provenance: RetrievalProvenance(origin: .selected, hasPreciseVerifiedMatch: true)
+        )
+        let request = builder.buildRequest(
+            question: AssembledQuestion(text: "Tell me about a critical inventory system issue.", lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false),
+            route: QuestionRoute(primary: .behavioural),
+            retrieved: retrieved
+        )
+
+        XCTAssertTrue(request.inputText.contains("PRIMARY VERIFIED EXAMPLE"))
+        XCTAssertTrue(request.inputText.contains("ID: erp.stocktake-p0"))
+        XCTAssertTrue(request.inputText.contains(p0.evidence[0]))
+        XCTAssertTrue(request.inputText.contains(p0.boundaries[0]))
+        XCTAssertTrue(request.inputText.contains("No technical-fix ownership."))
+        XCTAssertFalse(request.inputText.contains(serial.itemID))
+        XCTAssertFalse(request.inputText.contains(serial.evidence[0]))
+        XCTAssertTrue(request.inputText.contains("Do not mention, append, or borrow facts from another selected item"))
+    }
+
+    func testForecastFactsRemainSourceBoundWithoutRoutineEmbellishment() {
+        let facts = [
+            "Maintained the rolling finished-goods forecast.",
+            "Participated in the monthly review with the Head of Sales and National Service Manager.",
+            "Head of Sales confirmed revised demand and forecast quantities.",
+            "Adjusted the forecast and purchasing/order plan accordingly.",
+            "Tracked recurring monthly forecast accuracy."
+        ]
+        let boundary = "Did not lead the forecast review meeting."
+        let request = builder.buildRequest(
+            question: AssembledQuestion(text: "Tell me about your role in the forecast review process.", lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false),
+            route: QuestionRoute(primary: .personalExperience),
+            retrieved: RetrievedKnowledge(itemIDs: ["planning.forecast-core"], evidence: facts, outcomes: [], boundaries: [boundary], bridges: [])
+        )
+
+        for fact in facts { XCTAssertTrue(request.inputText.contains(fact)) }
+        XCTAssertTrue(request.inputText.contains(boundary))
+        XCTAssertTrue(request.instructions.contains("every factual clause must be directly supported"))
+        XCTAssertTrue(request.instructions.contains("Do not add plausible routine steps, preparation, communications"))
     }
 
     func testActiveProfileKeepsRoleContextAndVerifiedEvidenceSeparate() {
@@ -302,7 +372,7 @@ final class PromptBuilderTests: XCTestCase {
         for word in topicWords {
             XCTAssertFalse(instructions.contains(word), "Answer Policy must stay generic; found topic-specific text: \(word)")
         }
-        XCTAssertLessThan(instructions.count, 6200, "Answer Policy should stay compact, got \(instructions.count) characters")
+        XCTAssertLessThan(instructions.count, 6800, "Answer Policy should stay compact, got \(instructions.count) characters")
     }
 
     // MARK: - Unknown-System Knowledge Bridge & Named Software Policy

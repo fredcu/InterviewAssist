@@ -144,6 +144,13 @@ public struct RetrievedKnowledge: Equatable, Sendable {
     public let outcomes: [String]
     public let boundaries: [String]
     public let bridges: [String]
+    /// Ordered non-boundary items selected by normal retrieval. Representation only;
+    /// unlike `exampleCandidates`, this does not mean grouped fallback.
+    public let selectedItems: [RetrievedExampleCandidate]
+    /// Boundaries contributed by dedicated hard-boundary items only.
+    public let hardBoundaries: [String]
+    /// The single primary event for a precise behavioural answer/follow-up.
+    public let primaryBehaviouralItemID: String?
     public let exampleCandidates: [RetrievedExampleCandidate]
     public let previousSpokenAnswer: String?
     public let provenance: RetrievalProvenance
@@ -154,6 +161,9 @@ public struct RetrievedKnowledge: Equatable, Sendable {
         outcomes: [String],
         boundaries: [String],
         bridges: [String],
+        selectedItems: [RetrievedExampleCandidate] = [],
+        hardBoundaries: [String] = [],
+        primaryBehaviouralItemID: String? = nil,
         exampleCandidates: [RetrievedExampleCandidate] = [],
         previousSpokenAnswer: String? = nil,
         provenance: RetrievalProvenance = RetrievalProvenance(origin: .unknown, hasPreciseVerifiedMatch: false, hasExplicitBoundaryTrigger: false)
@@ -163,6 +173,9 @@ public struct RetrievedKnowledge: Equatable, Sendable {
         self.outcomes = outcomes
         self.boundaries = boundaries
         self.bridges = bridges
+        self.selectedItems = selectedItems
+        self.hardBoundaries = hardBoundaries
+        self.primaryBehaviouralItemID = primaryBehaviouralItemID
         self.exampleCandidates = exampleCandidates
         self.previousSpokenAnswer = previousSpokenAnswer
         self.provenance = provenance
@@ -174,6 +187,9 @@ public struct RetrievedKnowledge: Equatable, Sendable {
         outcomes: [],
         boundaries: [],
         bridges: [],
+        selectedItems: [],
+        hardBoundaries: [],
+        primaryBehaviouralItemID: nil,
         exampleCandidates: [],
         previousSpokenAnswer: nil,
         provenance: RetrievalProvenance(origin: .unknown, hasPreciseVerifiedMatch: false, hasExplicitBoundaryTrigger: false)
@@ -188,6 +204,7 @@ public struct PreviousRetrievalContext: Equatable, Sendable {
     public let exampleCandidateIDs: [String]
     public let isGroupedCandidates: Bool
     public let boundaryItemIDs: [String]
+    public let primaryBehaviouralItemID: String?
     public var completedAnswerText: String?
 
     public init(
@@ -197,6 +214,7 @@ public struct PreviousRetrievalContext: Equatable, Sendable {
         exampleCandidateIDs: [String] = [],
         isGroupedCandidates: Bool = false,
         boundaryItemIDs: [String] = [],
+        primaryBehaviouralItemID: String? = nil,
         completedAnswerText: String? = nil
     ) {
         self.itemIDs = itemIDs
@@ -205,7 +223,7 @@ public struct PreviousRetrievalContext: Equatable, Sendable {
         self.exampleCandidateIDs = exampleCandidateIDs
         self.isGroupedCandidates = isGroupedCandidates
         self.boundaryItemIDs = boundaryItemIDs
+        self.primaryBehaviouralItemID = primaryBehaviouralItemID
         self.completedAnswerText = completedAnswerText
     }
 }
-

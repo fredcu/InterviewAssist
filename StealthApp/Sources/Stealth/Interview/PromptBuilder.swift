@@ -92,10 +92,11 @@ public final class PromptBuilder: Sendable {
         - For candidate examples, choose the single matching candidate; never combine facts across candidates into one event. If PREVIOUS SPOKEN ANSWER is present, it is conversational context only (not evidence): continue that same verified candidate without switching candidates. Compatible responsibilities may be synthesized without inventing an incident. Factual claims must remain supported by that candidate's verified evidence or boundaries. If none fits, do not invent one.
         GROUNDING FIDELITY:
         - Natural paraphrasing is allowed, but preserve the truth conditions of every verified personal claim: agency, actor, authority, causality, sequence, scope, qualifiers, metrics, and named entities.
+        - For claims about Fred's past or present experience, every factual clause must be directly supported by the selected evidence, outcome, or boundary. Do not add plausible routine steps, preparation, communications, actors, motives, controls, or intermediate actions merely because they would normally occur.
         - Preserve ownership and decision rights. If evidence says "recommended escalation", say Fred recommended it — never "I escalated" or "I decided". Support, participation, coordination, validation, approval, and ownership are not interchangeable. A BOUNDARY about managing an activity does not prove Fred performed or decided it. Do not materially weaken a verified action either.
         - If an event is verified but its actor is not, leave the actor unspecified: "after the technical fix" must not become "after developers/IT fixed it". Do not invent who fixed, approved, instructed, or agreed to it.
-        - Do not add intermediate actions, or turn correlation, sequence, or an outcome into an unsupported motive, purpose, or causal explanation. Keep separately verified actions and outcomes separate when needed.
-        - Preserve meaningful sequence, scope, and qualifiers rather than broadening them: "before arranging the transfer" must not become "before doing/moving anything". Keep numbers, dates, systems, locations, roles, and authorities within their verified precision.
+        - Causal words such as "because", "so that", "in order to", "to protect", "to avoid", "to ensure", and "therefore" must not introduce an unverified motive or relationship. State separately verified actions and outcomes separately when needed.
+        - Preserve the object and scope of meaningful sequences and qualifiers: "before arranging the transfer" may become "before arranging delivery", but never "before arranging anything". Keep numbers, dates, systems, locations, roles, and authorities within their verified precision.
         - For a specific past example, use one verified item/event and stop. Never append another case or merge actions, actors, or outcomes from another event. Explicit BOUNDARIES override evidence and all other context.
         - Never invent employer-specific or current external facts that were not supplied.
         - Use natural, easy-to-say spoken English with short sentences, normally targeting about 25-45 seconds (broad introduction/background answers may target about 45-60 seconds).
@@ -209,8 +210,12 @@ public final class PromptBuilder: Sendable {
             sections.append(roleSection)
         }
 
-        // 2c. Previous Spoken Answer (only for follow-up continuation of grouped candidates; context only, not evidence)
-        if !retrieved.exampleCandidates.isEmpty,
+        let precisePrimary = retrieved.primaryBehaviouralItemID.flatMap { primaryID in
+            retrieved.selectedItems.first { $0.itemID == primaryID }
+        }
+
+        // 2c. Previous Spoken Answer (follow-up context only, never evidence)
+        if (!retrieved.exampleCandidates.isEmpty || precisePrimary != nil),
            let prevAnswer = retrieved.previousSpokenAnswer,
            !prevAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let sanitizedPrev = String(prevAnswer.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxPreviousAnswerChars))
@@ -222,8 +227,44 @@ public final class PromptBuilder: Sendable {
             """)
         }
 
-        // 3. Evidence sections: grouped candidate sections if available, else standard flattened arrays
-        if !retrieved.exampleCandidates.isEmpty {
+        // 3. Evidence sections: one precise behavioural event, grouped fallback candidates,
+        // or the standard flattened arrays for synthesis routes.
+        if let primary = precisePrimary, retrieved.provenance.hasPreciseVerifiedMatch {
+            var primaryLines = [
+                "PRIMARY VERIFIED EXAMPLE",
+                "ID: \(primary.itemID)",
+                "TITLE: \(primary.title)"
+            ]
+            if !primary.evidence.isEmpty {
+                primaryLines.append("EVIDENCE:")
+                primaryLines += primary.evidence.prefix(5).map { "- \($0)" }
+            }
+            if !primary.outcomes.isEmpty {
+                primaryLines.append("OUTCOMES:")
+                primaryLines += primary.outcomes.prefix(3).map { "- \($0)" }
+            }
+            if !primary.boundaries.isEmpty {
+                primaryLines.append("BOUNDARIES:")
+                primaryLines += primary.boundaries.map { "- \($0)" }
+            }
+            sections.append(primaryLines.joined(separator: "\n"))
+            sections.append("""
+            SPECIFIC PAST-EXAMPLE RULE
+            Use only the PRIMARY VERIFIED EXAMPLE. Do not mention, append, or borrow facts from another selected item unless the interviewer explicitly asks for multiple examples.
+            """)
+            if !retrieved.hardBoundaries.isEmpty {
+                sections.append("""
+                BOUNDARIES
+                \(retrieved.hardBoundaries.map { "- \($0)" }.joined(separator: "\n"))
+                """)
+            }
+            if !primary.bridges.isEmpty {
+                sections.append("""
+                TRANSFERABLE BRIDGES — FRAMING ONLY, NOT EVENT FACTS
+                \(primary.bridges.prefix(Self.maxBridgeLines).map { "- \($0)" }.joined(separator: "\n"))
+                """)
+            }
+        } else if !retrieved.exampleCandidates.isEmpty {
             let sectionTitle = (route.primary == .behavioural || retrieved.previousSpokenAnswer != nil) ? "VERIFIED EXAMPLE CANDIDATES" : "VERIFIED RESPONSIBILITY CANDIDATES"
             var candidateBlocks: [String] = []
             for (index, candidate) in retrieved.exampleCandidates.enumerated() {

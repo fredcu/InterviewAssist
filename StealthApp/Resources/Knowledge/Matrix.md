@@ -130,7 +130,7 @@ Never invent experience, systems, employers, metrics, or authority.
 ### Deep-Dive Incident / Defect Examples
 1. **Serial-number truncation defect:** Salesforce target field length truncated serial numbers passed from Pronto, causing field-swap and warranty registration failures. Fred traced the mismatch using JSON transaction payload logs, diagnosed the field-length limit, prepared a repair list of affected records, and validated the fix after developers expanded the field.
 2. **Negative-stock defect:** A repeatable sequence where a field technician installed different product models on the same day caused negative inventory in the system. Fred reproduced the defect, documented the inventory impact, and validated the development fix.
-3. **Stocktake P0 incident:** Before an annual stocktake, an ERP transaction lock prevented users from issuing and closing inventory transactions. Fred recommended P0 escalation, supported postponing the stocktake, instituted paper tracking for urgent dispatches, and reconciled transactions after the fix.
+3. **Stocktake P0 incident:** Before an annual stocktake, an ERP transaction lock prevented users from issuing and closing inventory transactions. Fred did not resolve the backend lock code or perform the technical fix. He recommended P0 escalation, supported postponing the stocktake, instituted paper tracking for urgent dispatches, and participated in post-fix validation and reconciliation.
 
 ### Boundaries & Constraints
 - **Not overall ERP project lead:** Fred was the business-side Supply Chain UAT owner and sole Supply Chain representative for his workstream, not the overall ERP project lead or overall UAT program lead.

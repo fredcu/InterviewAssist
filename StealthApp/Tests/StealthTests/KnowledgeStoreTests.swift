@@ -68,6 +68,18 @@ final class KnowledgeStoreTests: XCTestCase {
         }
     }
 
+    func testBundledP0BoundaryPreservesOwnership() throws {
+        let store = KnowledgeStore(jsonData: try loadRepoKnowledgeData())
+        let boundary = try XCTUnwrap(store.index.byID["erp.stocktake-p0"]?.boundaries.joined(separator: " "))
+
+        XCTAssertFalse(boundary.contains("managed operational contingency, P0 escalation"))
+        XCTAssertTrue(boundary.contains("Did not resolve the backend lock code"))
+        XCTAssertTrue(boundary.contains("perform the technical fix"))
+        XCTAssertTrue(boundary.contains("Recommended immediate P0 escalation"))
+        XCTAssertTrue(boundary.contains("managed the operational contingency"))
+        XCTAssertTrue(boundary.contains("post-fix validation and reconciliation"))
+    }
+
     func testUnsupportedSchemaVersionFailsSafely() throws {
         let invalidJSON = """
         {

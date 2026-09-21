@@ -152,7 +152,11 @@ Natural spoken paraphrasing is allowed, but it must preserve the truth condition
 
 Recommendation, support, participation, coordination, validation, approval, and ownership are not interchangeable. If verified evidence does not name the actor behind an event, the answer leaves the actor unspecified. An outcome must not become an unsupported reason for an earlier action, and a narrow sequence such as `Before arranging the transfer` must not become a broader claim such as `Before doing anything`.
 
+Every factual clause about Fred's past or present work must be directly supported. Plausible routine preparation, communications, actors, controls, motives, or intermediate steps are not personal evidence. Causal connectors such as `to protect`, `to avoid`, or `to ensure` may express a relationship only when the retrieved facts establish it.
+
 Explicit boundaries override all other context. A specific past example remains isolated to one verified candidate/event, and previous spoken answers or role/JD context remain context rather than personal evidence.
+
+Normal precise retrieval preserves its ordered selected items separately from grouped fallback candidates. For a precise behavioural question, PromptBuilder exposes only the highest-ranked selected event as `PRIMARY VERIFIED EXAMPLE`; other selected events remain available to diagnostics and other consumers but cannot become answer evidence. Follow-ups retain that primary event ID plus applicable hard-boundary IDs.
 
 Retrieved fact text remains the source passed to the answer model. PromptBuilder does not create a rewritten intermediate fact set; the model may phrase verified facts naturally only within these fidelity rules.
 
