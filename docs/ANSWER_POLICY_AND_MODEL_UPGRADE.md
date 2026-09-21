@@ -140,6 +140,22 @@ Use natural spoken English that Fred can say aloud. Output only the answer.
 
 Do not add separate WHS, stakeholder-management, first-90-days, leadership, or conflict rules unless a genuinely safety-critical exception cannot be represented by these generic principles.
 
+### Grounding Fidelity
+
+Natural spoken paraphrasing is allowed, but it must preserve the truth conditions of each verified personal claim. In particular, answers must preserve:
+
+- agency and ownership strength;
+- actor attribution and decision authority;
+- causality, motive, and purpose;
+- sequence, scope, and qualifiers;
+- metrics, dates, systems, locations, roles, and other named entities.
+
+Recommendation, support, participation, coordination, validation, approval, and ownership are not interchangeable. If verified evidence does not name the actor behind an event, the answer leaves the actor unspecified. An outcome must not become an unsupported reason for an earlier action, and a narrow sequence such as `Before arranging the transfer` must not become a broader claim such as `Before doing anything`.
+
+Explicit boundaries override all other context. A specific past example remains isolated to one verified candidate/event, and previous spoken answers or role/JD context remain context rather than personal evidence.
+
+Retrieved fact text remains the source passed to the answer model. PromptBuilder does not create a rewritten intermediate fact set; the model may phrase verified facts naturally only within these fidelity rules.
+
 ---
 
 ## 4. Expected behaviour by information need

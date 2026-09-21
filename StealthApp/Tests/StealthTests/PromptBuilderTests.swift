@@ -185,6 +185,115 @@ final class PromptBuilderTests: XCTestCase {
         XCTAssertTrue(instructions.contains("never invent an incident, employer, system, metric, authority, certification, or achievement"))
     }
 
+    func testGroundingFidelityPolicyPreservesTruthConditions() {
+        let instructions = builder.buildInstructions(tone: .professional)
+
+        XCTAssertTrue(instructions.contains("Natural paraphrasing is allowed"))
+        XCTAssertTrue(instructions.contains("Preserve ownership and decision rights"))
+        XCTAssertTrue(instructions.contains("never \"I escalated\" or \"I decided\""))
+        XCTAssertTrue(instructions.contains("If an event is verified but its actor is not, leave the actor unspecified"))
+        XCTAssertTrue(instructions.contains("must not become \"after developers/IT fixed it\""))
+        XCTAssertTrue(instructions.contains("Do not add intermediate actions"))
+        XCTAssertTrue(instructions.contains("turn correlation, sequence, or an outcome into an unsupported motive"))
+        XCTAssertTrue(instructions.contains("must not become \"before doing/moving anything\""))
+        XCTAssertTrue(instructions.contains("use one verified item/event and stop"))
+    }
+
+    func testP0SourceFactsReachPromptUnchangedWithGroundingDistinctions() {
+        let facts = [
+            "Recommended immediate P0 incident escalation and supported management decision to postpone the stocktake.",
+            "Established a temporary manual paper tracking process for critical urgent customer dispatches during the system lock.",
+            "After the technical fix, I worked with Supply Chain, Finance and C&I to validate affected transactions and inventory state."
+        ]
+        let boundary = "Did not resolve the backend lock code; managed operational contingency, P0 escalation, and post-fix data reconciliation."
+        let request = builder.buildRequest(
+            question: AssembledQuestion(
+                text: "Tell me about a critical system issue that affected inventory operations.",
+                lineCount: 1,
+                startedAt: Date(),
+                endedAt: Date(),
+                containsScenarioCue: false
+            ),
+            route: QuestionRoute(primary: .behavioural),
+            retrieved: RetrievedKnowledge(
+                itemIDs: ["erp.stocktake-p0"],
+                evidence: facts,
+                outcomes: [],
+                boundaries: [boundary],
+                bridges: []
+            )
+        )
+
+        for fact in facts { XCTAssertTrue(request.inputText.contains(fact)) }
+        XCTAssertTrue(request.inputText.contains(boundary))
+        XCTAssertTrue(request.instructions.contains("never \"I escalated\" or \"I decided\""))
+        XCTAssertTrue(request.instructions.contains("leave the actor unspecified"))
+        XCTAssertTrue(request.instructions.contains("outcome into an unsupported motive"))
+        XCTAssertTrue(request.instructions.contains("Explicit BOUNDARIES override evidence and all other context"))
+    }
+
+    func testWASequenceFactReachesPromptUnchanged() {
+        let fact = "Before arranging the transfer, I contacted the Victoria Service Manager to confirm that the unit was genuinely spare and not allocated to another job."
+        let request = builder.buildRequest(
+            question: AssembledQuestion(
+                text: "Tell me about a time when you had to respond to an urgent customer requirement.",
+                lineCount: 1,
+                startedAt: Date(),
+                endedAt: Date(),
+                containsScenarioCue: false
+            ),
+            route: QuestionRoute(primary: .behavioural),
+            retrieved: RetrievedKnowledge(
+                itemIDs: ["behavioural.wa-customer-transfer"],
+                evidence: [fact],
+                outcomes: [],
+                boundaries: [],
+                bridges: []
+            )
+        )
+
+        XCTAssertTrue(request.inputText.contains(fact))
+        XCTAssertTrue(request.instructions.contains("must not become \"before doing/moving anything\""))
+    }
+
+    func testActiveProfileKeepsRoleContextAndVerifiedEvidenceSeparate() {
+        let fact = "Participated in monthly forecast reviews led by the Head of Sales."
+        let retrieved = RetrievedKnowledge(
+            itemIDs: ["behavioural.forecast-review"],
+            evidence: [fact],
+            outcomes: [],
+            boundaries: ["Did not lead the forecast review."],
+            bridges: []
+        )
+        let profile = ActiveInterviewContext(
+            profileID: UUID(),
+            profileName: "Sydney Trains - Warehouse Manager TFLE",
+            company: "Sydney Trains",
+            roleTitle: "Warehouse Manager TFLE",
+            roleContextLines: ["Lead forecast governance."],
+            interviewNotes: "Panel values clear ownership.",
+            focusItemIDs: [],
+            supportingItemIDs: []
+        )
+        let question = AssembledQuestion(
+            text: "Tell me about your role in the forecast review process.",
+            lineCount: 1,
+            startedAt: Date(),
+            endedAt: Date(),
+            containsScenarioCue: false
+        )
+        let route = QuestionRoute(primary: .openEnded)
+        let withoutProfile = builder.buildRequest(question: question, route: route, retrieved: retrieved)
+        let withProfile = builder.buildRequest(question: question, route: route, retrieved: retrieved, interviewContext: profile)
+
+        XCTAssertEqual(PromptBuilder.maxRoleContextChars, 1200)
+        XCTAssertTrue(withProfile.inputText.contains("ROLE CONTEXT — JOB-SIDE INFORMATION, NOT PERSONAL EVIDENCE"))
+        XCTAssertTrue(withProfile.instructions.contains("ACTIVE ROLE CONTEXT describes the job, not Fred"))
+        XCTAssertTrue(withProfile.instructions.contains("GROUNDING FIDELITY"))
+        XCTAssertTrue(withProfile.inputText.contains(fact))
+        XCTAssertTrue(withoutProfile.inputText.contains(fact))
+    }
+
     func testAnswerPolicyStaysCompactWithNoTopicSpecificRuleBlocks() {
         let instructions = builder.buildInstructions(tone: .professional)
 
@@ -193,7 +302,7 @@ final class PromptBuilderTests: XCTestCase {
         for word in topicWords {
             XCTAssertFalse(instructions.contains(word), "Answer Policy must stay generic; found topic-specific text: \(word)")
         }
-        XCTAssertLessThan(instructions.count, 4500, "Answer Policy should stay compact, got \(instructions.count) characters")
+        XCTAssertLessThan(instructions.count, 6200, "Answer Policy should stay compact, got \(instructions.count) characters")
     }
 
     // MARK: - Unknown-System Knowledge Bridge & Named Software Policy
@@ -381,8 +490,10 @@ final class PromptBuilderTests: XCTestCase {
 
         // Evidence from candidate 1 is NOT in candidate 2 block
         XCTAssertTrue(candidate1Block.contains("$1.2M stock variance"))
+        XCTAssertTrue(candidate1Block.contains("Reconciled inventory variance within 48 hours."))
         XCTAssertFalse(candidate1Block.contains("BOM component quantities"))
         XCTAssertFalse(candidate2Block.contains("$1.2M stock variance"))
+        XCTAssertFalse(candidate2Block.contains("Reconciled inventory variance within 48 hours."))
         XCTAssertTrue(candidate2Block.contains("BOM component quantities"))
 
         // Grouped candidates do NOT become an undifferentiated flattened VERIFIED EVIDENCE list
