@@ -1,203 +1,420 @@
-# Next Execute Prompt — Behavioural Primary Reliability Hardening Before Wednesday Interview
+# Next Execute Prompt — Production-Truth Behavioural Primary Selection + Abstention Hardening
 
 ## Objective
 
-Perform a **focused behavioural-primary reliability pass** on current InterviewAssist `main`.
+Perform one focused reliability correction on current InterviewAssist `main`.
 
-Current accepted baseline:
-
-```text
-1bc091b2daea500c599af29d195a7115dc273c70
-Align P0 truth and precise primary selection
-```
-
-This task exists because live validation exposed a conceptual bug:
-
-> `isPreciseMatch(...)` is suitable as a general retrieval-confidence signal, but it is **not sufficiently strict to decide which verified item should become the single past-event story for a behavioural answer**.
-
-The Wednesday interview makes correctness more important than recall.
-
-Priority:
+Current implementation under review:
 
 ```text
-wrong behavioural story
-    is worse than
-no high-confidence primary story
-
-but
-
-no high-confidence primary
-    must NEVER become
-"I don't have that experience"
-unless an explicit verified boundary says so.
+be1585d49913b42b3a2cbee6ad868021b879a523
+Harden behavioural primary selection
 ```
 
-Do not redesign retrieval broadly.
+The architectural direction is accepted:
 
-Do not change Matrix truth.
+- retrieval precision and behavioural-primary confidence are separate concepts;
+- normal retrieval ranking remains unchanged;
+- a behavioural answer may have one `PRIMARY VERIFIED EXAMPLE`;
+- no-primary answers must not merge events;
+- absence of a selected primary must not become a false negative experience claim;
+- live diagnostics should expose the chosen primary without logging evidence text.
 
-Do not hard-code Sydney Trains questions to item IDs.
+However, the current selector still has a **release-blocking production defect**.
 
-The result must remain deterministic, local, single-model-call, and low latency.
+Using the actual bundled metadata, the real live P0 question can select:
+
+```text
+erp.serial-truncation
+```
+
+instead of:
+
+```text
+erp.stocktake-p0
+```
+
+because the selector gives absolute precedence to exact multi-token phrase hits, and `erp.serial-truncation` has the production topic:
+
+```text
+system issue
+```
+
+while P0 has much broader token coverage but no exact `system issue` topic phrase.
+
+This task must fix the selector using **production-realistic semantics**, add conservative ambiguity/abstention behavior, and prove the fix against the real bundled knowledge rather than only synthetic metadata.
+
+Reliability before Wednesday is the priority.
 
 ---
 
-# 1. Live defect evidence
+# 1. Release-blocking production defect
 
-The exact live question:
+Exact live question:
 
 ```text
 Tell me about a time when you had to deal with a critical system issue that affected inventory operations.
 ```
 
-was routed correctly:
+The current real knowledge contains:
+
+## `erp.serial-truncation`
+
+Topics include:
 
 ```text
-QUESTION routed primary=behavioural secondary=[]
+serial truncation
+defect
+system issue
+salesforce
+pronto
+integration
+troubleshooting
 ```
 
-and retrieval returned:
+## `erp.stocktake-p0`
+
+Title:
 
 ```text
-RETRIEVAL items=[
-  inventory.core,
-  erp.stocktake-p0,
-  erp.serial-truncation,
-  behavioural.wa-customer-transfer,
-  procurement.supplier-exit,
-  warehouse.wms
-]
+Stocktake P0 Critical Transaction Incident
 ```
 
-So:
-
-- P0 was retrieved;
-- P0 was not missing;
-- the bug is not routing;
-- the bug is not Matrix mapping;
-- the bug is not general retrieval candidacy.
-
-The generated answer instead used broad `inventory.core` material and said:
+Topics include:
 
 ```text
-I don’t have a specific verified incident...
+stocktake incident
+p0
+escalation
+critical bug
+reconciliation
+stocktake
 ```
 
-That statement is unacceptable because:
+Evidence includes the critical ERP lock, inability to issue/close inventory transactions, P0 recommendation, operational contingency, and post-fix validation.
 
-1. a verified P0 incident actually exists;
-2. absence of a selected primary is not verified evidence of absence;
-3. the live answer must never expose internal concepts such as "verified incident", Matrix, notes, retrieval confidence, or knowledge-base coverage.
-
-Root cause in current code:
-
-```swift
-let primaryBehaviouralItemID = route.primary == .behavioural
-    ? finalItems.first { ... isPreciseMatch(scored: scored) }?.id
-    : nil
-```
-
-`inventory.core` can satisfy `isPreciseMatch` merely because the question contains the single generic topic token:
+The selector currently sorts by:
 
 ```text
+alias phrase hits
+topic phrase hits
+discriminative overlap
+total overlap
+title overlap
+existing retrieval order
+```
+
+Therefore an exact two-word phrase:
+
+```text
+system issue
+```
+
+can beat a candidate with materially stronger event-level coverage.
+
+That is unsafe.
+
+---
+
+# 2. Existing synthetic P0 regression is not sufficient
+
+The current test:
+
+```text
+testBehaviouralPrimaryRejectsBroadInventoryOverP0LiveDefectRegression
+```
+
+does **not** faithfully reproduce production metadata.
+
+It gives synthetic P0:
+
+```text
+topics:
+critical system issue
+stocktake incident
+```
+
+and synthetic serial-truncation only:
+
+```text
+topics:
 inventory
 ```
 
-Current `isPreciseMatch` explicitly treats an exact topic phrase as precise, even when the topic is one broad word.
+This removes the real production conflict:
 
-That is acceptable for general retrieval confidence.
+```text
+serial-truncation -> "system issue"
+```
 
-It is not a semantic guarantee that the item is a suitable single behavioural event.
+and gives P0 a phrase it does not actually have.
+
+Do not delete synthetic unit tests, but they are not release evidence.
+
+Add tests that load/use the real bundled production KnowledgeItems unchanged.
 
 ---
 
-# 2. Architectural principle — separate two meanings of "precise"
+# 3. Preserve the architecture distinction
 
-Do not overload one predicate for two different jobs.
-
-Keep these concepts separate:
-
-## 2.1 Retrieval precision
-
-Existing:
+Keep:
 
 ```text
-isPreciseMatch(...)
+KnowledgeRetriever.isPreciseMatch(...)
 ```
 
-Purpose:
+unchanged.
 
-- retrieval provenance;
-- Reference eligibility;
-- distinguishing weak lexical candidacy from stronger current-question relevance;
-- current fallback behavior.
+It remains the broad general retrieval-confidence predicate.
 
-This predicate may remain broad.
-
-**Do not change its semantics in this task.**
-
-Existing design already acknowledges that retrieval confidence is not semantic proof that a story answers a question.
-
-## 2.2 Behavioural-primary confidence
-
-Add a separate deterministic concept, recommended name:
+Keep:
 
 ```text
-BehaviouralPrimaryMatch
 BehaviouralPrimarySelector
-behaviouralPrimaryMatch(...)
 ```
 
-Purpose:
+as the stricter event-identity selector.
 
-> Decide whether one selected verified item is sufficiently event-specific and question-specific to be exposed as the single `PRIMARY VERIFIED EXAMPLE`.
+Do not merge them.
 
-This must be stricter than `isPreciseMatch`.
-
-A broad responsibility item must not become the primary story merely because one generic domain word overlaps.
+Do not alter retrieval scoring/ranking to solve behavioural identity.
 
 ---
 
-# 3. Behavioural-primary candidate eligibility
+# 4. Fix provenance coupling introduced in `be1585d...`
 
-A candidate may be considered only if all are true:
+Current code contains:
 
-1. non-boundary item;
-2. not `profile.core`;
-3. `questionTypes` contains `.behavioural`;
-4. has at least one evidence or outcome line;
-5. already passed the existing normal retrieval candidacy path / appears in selected normal retrieval;
-6. satisfies the new **event-specific match gate** below.
+```swift
+hasPreciseVerifiedMatch: hasPreciseVerifiedMatch || primaryBehaviouralItemID != nil
+```
 
-Do not let:
+This partially re-couples the two concepts.
 
-- priority;
-- Interview Profile Focus/Support boost;
-- route score alone;
-- category match alone;
-- one generic topic token alone
+Correct it.
 
-make an item a behavioural primary.
+Required semantics:
 
-Those signals can remain useful for retrieval ordering, but cannot establish event identity.
+```text
+RetrievalProvenance.hasPreciseVerifiedMatch
+= existing isPreciseMatch result only
+
+RetrievedKnowledge.primaryBehaviouralItemID
+= BehaviouralPrimarySelector result only
+```
+
+Do not let one mutate the meaning of the other.
+
+Then update PromptBuilder so:
+
+```text
+if primaryBehaviouralItemID resolves to a selected item
+→ use PRIMARY VERIFIED EXAMPLE
+```
+
+without also requiring `provenance.hasPreciseVerifiedMatch`.
+
+A high-confidence behavioural primary is its own independent signal.
+
+Add regression coverage proving:
+
+- `hasPreciseVerifiedMatch` can remain false;
+- `primaryBehaviouralItemID` can be non-nil;
+- PromptBuilder still emits `PRIMARY VERIFIED EXAMPLE`.
 
 ---
 
-# 4. Event-specific match gate
+# 5. Selector-specific query cleanup
 
-Implement a small deterministic selector using the question and the already-selected behavioural-capable items.
+The current selector reuses `TextNormalizer` tokens directly.
 
-Do not add an LLM classifier.
+That leaves interview scaffolding words such as:
 
-Do not add embeddings.
+```text
+tell
+about
+time
+example
+give
+describe
+situation
+occasion
+share
+walk
+through
+deal
+dealt
+handle
+handled
+```
 
-Do not use employer/job-specific rules.
+available for event-overlap scoring.
 
-## 4.1 Meaningful token set
+This already produced meaningless overlap through `about` in the live P0 analysis.
 
-Use existing `TextNormalizer` stop-word behavior.
+Do not change global `TextNormalizer` stop words because other retrieval behavior depends on it.
 
-For each candidate create an event-text token set from:
+Instead add a selector-local, domain-neutral scaffolding filter.
+
+Recommended set:
+
+```text
+tell
+about
+time
+example
+examples
+give
+describe
+situation
+occasion
+instance
+share
+walk
+through
+deal
+dealt
+handle
+handled
+```
+
+Do **not** strip domain/event words such as:
+
+```text
+system
+issue
+problem
+inventory
+customer
+supplier
+stocktake
+critical
+urgent
+leadership
+conflict
+```
+
+The selector should use:
+
+```text
+meaningfulBehaviouralQueryTokens
+```
+
+for overlap/dominance calculations.
+
+Exact phrase matching may use the normalized question, but phrase strength must use the cleaned phrase tokens described below.
+
+---
+
+# 6. Separate phrase existence from phrase specificity
+
+An exact two-word phrase is not automatically the strongest event signal.
+
+Current failure:
+
+```text
+"system issue"
+```
+
+is exact, but generic.
+
+Change phrase handling.
+
+For each exact topic/alias phrase hit:
+
+1. tokenize the phrase;
+2. remove selector scaffolding;
+3. require at least 2 meaningful tokens;
+4. compute how many of those phrase tokens are discriminative across the currently selected behavioural candidates.
+
+A phrase is a **strong event phrase** only if one of these is true:
+
+### Rule A
+
+The phrase contains at least 3 meaningful tokens.
+
+### Rule B
+
+The phrase contains 2 meaningful tokens **and at least one phrase token is candidate-discriminative**.
+
+Therefore:
+
+```text
+negative stock
+```
+
+can be strong when its tokens distinguish one event.
+
+```text
+urgent customer requirement
+```
+
+can be strong.
+
+But:
+
+```text
+system issue
+```
+
+must not receive absolute priority when both words are common across competing ERP incidents.
+
+Do not use a hand-maintained list of generic domain words.
+
+Use candidate-relative discriminativeness.
+
+---
+
+# 7. Make discriminative tokens actually discriminative
+
+Current implementation uses:
+
+```swift
+max(2, ceil(candidateCount * 0.25))
+```
+
+This can label a token as "discriminative" even when it appears in both candidates of a two-item pool.
+
+That is logically unsafe.
+
+Use a stricter rule for the small selected candidate pools used here.
+
+Recommended:
+
+```text
+document frequency == 1
+```
+
+for a token to count as discriminative.
+
+If the implementer chooses another rule, it must satisfy:
+
+- with 2 candidates, a token present in both is NOT discriminative;
+- with 3-8 candidates, a token present in half the candidates is NOT discriminative;
+- truly candidate-unique tokens count;
+- behavior is deterministic and tested.
+
+Do not make this depend on global knowledge-base frequency.
+
+The relevant question is:
+
+> which token distinguishes the currently competing behavioural candidates?
+
+---
+
+# 8. Candidate signal model
+
+For each behavioural-primary candidate, compute at least:
+
+```text
+strongAliasPhraseHits
+strongTopicPhraseHits
+discriminativeOverlapCount
+totalMeaningfulOverlapCount
+titleMeaningfulOverlapCount
+```
+
+Candidate event text may continue to use:
 
 ```text
 title
@@ -207,421 +424,350 @@ evidence
 outcomes
 ```
 
+but query scaffolding must be removed before overlap.
+
 Do not use:
 
-- category alone;
+- category;
+- bridges;
+- boundaries;
 - priority;
-- profile boost;
-- boundary text as positive event evidence;
-- bridges as event facts.
+- Profile boost
 
-## 4.2 Strong phrase signal
+as positive event-identity evidence.
 
-A candidate gets a strong phrase signal when the current question/subquery contains an exact:
+---
 
-- topic phrase; or
-- alias phrase;
+# 9. Eligibility gate
 
-**and that phrase contains at least two meaningful non-stopword tokens.**
-
-Examples:
-
-```text
-"critical system issue"
-"urgent customer request"
-"negative stock"
-"stocktake incident"
-"supplier exit"
-"cost reduction"
-```
-
-A one-token phrase such as:
-
-```text
-inventory
-system
-warehouse
-supplier
-leadership
-forecast
-```
-
-must **not by itself** qualify an item as the behavioural primary.
-
-It can contribute to retrieval, but not event-primary confidence.
-
-## 4.3 Multi-token event overlap signal
-
-If there is no strong multi-token phrase hit, an item may still qualify through event-text overlap.
-
-Require either:
-
-### Gate A
-
-```text
->= 3 distinct meaningful question-token overlaps
-```
-
-with the event-text token set;
-
-or:
-
-### Gate B
-
-```text
->= 2 distinct meaningful overlaps
-AND
->= 1 overlap is discriminative across the currently selected behavioural candidates
-```
-
-A discriminative token is one that occurs in only a small minority of the selected behavioural candidates.
-
-Prefer a deterministic document-frequency rule instead of a hard-coded generic-token dictionary.
+A candidate may enter final behavioural-primary comparison only if it satisfies at least one conservative event gate.
 
 Recommended:
 
-```text
-candidate count N
-discriminative token if document frequency <= max(2, ceil(N * 0.25))
-```
-
-The implementation may use an equivalent conservative rule after testing.
-
-This avoids maintaining a brittle list such as:
+### Gate A — strong exact phrase
 
 ```text
-inventory/system/problem/process/customer/etc.
+strongAliasPhraseHits + strongTopicPhraseHits > 0
 ```
 
-## 4.4 Why this fixes the live P0 defect
-
-For:
+### Gate B — broad event coverage
 
 ```text
-critical system issue ... inventory operations
+totalMeaningfulOverlapCount >= 3
+AND
+discriminativeOverlapCount >= 1
 ```
 
-`inventory.core` mostly matches:
+### Gate C — highly distinctive compact match
 
 ```text
-inventory
+totalMeaningfulOverlapCount >= 2
+AND
+discriminativeOverlapCount >= 2
 ```
 
-That is insufficient for behavioural-primary eligibility.
+A one-word generic topic hit is never sufficient.
 
-`erp.stocktake-p0` matches multiple event-level tokens from its title/evidence/topics, e.g.:
+A high priority is never sufficient.
 
-```text
-critical
-system
-inventory
-```
-
-and therefore qualifies.
-
-Expected:
-
-```text
-retrieval itemIDs remain:
-[inventory.core, erp.stocktake-p0, ...]
-
-primaryBehaviouralItemID:
-erp.stocktake-p0
-```
-
-This is the required distinction.
+A Profile Focus boost is never sufficient.
 
 ---
 
-# 5. Behavioural-primary selection order
+# 10. Ranking must not make exact phrase hits absolute kings
 
-Among candidates that pass the event-specific gate, do **not** simply pick the first general retrieval-ranked item.
-
-Select by an event-specific lexicographic tuple.
-
-Recommended order:
-
-1. number of exact multi-token alias phrase hits;
-2. number of exact multi-token topic phrase hits;
-3. number of discriminative overlapping tokens;
-4. total distinct meaningful overlapping tokens;
-5. title-token overlap;
-6. existing `finalItems` order only as the final tie-break.
-
-This avoids inventing another arbitrary weighted scoring model.
-
-It also ensures:
+Do not retain this ordering:
 
 ```text
-event relevance
+phrase hits first
+then everything else
+```
+
+because that recreates the production P0/serial failure.
+
+Use a conservative event-specific comparison.
+
+A recommended lexicographic order is:
+
+1. `discriminativeOverlapCount`;
+2. `totalMeaningfulOverlapCount`;
+3. strong exact phrase token coverage / strong phrase count;
+4. title meaningful overlap;
+5. existing selected-item order as final deterministic tie-break.
+
+Equivalent logic is acceptable if it passes all production-realistic regressions.
+
+The design goal is:
+
+```text
+broad semantic event coverage + candidate distinction
 >
-profile boost / broad priority
+one generic exact phrase
 ```
-
-for the narrow purpose of choosing one behavioural story.
-
-Do not change the normal retrieval ranking or `itemIDs` order.
 
 ---
 
-# 6. Conservative ambiguity rule
+# 11. Add an explicit ambiguity / abstention margin
 
-If no selected behavioural item passes the new event-specific gate:
+Passing the gate is not enough.
+
+The selector must only return a primary when the winner is meaningfully stronger than the runner-up.
+
+If candidates are too close:
 
 ```text
 primaryBehaviouralItemID = nil
 ```
 
-Do not force a primary.
+Do not force a winner.
 
-A false negative primary is preferable to a false positive past event.
+Implement a deterministic `isClearWinner(top, runnerUp)` rule.
 
-However, this state must be handled safely in PromptBuilder.
+Recommended clear-winner conditions:
 
-It must **not** produce:
+A top candidate is accepted if **any** of the following holds:
 
-```text
-I don't have a specific verified example.
-I haven't dealt with that.
-I don't have that experience.
-```
-
-unless an explicit verified boundary supports the negative statement.
-
-No-primary means:
+### Dominance A
 
 ```text
-the app does not have enough deterministic confidence to select ONE event
-```
-
-It does **not** mean:
-
-```text
-Fred never did it.
-```
-
----
-
-# 7. Behavioural no-primary PromptBuilder behavior
-
-Current behaviour can fall back to flattened evidence and allow either:
-
-- cross-event synthesis; or
-- an unsupported negative claim.
-
-Fix this narrowly.
-
-When:
-
-```text
-route.primary == behavioural
+top.discriminativeOverlapCount >= runner.discriminativeOverlapCount + 1
 AND
-primaryBehaviouralItemID == nil
+top.totalMeaningfulOverlapCount >= runner.totalMeaningfulOverlapCount
 ```
 
-do not expose flattened multi-event evidence as one undifferentiated story.
-
-Instead:
-
-1. keep behavioural-capable selected items separated into candidate blocks;
-2. never merge facts across candidates;
-3. instruct the model:
-   - use at most one candidate as a past example;
-   - only use it if its facts genuinely address the question;
-   - otherwise give the closest verified related experience plus a professional approach, without pretending it is the requested event;
-   - never infer non-experience from the absence of a high-confidence primary.
-
-Add a compact rule equivalent to:
+### Dominance B
 
 ```text
-NO HIGH-CONFIDENCE PRIMARY EXAMPLE:
-This means only that the local selector cannot safely choose one event.
-It is not evidence Fred lacks the experience.
-Do not say "I don't have", "I haven't", "no verified example", "my notes", "the Matrix", or "the knowledge base" unless an explicit BOUNDARY supports the negative claim.
-Do not merge candidates.
+top.totalMeaningfulOverlapCount >= runner.totalMeaningfulOverlapCount + 2
+AND
+top.discriminativeOverlapCount >= 1
 ```
 
-Do not expose the literal heading to the spoken answer; it is prompt-only.
+### Dominance C
+
+```text
+top has >=1 strong event phrase
+AND runner has 0 strong event phrases
+AND top.totalMeaningfulOverlapCount > runner.totalMeaningfulOverlapCount
+```
+
+### Dominance D
+
+Only one candidate passes the event-specific eligibility gate.
+
+If none applies:
+
+```text
+abstain
+```
+
+The exact implementation may be tuned, but it must be conservative and deterministic.
 
 ---
 
-# 8. Internal-system wording ban
+# 12. Required production P0 test — use real bundled items
 
-Add a general spoken-output rule:
-
-```text
-Never mention internal grounding/retrieval concepts to the interviewer:
-verified/unverified status, Matrix, knowledge base, notes, retrieval, confidence, candidate IDs, primary example selection, or prompt rules.
-```
-
-The live answer should sound like Fred, not like a system describing its evidence state.
-
-This is independent of behavioural matching and should apply to all answer routes.
-
----
-
-# 9. Preserve existing precise-event isolation
-
-When a high-confidence behavioural primary exists:
+Add a release-blocking test that loads the actual bundled:
 
 ```text
-PRIMARY VERIFIED EXAMPLE
+StealthApp/Resources/Knowledge/knowledge.json
 ```
 
-behavior remains exactly as designed:
+or otherwise retrieves the unchanged production KnowledgeItems.
 
-- expose only that event's evidence/outcomes/boundaries;
-- no second event;
-- relevant hard boundaries may still constrain;
-- bridges are framing only;
-- previous spoken answer is conversational context only;
-- follow-up remains pinned to `primaryBehaviouralItemID`.
+Do not construct simplified replacements.
 
-Do not regress the existing P0/serial contamination fix.
-
----
-
-# 10. Do not change generic retrieval precision
-
-This task must **not** modify existing `isPreciseMatch(...)` semantics.
-
-Reason:
-
-`isPreciseMatch` currently has other consumers/meaning:
-
-- provenance;
-- Reference eligibility;
-- broad fallback suppression.
-
-Changing it to solve behavioural event identity risks unrelated regressions.
-
-Instead:
-
-```text
-retrieval precision
-!=
-behavioural event-primary confidence
-```
-
-Make that distinction explicit in source comments and tests.
-
----
-
-# 11. Required regression: reproduce the exact live P0 defect
-
-Use real or closely equivalent items:
-
-### Broad item
-
-```text
-inventory.core
-title: Inventory Control, Stocktake and Accuracy
-topics include: inventory
-priority: high
-behavioural-capable
-```
-
-### Specific event
-
-```text
-erp.stocktake-p0
-title: Stocktake P0 Critical Transaction Incident
-evidence includes critical system lock / inventory transactions
-```
-
-Question:
+Use the exact question:
 
 ```text
 Tell me about a time when you had to deal with a critical system issue that affected inventory operations.
 ```
 
-Assert:
+Required assertions:
 
 ```text
 route.primary == behavioural
-
-itemIDs retains current ranking/order
-inventory.core may remain ahead of P0
-
-primaryBehaviouralItemID == "erp.stocktake-p0"
+result.itemIDs contains inventory.core
+result.itemIDs contains erp.stocktake-p0
+result.itemIDs contains erp.serial-truncation
+result.primaryBehaviouralItemID == erp.stocktake-p0
 ```
 
-Also assert PromptBuilder:
+Also build the PromptBuilder request and assert:
 
-- emits P0 as `PRIMARY VERIFIED EXAMPLE`;
-- does not expose `inventory.core` as the primary story;
-- does not expose serial-truncation event facts;
-- does not contain wording that encourages an unsupported negative claim.
+- `PRIMARY VERIFIED EXAMPLE` is present;
+- ID is `erp.stocktake-p0`;
+- P0 evidence is present;
+- serial-truncation outcome `end-to-end serial traceability` is absent;
+- broad `inventory.core` responsibility evidence is absent from the primary-event block.
 
-This is the primary release-blocking regression.
+This test must fail against `be1585d...` and pass after the fix.
 
 ---
 
-# 12. Required regression: one generic topic word cannot establish a story
+# 13. Required production serial-defect test
 
-Synthetic test:
-
-Question contains only a broad domain overlap such as:
+Using the same real bundled items, ask a clearly serial-specific question, e.g.:
 
 ```text
-Tell me about a time you dealt with an inventory challenge.
+Tell me about a time you found a serial number or traceability problem between systems.
 ```
 
-Candidate A:
-
-- broad responsibility item;
-- exact one-token topic `inventory`;
-- high priority.
-
-Candidate B:
-
-- unrelated specific event with no event-specific match.
-
-Assert:
+Expected:
 
 ```text
-primaryBehaviouralItemID == nil
+primaryBehaviouralItemID == erp.serial-truncation
 ```
 
-unless one item passes the event-specific multi-token gate.
+This proves the P0 fix did not suppress the legitimate serial story.
 
-This proves:
+---
+
+# 14. Required production negative-stock test
+
+Real bundled knowledge.
+
+Question equivalent to:
 
 ```text
-single generic topic token
-!=
-specific past event identity
+Tell me about a time you investigated a negative stock or inventory transaction problem.
+```
+
+Expected:
+
+```text
+primaryBehaviouralItemID == erp.negative-stock
 ```
 
 ---
 
-# 13. Required regression: WA urgent-customer story
+# 15. Required production BOM automation test
 
-Use the existing synthetic/local-equivalent WA item:
+Real bundled knowledge.
+
+Question equivalent to:
 
 ```text
-behavioural.wa-customer-transfer
+Tell me about a time you used automation to improve a manual process.
 ```
 
-Question:
+If production metadata supports a clear winner, expected:
+
+```text
+automation.bom-kit
+```
+
+If `automation.replenishment-app` is genuinely too close under the production metadata, the correct result is:
+
+```text
+nil
+```
+
+not an arbitrary forced winner.
+
+The test expectation must be justified from the actual signal diagnostics.
+
+Do not modify production metadata merely to force the desired test winner.
+
+---
+
+# 16. Required production UAT/project test
+
+Real bundled knowledge.
+
+Question equivalent to:
+
+```text
+Tell me about a time you supported a major ERP implementation or UAT project.
+```
+
+Expected if production signals are unambiguous:
+
+```text
+erp.uat-migration
+```
+
+---
+
+# 17. Required production procurement-event tests
+
+Real bundled knowledge.
+
+### Supplier exit
+
+```text
+Tell me about a time you managed a difficult supplier transition or exit.
+```
+
+Expected:
+
+```text
+procurement.supplier-exit
+```
+
+### Consumables saving
+
+```text
+Tell me about a time you negotiated a cost reduction with a supplier.
+```
+
+Expected:
+
+```text
+procurement.paper-cups
+```
+
+If production metadata makes the second genuinely ambiguous with another negotiation story, abstention is acceptable only if diagnostics show the candidates are too close.
+
+Do not hard-code IDs in production logic.
+
+---
+
+# 18. Keep the WA regression
+
+The WA runtime item is user-local, so continue using the existing synthetic/local-equivalent fixture for:
 
 ```text
 Tell me about a time when you had to respond to an urgent customer requirement.
 ```
 
-Assert:
+Expected:
 
 ```text
-primaryBehaviouralItemID == behavioural.wa-customer-transfer
+behavioural.wa-customer-transfer
 ```
 
-and broad inventory/procurement/warehouse items cannot displace it merely through priority/profile boosts.
-
-This protects the already validated live story.
+The test metadata should mirror the actual live Runtime Item metadata already validated as closely as possible.
 
 ---
 
-# 14. Required regression: generic system-problem ambiguity
+# 19. Broad inventory question must abstain
+
+Question:
+
+```text
+Tell me about a time you dealt with an inventory challenge.
+```
+
+A broad responsibility item such as `inventory.core` must not become a specific past event merely because it contains:
+
+```text
+inventory
+inventory accuracy
+inventory management
+```
+
+If no dedicated event clearly dominates:
+
+```text
+primaryBehaviouralItemID = nil
+```
+
+PromptBuilder must expose separated candidates and must not merge them.
+
+---
+
+# 20. Generic system-problem question must not overclaim confidence
 
 Question:
 
@@ -629,294 +775,322 @@ Question:
 Give me an example of a system problem you found.
 ```
 
-Several real ERP event items may legitimately be relevant:
+With several ERP defect stories:
 
 - serial truncation;
 - negative stock;
-- P0.
+- P0;
 
-Do not require a specific hard-coded winner unless deterministic event signals clearly distinguish one.
+the selector should usually abstain unless production signals clearly distinguish one.
 
-The acceptance condition is:
+The acceptance criterion is not a specific winner.
 
-- chosen primary must itself pass the new event-specific gate;
-- otherwise no primary;
-- never choose a broad responsibility item because of one generic token;
-- never merge multiple ERP incidents into one answer.
+It is:
 
-This prevents overfitting the selector to the P0 test.
-
----
-
-# 15. Required regression: no-primary is not a negative boundary
-
-Build a behavioural request where no event candidate passes the new high-confidence gate and no explicit negative boundary exists.
-
-Assert PromptBuilder instructions explicitly prohibit:
-
-```text
-I don't have...
-I haven't...
-no verified example...
-```
-
-and prohibit internal-system language.
-
-Do not unit-test exact model output.
-
-Test the prompt contract.
+- no broad responsibility item wins;
+- no forced high-confidence story when top candidates are close;
+- no cross-event merge;
+- no unsupported negative claim.
 
 ---
 
-# 16. Required regression: explicit negative boundary still works
+# 21. Fix diagnostic confidence semantics
 
-Do not overcorrect.
-
-If an explicit verified boundary genuinely says Fred lacks an experience, the model may state that naturally.
-
-Example:
+Current log prints:
 
 ```text
-No hands-on SAP experience.
+confidence=high
 ```
 
-The new no-primary rule must not suppress explicit boundary truth.
+for every non-nil primary.
 
-Test:
+After adding the runner-up margin, this is acceptable only when `isClearWinner` passes.
+
+Add useful diagnostics, without evidence text:
 
 ```text
-boundary truth
->
-no-negative-inference rule
+BEHAVIOURAL primary=<id|none>
+confidence=<high|ambiguous|none>
+top_discriminative=N
+top_overlap=N
+runner=<id|none>
+runner_discriminative=N
+runner_overlap=N
+strong_phrase_hits=N
 ```
+
+Equivalent compact format is fine.
+
+For abstention caused by runner-up ambiguity, log:
+
+```text
+confidence=ambiguous
+primary=none
+```
+
+Do not log personal evidence text.
 
 ---
 
-# 17. Required regression: profile boost cannot create behavioural identity
+# 22. Fix the global spoken-output wording ban
 
-Construct:
-
-- broad Focus item with strong profile boost;
-- lower-profile specific event item with stronger event-question signal.
-
-Both already pass normal candidacy.
-
-Assert:
-
-- normal `itemIDs` ranking remains unchanged;
-- profile boost may still rank the broad item first;
-- behavioural-primary selector chooses the event-specific item.
-
-This is important for the active:
+Current PromptBuilder instruction bans the bare word:
 
 ```text
-Sydney Trains - Warehouse Manager TFLE
+confidence
 ```
 
-profile.
+inside:
 
-Profile relevance may choose emphasis.
+```text
+Never mention internal grounding/retrieval concepts...
+```
 
-It must not decide which historical event happened.
+That is too broad.
+
+Fred may naturally say:
+
+```text
+I'm confident I could learn SAP quickly.
+```
+
+Change the ban to target internal concepts only, e.g.:
+
+```text
+retrieval confidence
+confidence score
+selection confidence
+model confidence
+```
+
+Keep bans on:
+
+- Matrix;
+- knowledge base;
+- retrieval;
+- candidate IDs;
+- primary-example selection;
+- prompt rules;
+- verified/unverified status as system metadata.
+
+Do not prohibit ordinary human uses of `confident` / `confidence`.
+
+Add a prompt test proving normal spoken `confidence` is not globally forbidden.
 
 ---
 
-# 18. Behavioural benchmark before Wednesday
+# 23. No-primary safety remains mandatory
 
-Add an offline deterministic benchmark using production selector logic.
-
-At minimum cover:
+Keep:
 
 ```text
-1. urgent customer requirement
-   -> WA customer transfer
-
-2. critical system issue affecting inventory operations
-   -> P0
-
-3. negative stock / negative inventory transaction issue
-   -> negative-stock
-
-4. serial number / traceability / integration defect
-   -> serial-truncation
-
-5. BOM / kit / Python / manual-update automation
-   -> BOM automation
-
-6. ERP migration / UAT / go-live example
-   -> UAT migration
-
-7. supplier exit / payment terms / transition negotiation
-   -> supplier-exit
-
-8. paper cups / consumables / price reduction
-   -> paper-cups
-
-9. generic inventory challenge with no event-specific signal
-   -> no forced primary unless the metadata actually provides sufficient event match
-
-10. generic leadership question with no event-specific anchor
-    -> no forced unrelated primary
+primaryBehaviouralItemID == nil
+!=
+Fred lacks the experience
 ```
 
-Do not hard-code these mappings in production.
+When no primary exists:
 
-Tests may assert known expected IDs because they are regression fixtures.
+- use separated candidates;
+- use at most one past example;
+- never merge candidates;
+- if none genuinely fits, give closest verified related experience + professional approach;
+- never say `I don't have...` or `I haven't...` unless an explicit verified boundary supports that negative.
 
-If current bundled metadata is insufficient for a known expected story, report the metadata gap rather than adding story-specific Swift rules.
-
-Do not silently edit Fred's live Matrix.
+Keep the global internal-system-language prohibition.
 
 ---
 
-# 19. Metadata quality audit
+# 24. Production metadata audit — report, do not silently rewrite
 
-As part of completion, audit `topics` and `aliases` for behavioural-capable runtime items.
+Audit every bundled item whose `questionTypes` contains `.behavioural`.
 
-Classify each item:
+Classify each in the completion report as:
 
 ```text
-A. dedicated event/project story
-B. broad responsibility/recurring area
-C. ambiguous
+A. specific event/project safe as a PRIMARY VERIFIED EXAMPLE
+B. broad recurring responsibility / should not be assumed to be one event
+C. ambiguous / needs manual review
 ```
 
-Do not add this classification to production schema in this task unless absolutely necessary.
+At minimum audit:
 
-The audit is for understanding selector risk.
+```text
+erp.uat-migration
+erp.serial-truncation
+erp.negative-stock
+erp.stocktake-p0
+procurement.supplier-exit
+procurement.paper-cups
+inventory.core
+automation.bom-kit
+automation.replenishment-app
+logistics.freight
+leadership.ufida
+```
 
-Report:
+Do not change their production metadata in this task.
 
-- one-token broad aliases/topics that are unsafe as sole event anchors;
-- event items with too few multi-token anchors;
-- likely Sydney Trains behavioural coverage gaps.
+Do not change the user-local Matrix automatically.
 
-Do not mutate live Matrix automatically.
+The purpose is to identify whether, before Wednesday, Fred should manually remove `.behavioural` from any broad items or create a dedicated behavioural story item.
 
-If a small metadata adjustment is needed before Wednesday, report it separately for manual review.
+Report exact recommendations separately.
 
 ---
 
-# 20. Diagnostic logging
+# 25. Important metadata interpretation rule
 
-Current log only shows:
-
-```text
-RETRIEVAL items=[...]
-```
-
-which is insufficient to debug story selection.
-
-Add a compact diagnostic line, without logging evidence text:
+Do not assume:
 
 ```text
-BEHAVIOURAL primary=<itemID|none> confidence=<high|none> phrase_hits=N discriminative_overlap=N total_overlap=N
+questionTypes contains behavioural
+= definitely one discrete event
 ```
 
-or equivalent.
+The current knowledge predates the stricter behavioural-primary architecture.
 
-Do not log full personal evidence.
+Therefore the selector must remain safe even when a broad item such as:
 
-This allows live validation to prove which item was selected before reading model prose.
+```text
+inventory.core
+```
 
-The log must be diagnostic only and must not affect behavior.
+is marked behavioural.
+
+Metadata cleanup can improve quality later, but correctness must not depend on it.
 
 ---
 
-# 21. Files likely to change
+# 26. Full production behavioural benchmark
 
-Expected:
+Create a dedicated regression table/test suite using real bundled knowledge where possible.
+
+At minimum record for each question:
 
 ```text
+question
+retrieved item order
+primaryBehaviouralItemID
+confidence state
+runner-up
+reason/signals
+```
+
+Required cases:
+
+1. critical system/inventory issue -> P0
+2. serial/traceability defect -> serial-truncation
+3. negative stock transaction -> negative-stock
+4. UAT / ERP implementation project -> uat-migration
+5. supplier transition/exit -> supplier-exit
+6. supplier cost reduction -> paper-cups or justified abstention
+7. manual-process automation -> BOM or justified abstention
+8. generic system problem -> likely abstention unless clearly dominated
+9. generic inventory challenge -> abstention
+10. WA urgent customer -> WA fixture
+
+Do not write a production ID lookup table.
+
+Tests may assert expected IDs.
+
+---
+
+# 27. No retrieval-ranking changes
+
+This remains a behavioural-primary task.
+
+Do not modify:
+
+```text
+computeLexical
+topic +12
+alias +10
+title overlap +6
+evidence overlap +2
+category +5
+route +8
+priority boost
+profile +4/+2
+minPrePriorityScore
+strongCurrentLexicalThreshold
+candidate filtering
+candidate sorting
+maxCoreItems
+maxSupportingItems
+boundaryTriggers
+```
+
+Do not change QuestionRouter.
+
+Do not change QuestionAssembler.
+
+Normal `RETRIEVAL items=[...]` order is allowed to stay exactly as it is.
+
+---
+
+# 28. Focused files
+
+Expected changes:
+
+```text
+StealthApp/Sources/Stealth/Knowledge/BehaviouralPrimarySelector.swift
 StealthApp/Sources/Stealth/Knowledge/KnowledgeRetriever.swift
 StealthApp/Sources/Stealth/Interview/PromptBuilder.swift
 StealthApp/Sources/Stealth/Support/InterviewDiagnostics.swift
 StealthApp/Tests/StealthTests/KnowledgeRetrieverTests.swift
 StealthApp/Tests/StealthTests/PromptBuilderTests.swift
-StealthApp/Tests/StealthTests/AppCoordinatorRegressionTests.swift   # only if needed
-docs/ANSWER_POLICY_AND_MODEL_UPGRADE.md                             # concise semantic distinction
 ```
 
-A tiny dedicated selector source file is acceptable if it materially improves testability.
+A dedicated production benchmark test file is recommended if it keeps the tests readable.
+
+Documentation may receive a concise update.
 
 Do not change:
 
-- Matrix personal facts;
-- bundled P0 truth;
-- user Application Support data;
-- Runtime Item IDs;
-- QuestionRouter rules;
-- QuestionAssembler;
+- personal Matrix facts;
+- P0 facts;
+- Runtime Item metadata;
+- user Application Support files;
+- Profile content;
 - Realtime model/settings;
 - audio/transcription;
 - `run.sh`.
 
 ---
 
-# 22. No retrieval-ranking change gate
+# 29. Focused test gate
 
-Before commit, prove no change to:
+Run the new behavioural-primary tests first.
 
-```text
-computeLexical weights
-minPrePriorityScore
-strongCurrentLexicalThreshold
-route score
-priority boost
-profile boost
-candidate filtering
-candidate ordering
-maxCoreItems
-maxSupportingItems
-boundaryTriggers
-```
+They must include the **real bundled P0-vs-serial regression**.
 
-The normal:
-
-```text
-RETRIEVAL items=[...]
-```
-
-for the live P0 fixture may remain exactly:
-
-```text
-[inventory.core, erp.stocktake-p0, ...]
-```
-
-The required behavioral change is:
-
-```text
-primaryBehaviouralItemID
-```
-
-not general retrieval rank.
+Do not proceed to full build if that test fails.
 
 ---
 
-# 23. Full regression gate
-
-Run focused tests first, then full suite.
+# 30. Full Debug gate
 
 From `StealthApp`:
 
 ```sh
 xcodegen generate
 
-rm -rf /tmp/InterviewAssist-behavioural-primary-tests
-rm -rf /tmp/InterviewAssist-behavioural-primary-tests.xcresult
+rm -rf /tmp/InterviewAssist-primary-v2-tests
+rm -rf /tmp/InterviewAssist-primary-v2-tests.xcresult
 
 xcodebuild \
   -project Stealth.xcodeproj \
   -scheme Stealth \
   -destination 'platform=macOS' \
   -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-behavioural-primary-tests \
-  -resultBundlePath /tmp/InterviewAssist-behavioural-primary-tests.xcresult \
+  -derivedDataPath /tmp/InterviewAssist-primary-v2-tests \
+  -resultBundlePath /tmp/InterviewAssist-primary-v2-tests.xcresult \
   CODE_SIGNING_ALLOWED=NO \
   test
 ```
 
-Record:
+Report:
 
 - exit status;
 - test count;
@@ -924,126 +1098,29 @@ Record:
 - skips;
 - xcresult path.
 
-Then Release:
+---
+
+# 31. Release build
 
 ```sh
-rm -rf /tmp/InterviewAssist-behavioural-primary-release
+rm -rf /tmp/InterviewAssist-primary-v2-release
 
 xcodebuild \
   -project Stealth.xcodeproj \
   -scheme Stealth \
   -configuration Release \
-  -derivedDataPath /tmp/InterviewAssist-behavioural-primary-release \
+  -derivedDataPath /tmp/InterviewAssist-primary-v2-release \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```
 
-Do not claim PASS unless command exits 0.
+Do not claim PASS unless exit status is 0.
 
 ---
 
-# 24. Manual live validation after implementation
+# 32. Diff audit
 
-After review, install the latest build and keep:
-
-```text
-Sydney Trains - Warehouse Manager TFLE
-```
-
-active.
-
-## Test 1 — P0
-
-Question:
-
-```text
-Tell me about a time when you had to deal with a critical system issue that affected inventory operations.
-```
-
-Before judging prose, inspect log.
-
-Required:
-
-```text
-QUESTION routed primary=behavioural
-RETRIEVAL includes erp.stocktake-p0
-BEHAVIOURAL primary=erp.stocktake-p0
-```
-
-Answer must:
-
-- use P0 only;
-- recommendation remains recommendation;
-- no serial story;
-- no generic `inventory.core` substitution;
-- no internal phrase `verified incident`;
-- no unsupported negative claim.
-
-## Test 2 — P0 follow-up
-
-Immediately ask:
-
-```text
-What was the outcome?
-```
-
-Required:
-
-- reused P0 primary;
-- no serial contamination.
-
-## Test 3 — WA
-
-```text
-Tell me about a time when you had to respond to an urgent customer requirement.
-```
-
-Required log:
-
-```text
-BEHAVIOURAL primary=behavioural.wa-customer-transfer
-```
-
-## Test 4 — deliberately broad behavioural question
-
-Use a question with only broad inventory wording.
-
-Required:
-
-- selector does not force a random event merely from one generic topic token;
-- if primary is none, answer does not say Fred lacks experience unless boundary supports it;
-- no cross-event merge.
-
----
-
-# 25. Safety policy before Wednesday
-
-For behavioural questions, the system must optimize in this order:
-
-```text
-1. verified event identity correctness
-2. ownership/boundary correctness
-3. no cross-event synthesis
-4. no false negative experience claims
-5. answer usefulness
-6. recall
-```
-
-A plausible but wrong story is unacceptable.
-
-A broad high-priority item must never displace a clearly better event match merely because:
-
-- it has higher priority;
-- it is Profile Focus;
-- it contains one generic topic word.
-
-If event identity is ambiguous, preserve ambiguity rather than invent certainty.
-
----
-
-# 26. Pre-commit audit
-
-Run:
+Before commit:
 
 ```sh
 git diff --check
@@ -1052,24 +1129,24 @@ git diff --stat
 git diff
 ```
 
-Explicitly verify:
+Explicitly confirm:
 
 - no Matrix truth change;
-- no P0 fact change;
-- no Runtime Item ID change;
+- no Runtime Item metadata change;
+- no bundled personal evidence change;
 - no retrieval scoring/threshold/order change;
 - no Router/Assembler change;
 - no Realtime/audio change;
-- no live Application Support data committed.
+- no local Application Support data.
 
 ---
 
-# 27. Commit and push
+# 33. Commit and push
 
-Use one focused commit, e.g.:
+Recommended commit:
 
 ```text
-Harden behavioural primary selection
+Harden behavioural primary ambiguity handling
 ```
 
 Push `main`.
@@ -1085,38 +1162,111 @@ git status --short
 Expected:
 
 - HEAD == origin/main;
-- clean worktree.
+- worktree clean.
+
+---
+
+# 34. Manual live validation after code review
+
+Do not install as the Wednesday candidate until independent review passes.
+
+After review:
+
+```sh
+git pull
+cd StealthApp
+./run.sh
+```
+
+Keep active:
+
+```text
+Sydney Trains - Warehouse Manager TFLE
+```
+
+## P0 live question
+
+```text
+Tell me about a time when you had to deal with a critical system issue that affected inventory operations.
+```
+
+Required log:
+
+```text
+QUESTION routed primary=behavioural
+RETRIEVAL includes inventory.core, erp.stocktake-p0, erp.serial-truncation
+BEHAVIOURAL primary=erp.stocktake-p0 confidence=high
+```
+
+Required answer:
+
+- P0 only;
+- no serial story;
+- no inventory.core generic substitution;
+- no internal system terminology;
+- recommendation ownership preserved.
+
+## P0 follow-up
+
+```text
+What was the outcome?
+```
+
+Must remain P0.
+
+## WA
+
+```text
+Tell me about a time when you had to respond to an urgent customer requirement.
+```
+
+Required:
+
+```text
+BEHAVIOURAL primary=behavioural.wa-customer-transfer confidence=high
+```
+
+## Generic system problem
+
+```text
+Give me an example of a system problem you found.
+```
+
+If log says ambiguous/none, answer must not merge ERP stories and must not claim Fred lacks experience.
 
 ---
 
 # Acceptance Criteria
 
-This task is complete only if:
+This task passes only when:
 
-1. `isPreciseMatch` general retrieval semantics remain unchanged.
-2. Behavioural-primary confidence is a distinct concept.
-3. A one-token generic topic match cannot alone establish behavioural primary identity.
-4. Behavioural-primary candidates must be behavioural-capable verified items.
-5. Event-specific selection does not use profile boost/priority as eligibility.
-6. Normal retrieval ranking/order remains unchanged.
-7. Live P0 regression chooses `erp.stocktake-p0` even when `inventory.core` remains ranked first.
-8. Live-equivalent P0 PromptBuilder input exposes P0 as the single primary example.
-9. Serial-truncation facts remain excluded from P0 answer.
-10. WA regression chooses `behavioural.wa-customer-transfer`.
-11. Generic ambiguous behavioural questions do not force an unrelated primary.
-12. No-primary never becomes an unsupported `I don't have...` claim.
-13. Internal terms such as Matrix/verified/retrieval/knowledge-base are prohibited from spoken output.
-14. Explicit verified negative boundaries still work.
-15. Precise follow-up stays on the same primary event.
-16. Sydney Trains Profile boost cannot create event identity.
-17. Behavioural benchmark is documented/tested.
-18. Behavioural metadata audit is reported.
-19. Diagnostic log exposes selected behavioural primary without logging evidence text.
-20. Full Debug suite exits 0.
-21. Release build exits 0.
-22. `git diff --check` passes.
-23. main is pushed and clean.
-24. Manual P0/WA/follow-up validation is either passed or explicitly NOT EXECUTED.
+1. real bundled P0-vs-serial regression selects P0;
+2. real bundled serial-specific regression selects serial-truncation;
+3. real bundled negative-stock regression selects negative-stock;
+4. broad inventory does not become behavioural primary from generic inventory wording;
+5. generic system problem abstains when candidates are too close;
+6. selector removes interview scaffolding from overlap scoring;
+7. two-candidate shared tokens are not considered discriminative;
+8. exact two-word generic phrase cannot automatically outrank stronger event coverage;
+9. explicit ambiguity margin exists;
+10. ambiguous top-vs-runner-up returns nil;
+11. `isPreciseMatch` remains unchanged;
+12. `hasPreciseVerifiedMatch` no longer ORs in behavioural primary;
+13. PromptBuilder uses a non-nil behavioural primary independently of retrieval provenance;
+14. no-primary remains non-negative and non-mergeable;
+15. internal system terminology remains banned from spoken answers;
+16. normal human `confidence/confident` wording remains allowed;
+17. WA regression still passes;
+18. follow-up event isolation remains intact;
+19. production behavioural benchmark is present;
+20. behavioural metadata audit is reported;
+21. no retrieval scoring/ranking changes;
+22. Router/Assembler unchanged;
+23. full Debug suite exits 0;
+24. Release build exits 0;
+25. `git diff --check` passes;
+26. main pushed and clean;
+27. manual runtime gate is either passed after review or explicitly NOT EXECUTED.
 
 ---
 
@@ -1126,32 +1276,39 @@ Report:
 
 1. starting HEAD;
 2. final HEAD;
-3. commit SHA/message;
+3. commit;
 4. changed files;
-5. exact root cause;
-6. distinction between retrieval precision and behavioural-primary confidence;
-7. exact behavioural-primary gate;
-8. exact tie-break order;
-9. P0 real-regression result;
-10. WA regression result;
-11. generic one-token regression result;
-12. ambiguous system-problem regression result;
-13. profile-boost regression result;
-14. no-primary negative-claim regression;
-15. explicit-boundary regression;
-16. follow-up isolation result;
-17. behavioural benchmark results;
-18. behavioural metadata audit;
-19. diagnostic logging added;
-20. proof retrieval weights/thresholds/order unchanged;
-21. proof Router/Assembler unchanged;
-22. focused tests;
-23. full Debug test result/count/xcresult;
-24. Release build result;
-25. `git diff --check`;
-26. HEAD/origin-main;
-27. worktree status;
-28. manual live result or NOT EXECUTED;
-29. residual risks before Wednesday.
+5. exact production P0-vs-serial failure mechanism;
+6. selector-local scaffolding filter;
+7. discriminative-token rule;
+8. strong phrase rule;
+9. event eligibility gates;
+10. ranking order;
+11. ambiguity / clear-winner rule;
+12. real bundled P0 regression result;
+13. real bundled serial regression result;
+14. real bundled negative-stock result;
+15. UAT result;
+16. supplier-exit result;
+17. paper-cup result;
+18. BOM/manual-process result;
+19. generic system ambiguity result;
+20. generic inventory result;
+21. WA result;
+22. provenance decoupling confirmation;
+23. PromptBuilder primary-without-provenance regression;
+24. internal wording rule correction;
+25. production metadata audit A/B/C;
+26. manual metadata recommendations before Wednesday;
+27. proof retrieval scoring/order unchanged;
+28. proof Router/Assembler unchanged;
+29. focused tests;
+30. full Debug test count/result/xcresult;
+31. Release build result;
+32. `git diff --check`;
+33. HEAD/origin-main;
+34. worktree status;
+35. manual live status;
+36. residual risks before Wednesday.
 
-Stop after this behavioural-primary hardening pass.
+Stop after this pass. Do not begin another general retrieval redesign.
