@@ -16,16 +16,19 @@ echo "Build: v$VERSION ($BUILD_NUMBER)"
 
 /opt/homebrew/bin/xcodegen generate >/dev/null
 
-# Prevent Spotlight/Launchpad from indexing Xcode build products as duplicate apps.
-mkdir -p build
-touch build/.metadata_never_index
+# Keep Xcode build products out of Spotlight/Launchpad. macOS treats directories
+# ending in .noindex as non-indexable, which prevents the built InterviewAssist.app
+# from appearing as a duplicate of the installed /Applications copy.
+rm -rf build
+mkdir -p build.noindex
+touch build.noindex/.metadata_never_index
 
 # Release config: links into a single binary. The Xcode target/scheme remains
 # Stealth internally, while PRODUCT_NAME produces InterviewAssist.app/executable.
 xcodebuild -project Stealth.xcodeproj -scheme Stealth -configuration Release \
-  -derivedDataPath build CODE_SIGNING_ALLOWED=NO build >/dev/null
+  -derivedDataPath build.noindex CODE_SIGNING_ALLOWED=NO build >/dev/null
 
-BUILT="build/Build/Products/Release/InterviewAssist.app"
+BUILT="build.noindex/Build/Products/Release/InterviewAssist.app"
 DEST="/Applications/InterviewAssist.app"
 LEGACY_DEST="/Applications/Stealth.app"
 
