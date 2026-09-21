@@ -69,20 +69,17 @@ public enum InterviewDiagnostics {
 
     /// Behavioural-primary selection outcome, without logging evidence text — for live
     /// diagnosis of which item (if any) was chosen as the single past-event story.
-    public static func logBehaviouralPrimary(
-        itemID: String?,
-        phraseHits: Int,
-        discriminativeOverlap: Int,
-        totalOverlap: Int
-    ) {
-        DebugLog.log(String(
-            format: "BEHAVIOURAL primary=%@ confidence=%@ phrase_hits=%d discriminative_overlap=%d total_overlap=%d",
-            itemID ?? "none",
-            itemID != nil ? "high" : "none",
-            phraseHits,
-            discriminativeOverlap,
-            totalOverlap
-        ))
+    public static func logBehaviouralPrimary(_ outcome: BehaviouralPrimarySelector.Outcome) {
+        DebugLog.log(behaviouralPrimaryLine(outcome))
+    }
+
+    static func behaviouralPrimaryLine(_ outcome: BehaviouralPrimarySelector.Outcome) -> String {
+        let top = outcome.top
+        let runner = outcome.runner
+        return "BEHAVIOURAL primary=\(outcome.itemID ?? "none") confidence=\(outcome.confidence.rawValue)"
+            + " top_disc=\(top?.discriminativeOverlap ?? 0) top_overlap=\(top?.totalOverlap ?? 0)"
+            + " runner=\(runner?.itemID ?? "none") runner_disc=\(runner?.discriminativeOverlap ?? 0)"
+            + " runner_overlap=\(runner?.totalOverlap ?? 0) strong_phrases=\(top?.strongPhrases ?? 0)"
     }
 
     public static func logAnswerRequest(itemCount: Int, promptChars: Int) {

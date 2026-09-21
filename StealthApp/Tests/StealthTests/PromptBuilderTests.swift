@@ -709,6 +709,33 @@ final class PromptBuilderTests: XCTestCase {
         XCTAssertTrue(request.instructions.contains("Never mention internal grounding/retrieval concepts"))
     }
 
+    func testBehaviouralPrimaryIsEmittedIndependentlyOfRetrievalProvenance() {
+        let question = AssembledQuestion(text: "Tell me about a critical system issue.", lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
+        let primary = RetrievedExampleCandidate(
+            itemID: "erp.stocktake-p0", title: "Stocktake P0", category: "erp",
+            evidence: ["Recommended P0 escalation."], outcomes: [], boundaries: [], bridges: []
+        )
+        let retrieved = RetrievedKnowledge(
+            itemIDs: [primary.itemID], evidence: primary.evidence, outcomes: [], boundaries: [], bridges: [],
+            selectedItems: [primary],
+            primaryBehaviouralItemID: primary.itemID,
+            provenance: RetrievalProvenance(origin: .selected, hasPreciseVerifiedMatch: false, hasExplicitBoundaryTrigger: false)
+        )
+
+        let input = builder.buildRequest(question: question, route: QuestionRoute(primary: .behavioural), retrieved: retrieved).inputText
+
+        XCTAssertFalse(retrieved.provenance.hasPreciseVerifiedMatch)
+        XCTAssertTrue(input.contains("PRIMARY VERIFIED EXAMPLE\nID: erp.stocktake-p0"))
+    }
+
+    func testWordingBanTargetsInternalConfidenceOnly() {
+        let instructions = builder.buildInstructions(tone: .professional)
+
+        XCTAssertTrue(instructions.contains("retrieval/selection/model confidence or confidence scores"))
+        XCTAssertTrue(instructions.contains("Ordinary human wording such as \"I'm confident\" is fine"))
+        XCTAssertFalse(instructions.contains("retrieval, confidence, candidate IDs"), "bare 'confidence' must not be banned")
+    }
+
     func testBehaviouralNoPrimaryStillExposesExplicitBoundary() {
         let question = AssembledQuestion(
             text: "Have you ever led a SAP implementation end to end?",

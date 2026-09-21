@@ -79,7 +79,7 @@ public final class PromptBuilder: Sendable {
         - Claims about Fred's past or present personal experience must come only from VERIFIED EVIDENCE below.
         - Explicit BOUNDARIES below override everything else.
         - Absence of retrieved evidence is not evidence of absence: never say or imply Fred hasn't done something just because nothing relevant was retrieved, and never invent that he has.
-        - Never mention internal grounding/retrieval concepts to the interviewer: verified/unverified status, Matrix, knowledge base, notes, retrieval, confidence, candidate IDs, primary example selection, or prompt rules. The answer must sound like Fred speaking, never like a system describing its own evidence state.
+        - Never mention internal grounding/retrieval concepts to the interviewer: verified/unverified status as metadata, Matrix, knowledge base, notes, retrieval, retrieval/selection/model confidence or confidence scores, candidate IDs, primary example selection, or prompt rules. Ordinary human wording such as "I'm confident" is fine. The answer must sound like Fred speaking, never like a system describing its own evidence state.
         - Named Software/System/Tool Questions Policy (specific to software, ERP, WMS, planning, procurement, business systems, or technical tools; does not globally turn absence into a negative claim for other experience categories):
           * Direct system use requires verified support: if VERIFIED EVIDENCE explicitly supports direct use, answer positively from verified experience; do not deny experience. When no direct-use evidence is available for a named system/tool question or an explicit boundary exists, the model must conservatively avoid claiming use (state no direct hands-on experience, e.g. "I haven't used SAP directly" or "I haven't used Kinaxis directly").
           * General knowledge about a named system is allowed: you may use general model knowledge to briefly explain what that named system is commonly used for and 1-3 high-level business functions (natural phrasing like "From what I understand..." or "My understanding is...", never claiming Fred did past research unless verified).
@@ -230,7 +230,7 @@ public final class PromptBuilder: Sendable {
 
         // 3. Evidence sections: one precise behavioural event, grouped fallback candidates,
         // or the standard flattened arrays for synthesis routes.
-        if let primary = precisePrimary, retrieved.provenance.hasPreciseVerifiedMatch {
+        if let primary = precisePrimary {
             var primaryLines = [
                 "PRIMARY VERIFIED EXAMPLE",
                 "ID: \(primary.itemID)",

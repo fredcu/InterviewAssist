@@ -785,7 +785,7 @@ public final class KnowledgeRetriever: Sendable {
                     boundariesCount: fallback.boundaries.count,
                     durationMs: durationMs
                 )
-                InterviewDiagnostics.logBehaviouralPrimary(itemID: nil, phraseHits: 0, discriminativeOverlap: 0, totalOverlap: 0)
+                InterviewDiagnostics.logBehaviouralPrimary(.none)
                 return fallback
             }
 
@@ -945,12 +945,11 @@ public final class KnowledgeRetriever: Sendable {
             : .none
         let primaryBehaviouralItemID = behaviouralOutcome.itemID
 
-        // A confirmed behavioural primary is, by construction, at least as specific as
-        // `isPreciseMatch` requires — this only strengthens the derived flag that gates
-        // exposing PRIMARY VERIFIED EXAMPLE; it does not alter `isPreciseMatch` itself.
+        // Provenance reflects `isPreciseMatch` only; the behavioural primary is an
+        // independent signal carried by `primaryBehaviouralItemID`.
         let finalProvenance = RetrievalProvenance(
             origin: .selected,
-            hasPreciseVerifiedMatch: hasPreciseVerifiedMatch || primaryBehaviouralItemID != nil,
+            hasPreciseVerifiedMatch: hasPreciseVerifiedMatch,
             hasExplicitBoundaryTrigger: hasExplicitBoundaryTrigger
         )
 
@@ -980,12 +979,7 @@ public final class KnowledgeRetriever: Sendable {
         )
 
         if route.primary == .behavioural {
-            InterviewDiagnostics.logBehaviouralPrimary(
-                itemID: behaviouralOutcome.itemID,
-                phraseHits: behaviouralOutcome.phraseHits,
-                discriminativeOverlap: behaviouralOutcome.discriminativeOverlap,
-                totalOverlap: behaviouralOutcome.totalOverlap
-            )
+            InterviewDiagnostics.logBehaviouralPrimary(behaviouralOutcome)
         }
 
         return result

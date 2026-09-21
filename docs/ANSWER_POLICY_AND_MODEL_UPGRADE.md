@@ -700,12 +700,14 @@ Added after a live defect (2026-09-22): `KnowledgeRetriever.isPreciseMatch` and
   is sufficient. Used for retrieval provenance, Reference eligibility, and broad-fallback
   suppression. Unchanged by this hardening pass.
 - **`BehaviouralPrimarySelector`** — "does this one verified item describe the specific
-  past event the question asked about?" Stricter by design: a one-token topic/alias
-  match can never qualify alone. Requires either an exact multi-token topic/alias phrase
-  hit, or `>=3` overlapping meaningful tokens across the item's title/topics/aliases/
-  evidence/outcomes, or `>=2` overlapping tokens where at least one is discriminative
-  (rare across the currently-selected behavioural candidates). Only decides
-  `primaryBehaviouralItemID`; never reorders `itemIDs` or changes retrieval candidacy.
+  past event the question asked about?" Stricter by design, and abstains when unsure.
+  Interview scaffolding ("tell me about a time") is ignored; a token is discriminative
+  only if exactly one candidate in the pool has it; a candidate must pass an event gate
+  (strong specific phrase, or enough overlap with discriminative tokens) and then clearly
+  beat **every** other eligible candidate, otherwise `primaryBehaviouralItemID` is nil.
+  Only decides `primaryBehaviouralItemID`; never reorders `itemIDs`, never changes
+  retrieval candidacy, and never sets `hasPreciseVerifiedMatch`. Release evidence is
+  `BehaviouralPrimaryProductionBenchmarkTests` on the real bundled knowledge.
 
 Root cause of the live defect: a broad responsibility item (`inventory.core`) satisfied
 `isPreciseMatch` via a single generic topic word and was then used, unchanged, to decide

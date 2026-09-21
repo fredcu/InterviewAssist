@@ -4,14 +4,10 @@ import Foundation
 /// event-specific to be exposed as the single PRIMARY VERIFIED EXAMPLE for a
 /// behavioural answer.
 ///
-/// This is a distinct concept from `KnowledgeRetriever.isPreciseMatch`: that
-/// predicate governs general retrieval confidence and stays broad by design
-/// (a single generic topic token, e.g. "inventory", is enough to be a useful
-/// retrieval candidate). This selector answers a narrower question — event
-/// identity — and requires stronger, more specific evidence before letting
-/// one item become "the" past-event story. A broad responsibility item must
-/// never win this just because it shares one generic domain word with the
-/// question.
+/// Distinct from `KnowledgeRetriever.isPreciseMatch`, which stays broad on purpose
+/// (general retrieval confidence). This selector answers "is this THE specific past
+/// event the question asked about?" and abstains (`itemID == nil`) whenever the
+/// evidence can't clearly separate the candidates — a wrong story is worse than none.
 public enum BehaviouralPrimarySelector {
     public struct Query {
         public let norm: String
@@ -23,134 +19,147 @@ public enum BehaviouralPrimarySelector {
         }
     }
 
-    /// `itemID == nil` means no candidate cleared the event-specific gate —
-    /// callers must never force a primary in that case. The metric fields
-    /// describe the winning candidate (all zero when `itemID` is nil).
-    public struct Outcome {
-        public let itemID: String?
-        public let phraseHits: Int
+    public enum Confidence: String {
+        case high
+        case ambiguous
+        case none
+    }
+
+    public struct Signals: Equatable {
+        public let itemID: String
         public let discriminativeOverlap: Int
         public let totalOverlap: Int
-
-        public static let none = Outcome(itemID: nil, phraseHits: 0, discriminativeOverlap: 0, totalOverlap: 0)
+        public let strongPhrases: Int
+        public let titleOverlap: Int
+        public let eligible: Bool
     }
 
-    private struct CandidateSignals {
+    /// `itemID` is non-nil only when `confidence == .high`. `top`/`runner` are
+    /// diagnostic: for `.ambiguous`, `runner` is the first competitor (in ranking order)
+    /// that blocked acceptance; for `.high`, the second-ranked eligible candidate.
+    public struct Outcome {
+        public let itemID: String?
+        public let confidence: Confidence
+        public let top: Signals?
+        public let runner: Signals?
+        /// Every input candidate's signals, in input order (diagnostics only).
+        public let candidates: [Signals]
+
+        public static let none = Outcome(itemID: nil, confidence: .none, top: nil, runner: nil, candidates: [])
+    }
+
+    /// Interview framing words that carry no event identity ("Tell me about a time…").
+    /// Selector-local on purpose: `TextNormalizer.stopWords` also drives retrieval.
+    static let scaffoldingTokens: Set<String> = [
+        "tell", "about", "time", "example", "examples", "give", "describe", "situation",
+        "occasion", "instance", "share", "walk", "through", "deal", "dealt", "handle", "handled"
+    ]
+
+    private struct Candidate {
         let item: KnowledgeItem
         let position: Int
-        let aliasPhraseHits: Int
-        let topicPhraseHits: Int
-        let overlap: Set<String>
-        let discriminativeOverlapCount: Int
-        let titleOverlapCount: Int
-        let eligible: Bool
+        let signals: Signals
     }
 
-    /// Event-text token set for one item: title + topics + aliases + evidence + outcomes.
-    /// Deliberately excludes category, priority, boundary text, and bridges — none of
-    /// those establish that an item describes one specific past event.
+    private static func tokens(_ text: String) -> [String] {
+        TextNormalizer.tokenize(text)
+    }
+
     private static func eventTokens(for item: KnowledgeItem) -> Set<String> {
-        var tokens = Set<String>()
-        tokens.formUnion(TextNormalizer.tokenize(item.title))
-        for topic in item.topics { tokens.formUnion(TextNormalizer.tokenize(topic)) }
-        for alias in item.aliases { tokens.formUnion(TextNormalizer.tokenize(alias)) }
-        for ev in item.evidence { tokens.formUnion(TextNormalizer.tokenize(ev)) }
-        for out in item.outcomes { tokens.formUnion(TextNormalizer.tokenize(out)) }
-        return tokens
+        var result = identityTokens(for: item)
+        for ev in item.evidence { result.formUnion(tokens(ev)) }
+        for out in item.outcomes { result.formUnion(tokens(out)) }
+        return result
     }
 
-    /// Counts exact phrase matches (question or any subquery) among `phrases` that
-    /// themselves contain at least two meaningful tokens. A one-token phrase such as
-    /// "inventory" or "system" can never contribute a strong phrase signal.
-    private static func multiTokenPhraseHits(phrases: [String], query: Query, subqueries: [Query]) -> Int {
-        var hits = 0
-        for phrase in phrases {
-            guard TextNormalizer.tokenize(phrase).count >= 2 else { continue }
-            if TextNormalizer.phraseMatches(phrase: phrase, in: query.norm) {
-                hits += 1
-                continue
-            }
-            if subqueries.contains(where: { TextNormalizer.phraseMatches(phrase: phrase, in: $0.norm) }) {
-                hits += 1
-            }
-        }
-        return hits
+    private static func identityTokens(for item: KnowledgeItem) -> Set<String> {
+        var result = Set(tokens(item.title))
+        for phrase in item.topics + item.aliases { result.formUnion(tokens(phrase)) }
+        return result
     }
 
-    /// Selects the single behavioural-primary item, or `.none` if no candidate clears
-    /// the event-specific gate. `candidates` must already be restricted by the caller to
-    /// the eligible pool (behavioural-capable, non-boundary, has evidence/outcomes, and
-    /// part of this turn's normal retrieval selection), in that selection's own order —
-    /// the final tie-break falls back to this order and never re-ranks it.
+    /// Selects the single behavioural-primary item. `candidates` is the complete eligible
+    /// pool from the retriever (selected items, retrieval order, behavioural-capable,
+    /// non-boundary, not the profile fallback, with evidence or outcomes).
     public static func select(candidates: [KnowledgeItem], query: Query, subqueries: [Query]) -> Outcome {
         guard !candidates.isEmpty else { return .none }
 
-        var allQueryTokens = query.tokens
-        for sub in subqueries { allQueryTokens.formUnion(sub.tokens) }
+        var queryTokens = query.tokens
+        for sub in subqueries { queryTokens.formUnion(sub.tokens) }
+        queryTokens.subtract(scaffoldingTokens)
+        let queryNorms = [query.norm] + subqueries.map(\.norm)
 
-        let eventTokenSets = candidates.map { eventTokens(for: $0) }
-
-        // Document frequency across the eligible candidate pool only (not the whole
-        // knowledge base) — a token discriminates candidates for THIS question, not
-        // globally.
+        // Document frequency over the full input pool, computed once before eligibility.
+        let eventSets = candidates.map(eventTokens(for:))
         var documentFrequency = [String: Int]()
-        for tokens in eventTokenSets {
-            for token in tokens {
-                documentFrequency[token, default: 0] += 1
+        for set in eventSets {
+            for token in set { documentFrequency[token, default: 0] += 1 }
+        }
+        func isDiscriminative(_ token: String) -> Bool { documentFrequency[token] == 1 }
+
+        let scored: [Candidate] = candidates.enumerated().map { index, item in
+            let overlap = eventSets[index].intersection(queryTokens)
+            let discriminative = overlap.filter(isDiscriminative)
+
+            var strongPhrases = 0
+            for phrase in item.topics + item.aliases {
+                let phraseTokens = tokens(phrase).filter { !scaffoldingTokens.contains($0) }
+                guard phraseTokens.count >= 2,
+                      queryNorms.contains(where: { TextNormalizer.phraseMatches(phrase: phrase, in: $0) })
+                else { continue }
+                if phraseTokens.count >= 3 || phraseTokens.contains(where: isDiscriminative) {
+                    strongPhrases += 1
+                }
             }
-        }
-        let candidateCount = candidates.count
-        let discriminativeThreshold = max(2, Int(ceil(Double(candidateCount) * 0.25)))
-        func isDiscriminative(_ token: String) -> Bool {
-            (documentFrequency[token] ?? 0) <= discriminativeThreshold
-        }
 
-        var signals = [CandidateSignals]()
-        signals.reserveCapacity(candidates.count)
-        for (index, item) in candidates.enumerated() {
-            let overlap = eventTokenSets[index].intersection(allQueryTokens)
-            let aliasHits = multiTokenPhraseHits(phrases: item.aliases, query: query, subqueries: subqueries)
-            let topicHits = multiTokenPhraseHits(phrases: item.topics, query: query, subqueries: subqueries)
-            let discriminativeOverlapCount = overlap.filter(isDiscriminative).count
-            let gateA = overlap.count >= 3
-            let gateB = overlap.count >= 2 && discriminativeOverlapCount >= 1
-            let titleOverlapCount = Set(TextNormalizer.tokenize(item.title)).intersection(allQueryTokens).count
+            let titleOverlap = Set(tokens(item.title)).intersection(queryTokens).count
+            let identityOverlap = !identityTokens(for: item).isDisjoint(with: overlap)
 
-            signals.append(CandidateSignals(
+            let gateA = strongPhrases > 0
+            let gateB = overlap.count >= 3 && discriminative.count >= 1
+            let gateC = overlap.count >= 2 && discriminative.count >= 2 && identityOverlap
+
+            return Candidate(
                 item: item,
                 position: index,
-                aliasPhraseHits: aliasHits,
-                topicPhraseHits: topicHits,
-                overlap: overlap,
-                discriminativeOverlapCount: discriminativeOverlapCount,
-                titleOverlapCount: titleOverlapCount,
-                eligible: aliasHits > 0 || topicHits > 0 || gateA || gateB
-            ))
+                signals: Signals(
+                    itemID: item.id,
+                    discriminativeOverlap: discriminative.count,
+                    totalOverlap: overlap.count,
+                    strongPhrases: strongPhrases,
+                    titleOverlap: titleOverlap,
+                    eligible: gateA || gateB || gateC
+                )
+            )
         }
 
-        // Tie-break order (most to least specific), position last:
-        // 1. exact multi-token alias phrase hits
-        // 2. exact multi-token topic phrase hits
-        // 3. discriminative overlapping tokens
-        // 4. total distinct meaningful overlapping tokens
-        // 5. title-token overlap
-        // 6. caller's existing order (already-selected retrieval order)
-        guard let winner = signals.filter(\.eligible).min(by: { a, b in
-            if a.aliasPhraseHits != b.aliasPhraseHits { return a.aliasPhraseHits > b.aliasPhraseHits }
-            if a.topicPhraseHits != b.topicPhraseHits { return a.topicPhraseHits > b.topicPhraseHits }
-            if a.discriminativeOverlapCount != b.discriminativeOverlapCount { return a.discriminativeOverlapCount > b.discriminativeOverlapCount }
-            if a.overlap.count != b.overlap.count { return a.overlap.count > b.overlap.count }
-            if a.titleOverlapCount != b.titleOverlapCount { return a.titleOverlapCount > b.titleOverlapCount }
+        let ranked = scored.filter(\.signals.eligible).sorted { a, b in
+            let x = a.signals, y = b.signals
+            if x.discriminativeOverlap != y.discriminativeOverlap { return x.discriminativeOverlap > y.discriminativeOverlap }
+            if x.totalOverlap != y.totalOverlap { return x.totalOverlap > y.totalOverlap }
+            if x.strongPhrases != y.strongPhrases { return x.strongPhrases > y.strongPhrases }
+            if x.titleOverlap != y.titleOverlap { return x.titleOverlap > y.titleOverlap }
             return a.position < b.position
-        }) else {
-            return .none
         }
 
-        return Outcome(
-            itemID: winner.item.id,
-            phraseHits: winner.aliasPhraseHits + winner.topicPhraseHits,
-            discriminativeOverlap: winner.discriminativeOverlapCount,
-            totalOverlap: winner.overlap.count
-        )
+        let all = scored.map(\.signals)
+        guard let top = ranked.first else {
+            return Outcome(itemID: nil, confidence: .none, top: nil, runner: nil, candidates: all)
+        }
+
+        // The top candidate must clearly beat EVERY other eligible candidate; beating
+        // only the second-ranked one is not enough. No fallback to a lower-ranked item.
+        for competitor in ranked.dropFirst() where !clearlyBeats(top.signals, competitor.signals) {
+            return Outcome(itemID: nil, confidence: .ambiguous, top: top.signals, runner: competitor.signals, candidates: all)
+        }
+
+        return Outcome(itemID: top.item.id, confidence: .high, top: top.signals, runner: ranked.dropFirst().first?.signals, candidates: all)
+    }
+
+    static func clearlyBeats(_ top: Signals, _ runner: Signals) -> Bool {
+        if top.discriminativeOverlap >= runner.discriminativeOverlap + 1 && top.totalOverlap >= runner.totalOverlap { return true }
+        if top.totalOverlap >= runner.totalOverlap + 2 && top.discriminativeOverlap >= 1 { return true }
+        if top.strongPhrases >= 1 && runner.strongPhrases == 0 && top.totalOverlap >= runner.totalOverlap { return true }
+        return false
     }
 }
