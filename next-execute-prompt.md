@@ -1,34 +1,291 @@
-# Next Execute Prompt — Knowledge Manager Runtime Item Editing + Layout Hardening
+# Next Execute Prompt — Runtime Item Editing Review Fixes + Final Validation
 
 ## Objective
 
-Implement the next focused InterviewAssist Knowledge Manager upgrade on the current main branch.
+Perform a focused post-review correction pass on the current InterviewAssist `main` after:
 
-This task has two required deliverables:
+```text
+54dc8af764377427254e85c67a36034d86987240
+Add runtime item editing to Knowledge Manager
+```
 
-1. Add first-class Knowledge Manager support for:
-   - Add Runtime Item
-   - Edit Runtime Item Metadata
-2. Fix the current Verified Facts editor layout bug where the bottom Delete and Generate JSON buttons are partially clipped/hidden by the bottom of the window/status area.
+The Runtime Items architecture is accepted. Do **not** redesign it.
 
-This is an implementation task, not a design-only task. Inspect the current source, implement the feature, add/adjust tests, run the offline regression/build gate, update relevant docs, commit, and push main.
+Fix only the concrete review findings below, add the missing retrieval regression, run the complete offline test/build gate, then commit and push `main`.
 
-Use the existing Matrix architecture. Do not create a second metadata store, do not hand-edit generated knowledge.json, and do not introduce an LLM into Knowledge Manager.
+This task must preserve the existing architecture:
+
+```text
+Editable Matrix
+→ MatrixCompiler
+→ MatrixPersistence
+→ KnowledgeStore hot reload
+```
+
+Do not introduce an LLM, another metadata store, runtime-item rename, runtime-item deletion, retrieval tuning, or story-specific hard-coding.
 
 ---
 
-## 1. Current context and motivating use case
+## 1. Accepted baseline — do not rework
 
-The current Knowledge Manager can edit verified facts and map them to existing runtime items, but it cannot create or edit runtime-item metadata.
+The following parts of commit `54dc8af...` are accepted and should remain unless a focused fix requires a minimal change:
 
-That limitation now blocks a legitimate verified behavioural-story workflow. We need to be able to create a runtime item like this entirely through the UI:
+- Knowledge Manager sections:
+  - Verified Facts
+  - Runtime Items
+  - References
+- Runtime Item add/edit UI.
+- Existing runtime IDs read-only in the UI.
+- Runtime-item metadata fields:
+  - ID
+  - title
+  - category
+  - question types
+  - topics
+  - aliases
+  - priority
+- MatrixStore-owned runtime-item draft.
+- compile → prevalidate → atomic pair persistence → KnowledgeStore hot reload.
+- fact mappings and fact order remain unchanged during metadata edits.
+- runtime-item ordering preserved for existing items.
+- new runtime items appended deterministically.
+- Interview Profile manager observes the shared MatrixStore metadata.
+- dirty runtime drafts participate in `isEditorClean` and therefore block Reference promotion.
+- FactEditor and RuntimeItemEditor action rows live outside their scrollable form content.
+- Retriever, Router, PromptBuilder and Reference truth-isolation semantics remain unchanged.
 
+Do not refactor these working areas for style.
+
+---
+
+# Part A — Fix dirty runtime-item draft loss
+
+## 2. Problem
+
+Current methods:
+
+```swift
+addRuntimeItem()
+selectRuntimeItem(_:)
+```
+
+replace `runtimeDraft` immediately.
+
+Therefore this sequence can silently discard user work:
+
+```text
+select runtime item
+→ edit title/topics/etc.
+→ do not Generate JSON
+→ click another runtime item
+→ unsaved draft is overwritten
+```
+
+Likewise:
+
+```text
+dirty runtime-item draft
+→ click + Add Runtime Item
+→ draft is reset
+```
+
+This violates the existing Knowledge Manager rule:
+
+```text
+switching/navigation must not silently discard a dirty draft
+```
+
+## 3. Required behavior
+
+Before either of these transitions:
+
+- selecting a different Runtime Item;
+- `+ Add Runtime Item`;
+
+if `store.isRuntimeItemDraftClean == false`, require an explicit UI decision.
+
+Use a simple native confirmation flow such as:
+
+```text
+Discard unsaved Runtime Item changes?
+
+Cancel
+Discard
+```
+
+Requirements:
+
+- Cancel leaves selection and draft exactly unchanged.
+- Discard performs the requested navigation/reset.
+- No implicit save.
+- No automatic Generate JSON.
+- Do not add a general navigation framework.
+- Switching between top-level Knowledge Manager sections may continue preserving the draft as it does now; do not discard it.
+- A clean runtime draft must not trigger a confirmation.
+
+Prefer keeping the destructive-navigation decision in the SwiftUI layer while MatrixStore continues to own draft state. If a tiny store helper is useful, keep it focused and testable.
+
+## 4. Required tests
+
+Add tests for state/helper logic where practical:
+
+1. dirty draft is detectable before selecting another item;
+2. Cancel semantics preserve selected ID and all runtime draft fields;
+3. Discard + select loads the target item's exact metadata;
+4. Discard + Add resets to a clean new draft;
+5. clean draft navigates without a discard warning.
+
+Do not add a large XCUITest target solely for this.
+
+---
+
+# Part B — Tighten new Runtime Item ID validation
+
+## 5. Problem
+
+Current implementation trims the entered ID before regex validation:
+
+```swift
+let id = runtimeDraft.id.trimmingCharacters(in: .whitespacesAndNewlines)
+```
+
+As a result, an entered value such as:
+
+```text
+" behavioural.wa-customer-transfer "
+```
+
+can silently become:
+
+```text
+behavioural.wa-customer-transfer
+```
+
+The accepted design explicitly requires:
+
+```text
+no whitespace
+never silently rewrite the entered ID
+```
+
+## 6. Required behavior
+
+For a **new** runtime item:
+
+- do not silently normalize/trim the ID into another value;
+- leading/trailing whitespace must fail validation;
+- any whitespace anywhere must fail;
+- lowercase only;
+- maximum 200 characters;
+- first character alphanumeric;
+- remaining allowed characters:
+  - a-z
+  - 0-9
+  - dot
+  - underscore
+  - hyphen
+- collision with Matrix runtime item IDs must fail;
+- collision with active KnowledgeStore IDs must fail.
+
+The conceptual syntax remains:
+
+```regex
+^[a-z0-9][a-z0-9._-]{0,199}$
+```
+
+It is acceptable to compute a trimmed copy only to detect the error, but the entered ID must not be rewritten.
+
+Existing runtime-item IDs remain immutable/read-only and must not be migrated or normalized.
+
+Title/category may continue trimming as already implemented.
+
+## 7. Required tests
+
+Add explicit regressions for:
+
+- leading space rejected;
+- trailing space rejected;
+- embedded whitespace rejected;
+- uppercase rejected;
+- empty ID rejected;
+- invalid punctuation rejected;
+- 201 characters rejected;
+- valid 200-character ID accepted if it matches syntax;
+- duplicate Matrix ID rejected;
+- duplicate active KnowledgeStore ID rejected;
+- failed ID validation preserves the entered draft exactly.
+
+---
+
+# Part C — Make cross-editor dirty blocking understandable
+
+## 8. Problem
+
+The store already correctly prevents cross-editor commits:
+
+- dirty Runtime Item draft blocks Fact Generate;
+- dirty Fact draft blocks Runtime Item Generate;
+- either dirty editor blocks Reference promotion.
+
+However, the Generate buttons become disabled through `canGenerate` / `canGenerateRuntimeItem`, so the user can see a greyed-out button without knowing why.
+
+The guard is correct. Improve only the UX explanation.
+
+## 9. Required behavior
+
+When the Verified Facts editor has otherwise-generatable content but generation is blocked specifically because the Runtime Item draft is dirty, show a visible non-destructive message such as:
+
+```text
+Unsaved changes exist in Runtime Items.
+Save or discard them before generating Verified Facts.
+```
+
+When Runtime Items generation is blocked specifically because the Verified Facts editor/draft or pending Matrix deletion is dirty, show a visible message such as:
+
+```text
+Unsaved changes exist in Verified Facts.
+Save or discard them before generating Runtime Items.
+```
+
+Requirements:
+
+- do not enable an unsafe Generate button merely to surface an error;
+- do not auto-switch sections;
+- do not auto-save either editor;
+- do not overwrite `lastError` continuously while the user types;
+- use derived UI/helper state where practical;
+- Reference verification/promotion guard stays unchanged;
+- existing actual validation/persistence errors continue to display normally.
+
+Add small tests for any extracted blocker-reason helper.
+
+---
+
+# Part D — Add the missing WA behavioural retrieval regression
+
+## 10. Why this regression is required
+
+The motivating use case for Runtime Item editing is a verified behavioural story about an urgent WA customer requirement.
+
+The feature must solve this through general runtime metadata representation — **not** hard-coded routing or Retriever tuning.
+
+The existing implementation added Runtime Item editor tests but did not add the required end-to-end retrieval regression proving that a newly created behavioural item can become the strong match.
+
+## 11. Synthetic regression fixture
+
+Use a **test-only Matrix**. Do not write Fred's personal WA story into bundled production resources.
+
+Create a runtime item in the test with metadata equivalent to:
+
+```text
 ID: behavioural.wa-customer-transfer
 Title: Urgent WA Customer Interstate Stock Transfer
 Category: behavioural
+
 Question Types:
 - behavioural
 - personalExperience
+
 Topics:
 - urgent customer requirement
 - customer service
@@ -38,6 +295,7 @@ Topics:
 - warehouse coordination
 - inventory
 - service support
+
 Aliases:
 - urgent customer request
 - urgent customer need
@@ -47,810 +305,376 @@ Aliases:
 - interstate transfer
 - stock transfer
 - urgent material request
+
 Priority: 60
+```
 
-This is only the motivating example. Do NOT seed this personal item or its facts into bundled project knowledge. The feature must enable Fred to create it later in the local Matrix UI.
+Attach concise synthetic/verified-style test facts representing the scenario; they may mirror the already-confirmed use case, but remain test fixtures only.
 
-The current Knowledge Manager screenshot also shows the Verified Facts right pane pushing its action row below the visible content area. At the current window size, only the upper halves of Delete and Generate JSON are visible. Fix this robustly. Do not merely increase default window height.
+At minimum the fixture should establish:
 
----
+- WA customer urgently needed a machine;
+- WA had no available stock;
+- stock/material availability was checked across the network;
+- an interstate transfer/dispatch solution was coordinated;
+- the item arrived before required date / customer opening remained on time.
 
-## 2. Read and inspect before editing
+Do not put these facts in bundled `Resources/Knowledge/knowledge.json`.
 
-Read current versions of:
+## 12. Required retrieval assertion
 
-docs/MATRIX_GENERATOR_DESIGN.md
-docs/ARCHITECTURE.md
-docs/INTERVIEW_PROFILE_DESIGN.md
-docs/UNVERIFIED_REFERENCE_DESIGN.md
-docs/UNVERIFIED_REFERENCE_IMPLEMENTATION_PLAN.md
-docs/ANSWER_POLICY_AND_MODEL_UPGRADE.md
-README.md
+Run the **actual production**:
 
-Inspect at minimum:
+```text
+QuestionRouter
+→ KnowledgeRetriever
+```
 
-StealthApp/Sources/Stealth/Knowledge/EditableMatrixDocument.swift
-StealthApp/Sources/Stealth/Knowledge/MatrixStore.swift
-StealthApp/Sources/Stealth/Knowledge/MatrixCompiler.swift
-StealthApp/Sources/Stealth/Knowledge/MatrixPersistence.swift
-StealthApp/Sources/Stealth/Knowledge/KnowledgeStore.swift
-StealthApp/Sources/Stealth/Knowledge/KnowledgeRetriever.swift
+against:
 
-StealthApp/Sources/Stealth/KnowledgeManager/KnowledgeManagerView.swift
-StealthApp/Sources/Stealth/KnowledgeManager/FactEditorView.swift
-StealthApp/Sources/Stealth/KnowledgeManager/RuntimeItemSelectorView.swift
+```text
+Tell me about a time when you had to respond to an urgent customer requirement.
+```
 
-StealthApp/Sources/Stealth/Reference/ReferencePromotionService.swift
+Assert the new runtime item is selected as a precise/strong relevant item and its evidence is present in the retrieved result.
 
-StealthApp/Sources/Stealth/InterviewProfile/InterviewProfile.swift
-StealthApp/Sources/Stealth/InterviewProfile/InterviewProfileStore.swift
-StealthApp/Sources/Stealth/InterviewProfile/ProfileItemSelectorView.swift
+Also include a competing stocktake/P0 behavioural item in the fixture so the regression proves the customer-service item is not merely selected because it is the only behavioural option.
 
-Inspect relevant existing tests before adding new tests. Reuse current helpers and patterns.
+Do **not**:
 
-The current model already supports runtime metadata through MatrixRuntimeItem:
+- add an `urgent customer` special case to QuestionRouter;
+- modify Retriever weights;
+- suppress `erp.stocktake-p0`;
+- create a topic-to-story mapping;
+- change behavioural fallback semantics;
+- change production knowledge just to satisfy the test.
 
-- id: String
-- title: String
-- category: String
-- questionTypes: [QuestionType]
-- topics: [String]
-- aliases: [String]
-- priority: Int
+If the existing general metadata and current scoring cannot satisfy the test, stop and report the exact scoring evidence before changing Retriever behavior. Do not tune retrieval automatically in this task.
 
-Facts remain separate MatrixFact values and reference runtime-item IDs.
+## 13. Additional retrieval safety assertion
 
-The editable source of truth remains:
+Verify an unrelated behavioural question still does not become hard-wired to this WA item.
 
-~/Library/Application Support/InterviewAssist/Knowledge/matrix.json
+Use one unrelated example such as:
 
-Compiled runtime knowledge remains:
+```text
+Tell me about a time you found a system transaction defect.
+```
 
-~/Library/Application Support/InterviewAssist/Knowledge/knowledge.json
-
-Do not change this architecture.
+and confirm the customer-transfer fixture does not incorrectly displace the relevant system incident solely because of priority.
 
 ---
 
-## 3. Non-negotiable invariants
+# Part E — Layout final verification
 
-Preserve all of the following:
+## 14. Static layout requirements
 
-1. Matrix is the editable truth. Runtime JSON is deterministically compiled from Matrix.
-2. No LLM/network call is used to create, classify, rewrite, infer, or select runtime metadata.
-3. Existing runtime-item IDs remain stable.
-4. Editing metadata for an existing item must not rewrite facts or change fact ordering.
-5. Adding/editing an item must use the existing compile -> prevalidate -> atomic persist -> KnowledgeStore hot-reload path.
-6. On validation/compile/persistence/reload failure, currently active runtime knowledge remains unchanged.
-7. User drafts remain available after a failed operation.
-8. Existing Reference verification/promotion semantics remain intact.
-9. Existing Interview Profiles continue to store/reference item IDs; metadata edits must not break profile selections.
-10. Existing Retriever/Router/PromptBuilder scoring and truth-boundary behavior must not be redesigned in this task.
-11. Do not touch real user Application Support data in tests.
-12. Do not change run.sh, signing, bundle ID, target/module compatibility names, audio/transcription code, Realtime behavior, QuestionAssembler, or QuestionRouter.
-13. Runtime-item deletion is out of scope for this task.
-14. Runtime-item rename is out of scope for this task.
+The current code moved editor forms into ScrollViews and pinned action rows below them. Preserve this design.
 
----
+Confirm source still satisfies:
 
-# Part A — Runtime Item Manager
+### Verified Facts
+- Fact content can scroll;
+- RuntimeItemSelector can scroll;
+- Delete action row is outside scrollable content;
+- Generate JSON action row is outside scrollable content;
+- status row is below the HSplitView and not overlaying it.
 
-## 4. Add Runtime Items section to Knowledge Manager
+### Runtime Items
+- metadata form can scroll;
+- Generate JSON action row remains fixed/visible;
+- status row remains outside HSplitView.
 
-Extend top segmented navigation from:
+Do not fix layout by only increasing minimum/default window height.
 
-Verified Facts | References (N)
+## 15. Manual UI validation
 
-to:
+After offline tests and Release build pass, perform native/manual validation if the execution environment permits launching the installed app safely.
 
-Verified Facts | Runtime Items | References (N)
+At Knowledge Manager minimum size:
 
-Recommended enum:
+### Verified Facts
+- full Delete button visible;
+- full Generate JSON button visible;
+- full status row visible;
+- no overlap;
+- selector scrolls;
+- editor usable.
 
-KnowledgeManagerSection:
-- verifiedFacts
-- runtimeItems
-- references
+### Runtime Items
+- full Generate JSON button visible;
+- status row visible;
+- metadata editor scrolls;
+- select/edit controls usable;
+- dirty draft → click another item produces confirmation;
+- Cancel preserves edit;
+- Discard changes selection;
+- dirty draft → Add Runtime Item produces confirmation.
 
-Keep References count semantics unchanged.
+If installed/manual UI validation cannot be executed safely, report:
 
-Do not create another top-level application or unrelated window.
+```text
+MANUAL UI GATE — NOT EXECUTED
+```
 
----
-
-## 5. Runtime Items section UI
-
-Use a native macOS two-pane layout consistent with Verified Facts.
-
-### 5.1 Left pane
-
-Required:
-
-- Search runtime items...
-- + Add Runtime Item
-- list of runtime items
-
-Search must match:
-- ID
-- title
-- category
-- topics
-- aliases
-
-Each row must show at least:
-- ID in monospaced text
-- title
-- category
-
-A compact question-type summary is optional if visually clean.
-
-Selecting a row loads that item's metadata into the editor.
-
-+ Add Runtime Item starts a clean new-item draft.
-
-### 5.2 Right pane
-
-Expose every current MatrixRuntimeItem metadata field:
-
-- ID
-- Title
-- Category
-- Question Types
-- Topics
-- Aliases
-- Priority
-
-Use standard SwiftUI/AppKit controls. Keep the editor usable at the Knowledge Manager minimum supported window size.
+Do not claim visual PASS from source inspection alone.
 
 ---
 
-## 6. ID semantics
+# Part F — Preserve truth and integration invariants
 
-### Existing item
+## 16. Reference promotion
 
-For an existing runtime item:
-- show ID
-- make it read-only
-- do not implement rename
+Re-run existing Reference promotion tests.
 
-Reason: IDs are referenced by facts, Interview Profiles, Reference promotion linkage, diagnostics, and retrieval tests.
+Must remain true:
 
-### New item
+- unverified References are not runtime truth;
+- explicit confirmation required;
+- runtime-item dirty draft makes Matrix editor dirty;
+- dirty Matrix editor blocks promotion;
+- stable `verified-reference.<UUID>` IDs remain unchanged;
+- manual Runtime Item creation does not create/update ReferenceStore;
+- no truth-boundary changes.
 
-The ID is editable only before first successful creation.
+Do not modify Reference promotion behavior unless a regression directly exposes a defect caused by this feature.
 
-Validation rules for newly created IDs:
-- trim surrounding whitespace for validation
-- non-empty
-- maximum 200 characters
-- lowercase only
-- no whitespace
-- allowed characters: a-z, 0-9, dot, underscore, hyphen
-- first character must be alphanumeric
-- must not collide with another Matrix runtime item
-- must not collide with the active KnowledgeStore
-- never silently rewrite the entered ID
+## 17. Interview Profile integration
 
-Conceptual regex:
+Preserve:
 
-^[a-z0-9][a-z0-9._-]{0,199}$
+- profile selections remain stored by runtime-item ID;
+- metadata edits do not invalidate the ID;
+- new runtime items become visible to profile selector through current shared MatrixStore flow;
+- boundary items remain excluded from Focus/Support;
+- no automatic profile assignment.
 
-Show a clear user-facing validation error.
+Add/fix a test only if current coverage does not prove the affected behavior.
 
-Do not apply a migration/rename rule to existing IDs.
+## 18. No production story seeding
 
----
+Do **not** add:
 
-## 7. Metadata editor behavior
+```text
+behavioural.wa-customer-transfer
+```
 
-### Title
-Required after trimming.
+or its personal facts to:
 
-### Category
-Required after trimming.
-Use a normal text field; categories are open-ended.
+- bundled knowledge.json;
+- bundled Matrix;
+- bootstrap migration;
+- production Swift constants.
 
-### Question Types
-Allow multi-selection using the existing exact QuestionType enum and deterministic enum order:
+It is permitted only as test fixture data in this task.
 
-- personalExperience
-- behavioural
-- gapBridge
-- hypothetical
-- scenario
-- openEnded
-- factualBackground
-
-Require at least one question type for a newly created runtime item.
-
-For existing items, preserve exact stored values unless edited.
-
-### Topics
-Use a multiline editor with guidance such as "One topic per line".
-
-On save:
-- trim each line
-- ignore empty lines
-- preserve user order
-- reject duplicates after TextNormalizer normalization
-- do not rewrite or semantically expand text
-- do not automatically split phrases into generic high-weight words
-- no AI
-
-Topics may be empty because the existing schema permits empty arrays. Do not introduce a global schema rule that makes previously valid items invalid.
-
-### Aliases
-Use a multiline editor with "One alias per line".
-
-On save:
-- trim
-- remove empty lines
-- preserve order
-- reject normalized duplicates
-- allow empty array
-- no AI
-
-### Priority
-Use an integer control, e.g. TextField plus Stepper.
-
-Allowed range:
-0...100
-
-Default for a new manually-created runtime item:
-50
-
-Do not alter existing priorities automatically.
+Fred will create the real verified item later through the UI.
 
 ---
 
-## 8. MatrixStore integration
+# Part G — Full validation gate
 
-Do not place persistence logic directly in SwiftUI.
-
-Extend MatrixStore or introduce a very small focused runtime-item draft type owned by MatrixStore.
-
-A reasonable shape is:
-
-- selectedRuntimeItemID
-- runtimeDraftID
-- runtimeDraftTitle
-- runtimeDraftCategory
-- runtimeDraftQuestionTypes
-- runtimeDraftTopicsText or structured topics draft
-- runtimeDraftAliasesText or structured aliases draft
-- runtimeDraftPriority
-
-Exact names may differ.
-
-Required operations:
-- addRuntimeItem()
-- selectRuntimeItem(_ id: String)
-- reset/discard runtime draft
-- saveRuntimeItemAndGenerate() or equivalent
-
-### Existing-item edit
-
-When an existing runtime item is selected:
-- load metadata into draft
-- ID is immutable
-- allow other metadata edits
-- Generate replaces only metadata for that ID
-- facts are untouched
-- fact itemIDs are untouched
-- fact ordering is untouched
-- runtime-item ordering is preserved
-
-### New item
-
-When Add Runtime Item is selected:
-- clear selection
-- reset draft
-- default priority 50
-- allow ID editing
-- validate
-- append to matrix.runtimeItems only on successful commit
-- preserve prior item ordering; append new item deterministically
-
-An item with zero facts is allowed by the current runtime schema. After hot reload it should appear in selectors, enabling Fred to map facts to it next.
-
----
-
-## 9. Dirty-state and Reference-promotion safety
-
-The current MatrixStore has fact-editor cleanliness semantics used by Reference promotion.
-
-Extend cleanliness so unsaved runtime-item metadata edits count as dirty.
-
-Requirements:
-- isEditorClean must be false if the runtime-item editor has unsaved changes
-- Reference verification/promotion must remain blocked while either the fact editor OR runtime-item editor contains unsaved changes
-- runtime-item editing must not accidentally save an unrelated unsaved fact draft
-- fact generation must not accidentally save an unrelated runtime-item draft
-- switching Knowledge Manager sections must not silently discard a dirty draft
-
-Choose one clear UX for navigating away with dirty runtime-item edits:
-- preserve the draft while switching sections, OR
-- present an explicit discard confirmation
-
-Do not silently discard.
-
-Keep existing ReferencePromotionService truth guarantees.
-
----
-
-## 10. Atomic generate/persist/hot reload
-
-Reuse current MatrixCompiler, MatrixPersistence, and KnowledgeStore prepared reload flow.
-
-For runtime item creation/editing, candidate flow must be:
-
-1. validate runtime draft
-2. build candidate EditableMatrixDocument in memory
-3. MatrixCompiler.compile(candidate)
-4. KnowledgeStore prevalidation / prepare reload
-5. atomic persistence of matrix.json and knowledge.json
-6. apply prepared reload
-7. update MatrixStore.matrix and clear dirty state
-8. update status message
-
-If any step fails:
-- active knowledge remains unchanged
-- persisted Matrix/runtime knowledge remains unchanged
-- runtime draft remains available
-- selected runtime item remains sensible
-- show a useful error
-
-Do not patch generated knowledge.json directly.
-
----
-
-## 11. Compiler validation
-
-Do not redesign compiler semantics.
-
-Add only validation necessary for runtime-item metadata correctness if it is not already enforced elsewhere.
-
-At minimum ensure compile or prevalidation rejects:
-- duplicate runtime item IDs
-- fact references to unknown item IDs
-
-For user-entered new-item ID syntax, title/category/question-type requirements, topic/alias duplicate checks, and priority range, validation can live in MatrixStore/editor validation if that avoids changing existing persisted schema compatibility.
-
-Do not add a global validation rule that breaks already valid bundled/local Matrix data unnecessarily.
-
----
-
-## 12. Runtime Item selector integration
-
-The existing Verified Facts RuntimeItemSelectorView already reads store.runtimeItems.
-
-After successful runtime-item creation and hot reload:
-- new item must appear immediately in Verified Facts Runtime Items selection
-- no app restart
-- no rebuild
-- search must find it by ID/title/category/topics/aliases
-
-After metadata edit:
-- selector must immediately show updated title/category
-- its stable ID and existing fact bindings remain intact
-
----
-
-## 13. Interview Profile integration
-
-Interview Profile selectors and stored selections are ID-based.
-
-Requirements:
-- metadata edit of an existing item keeps existing Focus/Support profile selections valid
-- new items become available to profile item selection via existing data flow if that selector reads current knowledge/matrix items
-- stale-ID handling remains unchanged
-- do not redesign profile retrieval boosts
-- do not auto-add a new item to any profile
-
-If current profile selector takes a snapshot that does not refresh after Matrix hot reload, fix only that focused data-refresh issue. Do not redesign profile architecture.
-
-Add a regression test if a production fix is required.
-
----
-
-## 14. Reference promotion integration
-
-Reference verification already creates a new MatrixRuntimeItem through MatrixStore.promoteReference.
-
-Preserve that path.
-
-Manual Add Runtime Item must:
-- use the same Matrix as promoted references
-- reject ID collision with verified-reference IDs or any other existing item
-- not alter ReferenceStore
-- not create/update a Reference record
-- not weaken confirmation rules
-
-Reference promotion after this feature must still work and existing tests must remain green.
-
----
-
-# Part B — Knowledge Manager Layout Fix
-
-## 15. Reproduce the bug
-
-Current Verified Facts right pane structure is effectively:
-
-- Fact TextEditor
-- Type picker
-- Runtime Item selector
-- error
-- action HStack with Delete and Generate JSON
-
-At the current window height the runtime selector/content consumes available vertical space and the bottom action row is clipped behind/below the visible region and status bar.
-
-Do not fix this by raising only the window minHeight.
-
----
-
-## 16. Required layout behavior
-
-At Knowledge Manager minimum window size:
-- full Delete button visible
-- full Generate JSON button visible
-- full status row visible
-- buttons clickable
-- no overlap with status bar
-- content above can scroll as needed
-- split panes remain resizable
-- Runtime Item selector itself remains scrollable
-- no excessive empty space at larger window sizes
-
-Recommended solution:
-
-1. Pin the editor action row outside the scrollable/flexible form content.
-2. Put vertically expandable editor content in a ScrollView or otherwise constrain it.
-3. Give RuntimeItemSelectorView a bounded/flexible height rather than allowing it to push the footer offscreen.
-4. Prefer an explicit fixed footer/status layout over relying on overlapping safeAreaInset behavior if that is the cause.
-
-A good conceptual structure is:
-
-Verified Facts section:
-- HSplitView with left fact list and right FactEditorView, maxHeight infinity
-- fixed status row below HSplitView
-
-FactEditorView:
-- scrollable/flexible editor content
-- Divider
-- fixed bottom action row: Delete ... Spacer ... Generate JSON
-
-The exact implementation may differ, but the invariant is that the action row stays fully visible.
-
-Do not regress keyboard shortcut Command-Return for Generate JSON.
-
----
-
-## 17. Runtime Items editor layout
-
-Apply the same layout discipline to the new Runtime Items section:
-- scrollable metadata form if necessary
-- fixed visible Generate JSON/Save action row
-- validation errors visible
-- controls remain usable at minimum window size
-
-Do not create another clipping bug.
-
----
-
-# Part C — Tests
-
-## 18. Required MatrixStore/runtime-item tests
-
-Add focused tests for at least:
-
-1. addRuntimeItem resets to a clean new draft
-2. selecting existing item loads exact metadata
-3. existing item ID is not changed during metadata edit
-4. valid new item is appended
-5. duplicate ID is rejected
-6. invalid ID syntax rejected
-7. missing title rejected
-8. missing category rejected
-9. no question types on new item rejected
-10. priority below 0 rejected
-11. priority above 100 rejected
-12. duplicate normalized topics rejected
-13. duplicate normalized aliases rejected
-14. failed validation leaves Matrix unchanged
-15. failed compiler/prevalidation leaves Matrix and active KnowledgeStore unchanged
-16. failed persistence leaves active knowledge unchanged
-17. successful creation persists and hot reloads
-18. successful metadata edit persists and hot reloads
-19. metadata edit leaves all facts unchanged
-20. metadata edit leaves fact itemIDs unchanged
-21. metadata edit preserves runtime-item ordering
-22. new item appears in runtimeItems after success
-23. dirty runtime metadata makes isEditorClean false
-24. clean selected item makes runtime editor clean
-25. dirty runtime editor blocks Reference promotion using existing cleanliness guard
-26. fact edit and runtime-item edit do not accidentally commit each other
-
-Use temp persistence locations. Never modify real Application Support in tests.
-
----
-
-## 19. Compiler/persistence regression tests
-
-Preserve and/or add tests proving:
-- duplicate runtime item IDs rejected
-- unknown fact target rejected
-- a runtime item with zero facts compiles if otherwise valid
-- item metadata round-trips through Matrix persistence
-- generated KnowledgeItem metadata exactly matches MatrixRuntimeItem metadata
-- bootstrap/compile equivalence remains valid for existing bundled knowledge
-- atomic persistence behavior remains intact
-
-Do not duplicate existing coverage unnecessarily.
-
----
-
-## 20. Profile/reference regression tests
-
-Run all existing tests.
-
-If needed, add focused regression proving:
-- a profile storing an existing item ID remains valid after title/topics/aliases/priority edit
-- promoted verified-reference item creation still works after manual runtime-item UI/store additions
-
-Do not weaken or remove existing Reference promotion tests.
-
----
-
-## 21. UI logic/layout tests
-
-Do not introduce a large UI-testing framework only for this feature.
-
-Where practical, extract small pure helpers/state suitable for unit testing:
-- runtime item filtering
-- line-list parsing/duplicate validation
-- editor dirty-state calculation
-
-For the clipping bug, perform a manual/native validation after build at the minimum Knowledge Manager size and report it.
-
-Required manual UI checks:
-- Verified Facts at min size: Delete fully visible
-- Verified Facts at min size: Generate JSON fully visible
-- status line fully visible
-- selector scrolls
-- Fact text editor usable
-- Runtime Items section at min size usable
-- add/select/edit flow usable
-- References section still opens
-
-If Accessibility scripting is already available and easy, it may be used, but do not add test-only production hooks.
-
----
-
-# Part D — Retrieval guardrail
-
-## 22. Do not hard-code the motivating WA story
-
-This task exists partly because Fred needs to represent a verified customer-service behavioural story as its own runtime item.
-
-Do NOT solve that by:
-- hard-coding customer-service routing
-- modifying QuestionRouter for "urgent customer"
-- modifying KnowledgeRetriever weights
-- suppressing Stocktake P0
-- adding personal WA facts to bundled project resources
-- auto-creating that user item in migration
-
-The correct output of this task is the general-purpose runtime-item editor.
-
-After Fred creates such an item locally, the existing deterministic retrieval system should be able to use its metadata and facts.
-
-Any retrieval change is out of scope unless an existing regression test exposes an unrelated real bug.
-
----
-
-# Part E — Documentation
-
-## 23. Update docs
-
-Update docs only to reflect implemented behavior.
-
-At minimum:
-- docs/ARCHITECTURE.md
-- docs/MATRIX_GENERATOR_DESIGN.md
-- README.md if its Knowledge Manager feature summary should now mention runtime-item metadata management
-
-Document:
-- Runtime Items section
-- manual add/edit metadata support
-- existing IDs immutable in UI
-- no runtime-item deletion in this phase
-- deterministic local Matrix compile/persist/hot reload
-- no AI involved
-
-Do not rewrite unrelated historical design sections.
-
----
-
-# Part F — Git and validation
-
-## 24. Baseline
+## 19. Baseline and diff safety
 
 Before editing record:
 
+```sh
 git status --short
 git rev-parse HEAD
 git rev-parse origin/main
 git log -5 --oneline
+```
 
-Confirm no unexpected dirty files.
+Expected starting baseline is at least:
 
-If local main is behind origin/main, fast-forward before editing.
+```text
+54dc8af764377427254e85c67a36034d86987240
+```
+
+If origin/main has moved forward, inspect the intervening commits before editing.
+
 Do not discard unrelated user work.
 
----
+## 20. Focused tests first
 
-## 25. Offline test/build gate
+Run focused tests covering:
 
-From StealthApp run the full existing Debug suite with a clean explicit derived-data path. Use the project's current canonical test command if docs/scripts specify one. Otherwise:
+- Runtime Item validation;
+- dirty-draft navigation/discard logic;
+- cross-editor blocker reason;
+- WA customer retrieval regression;
+- MatrixStore runtime-item persistence/hot reload;
+- Interview Profile compatibility if touched;
+- Reference promotion compatibility if touched.
 
-rm -rf /tmp/InterviewAssist-runtime-item-tests
-rm -rf /tmp/InterviewAssist-runtime-item-tests.xcresult
+Do not stop after focused tests.
 
+## 21. Full Debug suite
+
+From `StealthApp`:
+
+```sh
 xcodegen generate
 
-xcodebuild   -project Stealth.xcodeproj   -scheme Stealth   -destination 'platform=macOS'   -configuration Debug   -derivedDataPath /tmp/InterviewAssist-runtime-item-tests   -resultBundlePath /tmp/InterviewAssist-runtime-item-tests.xcresult   CODE_SIGNING_ALLOWED=NO   test
+rm -rf /tmp/InterviewAssist-runtime-review-tests
+rm -rf /tmp/InterviewAssist-runtime-review-tests.xcresult
+
+xcodebuild \
+  -project Stealth.xcodeproj \
+  -scheme Stealth \
+  -destination 'platform=macOS' \
+  -configuration Debug \
+  -derivedDataPath /tmp/InterviewAssist-runtime-review-tests \
+  -resultBundlePath /tmp/InterviewAssist-runtime-review-tests.xcresult \
+  CODE_SIGNING_ALLOWED=NO \
+  test
+```
 
 Record:
-- command
-- exit status
-- executed test count if available
-- failures/skips
-- result bundle path
 
-Then run a Release build:
+- exact command;
+- exit status;
+- test count;
+- failures;
+- skips;
+- xcresult path.
 
-rm -rf /tmp/InterviewAssist-runtime-item-release
+Do not claim PASS unless the command actually exits 0.
 
-xcodebuild   -project Stealth.xcodeproj   -scheme Stealth   -configuration Release   -derivedDataPath /tmp/InterviewAssist-runtime-item-release   CODE_SIGNING_ALLOWED=NO   build
+## 22. Release build
 
-Do not claim PASS unless commands actually succeed.
+Run:
 
----
+```sh
+rm -rf /tmp/InterviewAssist-runtime-review-release
 
-## 26. Manual validation
+xcodebuild \
+  -project Stealth.xcodeproj \
+  -scheme Stealth \
+  -configuration Release \
+  -derivedDataPath /tmp/InterviewAssist-runtime-review-release \
+  CODE_SIGNING_ALLOWED=NO \
+  build
+```
 
-Build/install using the normal existing project workflow only after tests pass if practical.
+Record exact result.
 
-Open Knowledge Manager and validate:
-
-### Verified Facts
-- minimum supported size
-- bottom buttons fully visible
-- status fully visible
-- select a fact
-- scroll runtime items
-- no clipping
-
-### Runtime Items
-Use synthetic/non-personal test data if you need to exercise the installed app; do not leave junk in Fred's real Matrix.
-
-Validate:
-- Add Runtime Item
-- ID validation
-- question-type multi-select
-- multiline topics/aliases
-- priority
-- Generate JSON
-- new item appears in Verified Facts item selector without restart
-- edit title/metadata
-- Generate JSON
-- same ID retained
-- selector reflects updated metadata
-
-If exercising Fred's real Application Support cannot be done without altering it, skip destructive manual creation and report that limitation. Unit/temp-store coverage must still be complete.
-
----
-
-## 27. Diff review
+## 23. Diff audit
 
 Before commit:
 
+```sh
 git diff --check
 git status --short
 git diff --stat
 git diff
+```
 
-Inspect for:
-- accidental generated files
-- Application Support data
-- API keys
-- transcripts/references
-- DerivedData
-- xcresult
-- unrelated changes
+Verify no:
+
+- Application Support data;
+- references.json;
+- transcripts;
+- API keys;
+- DerivedData;
+- xcresult;
+- generated Xcode project noise;
+- unrelated retrieval changes;
+- personal WA story in production resources.
 
 ---
 
-## 28. Commit and push
+# Part H — Commit and push
 
-Use focused commits. One commit is acceptable if coherent, for example:
+## 24. Commit
 
-Add runtime item editing to Knowledge Manager
+Use one focused commit unless the implementation naturally separates cleanly.
 
-If the layout fix is clearly separable, two focused commits are also acceptable:
-- Add runtime item editing to Knowledge Manager
-- Keep Knowledge Manager actions visible
+Recommended commit message:
 
-Push main.
+```text
+Harden runtime item editing workflow
+```
+
+Push to `main`.
 
 Verify:
 
+```sh
 git rev-parse HEAD
 git rev-parse origin/main
 git status --short
+```
 
-Expected final worktree: clean.
+Expected:
+
+- HEAD == origin/main;
+- clean worktree.
 
 ---
 
 # Acceptance Criteria
 
-The task is complete only if all are true:
+This correction pass is complete only if all are true:
 
-1. Knowledge Manager shows Verified Facts | Runtime Items | References (N).
-2. User can add a runtime item without Terminal editing.
-3. User can edit title/category/questionTypes/topics/aliases/priority of an existing runtime item.
-4. Existing runtime item ID is read-only.
-5. New ID validation is strict and collision-safe.
-6. Runtime-item delete is not added.
-7. Runtime-item rename is not added.
-8. Save/generate uses existing Matrix compiler/persistence/hot-reload guarantees.
-9. Metadata edit does not change facts or fact mappings.
-10. New item appears in Verified Facts mapping UI after successful hot reload.
-11. Profile ID semantics remain intact.
-12. Reference promotion still passes.
-13. Dirty runtime-item drafts participate in Matrix cleanliness/reference blocking.
-14. No AI/network calls added to Knowledge Manager.
-15. No Retriever/Router hard-coding for the WA story.
-16. At minimum window size Delete is fully visible.
-17. At minimum window size Generate JSON is fully visible.
-18. Status row is fully visible and non-overlapping.
-19. Runtime Items editor itself has no bottom clipping.
-20. Full Debug tests pass.
-21. Release build passes.
-22. git diff --check passes.
-23. main is pushed.
-24. HEAD equals origin/main.
-25. worktree is clean.
+1. Dirty Runtime Item edits cannot be silently lost by selecting another item.
+2. Dirty Runtime Item edits cannot be silently lost by clicking Add Runtime Item.
+3. Cancel preserves the original dirty draft exactly.
+4. Discard explicitly performs the requested navigation/reset.
+5. Clean Runtime Item navigation needs no confirmation.
+6. New Runtime Item ID with leading/trailing whitespace is rejected rather than rewritten.
+7. Embedded whitespace is rejected.
+8. Existing IDs remain immutable.
+9. Cross-editor dirty blocking displays a clear reason.
+10. No unrelated draft is auto-saved.
+11. Reference promotion remains blocked by dirty Runtime Item edits.
+12. WA customer-service behavioural test uses a test-only runtime item/facts.
+13. The production QuestionRouter is unchanged for this story.
+14. The production KnowledgeRetriever scoring/weights are unchanged unless execution stops for review first.
+15. WA customer question retrieves the customer-transfer test item as a precise/strong relevant item despite a competing behavioural/P0 fixture.
+16. An unrelated system-defect behavioural question is not incorrectly forced to the WA item.
+17. No WA personal story is added to bundled production knowledge.
+18. Verified Facts action row remains structurally pinned outside scrollable form content.
+19. Runtime Items action row remains structurally pinned outside scrollable form content.
+20. Manual minimum-size UI validation passes, or is explicitly reported NOT EXECUTED.
+21. Full Debug XCTest suite exits 0.
+22. Release build exits 0.
+23. Existing Reference promotion tests pass.
+24. Existing Interview Profile tests pass.
+25. `git diff --check` passes.
+26. main is pushed.
+27. HEAD equals origin/main.
+28. working tree is clean.
 
 ---
 
 # Completion Report
 
-Report concisely but completely:
+Report:
 
-1. starting HEAD
-2. final HEAD
-3. commits created
-4. files changed/created
-5. Runtime Items navigation/UI implementation
-6. add-item behavior
-7. edit-item behavior
-8. ID validation rules implemented
-9. question-type/topics/aliases/priority behavior
-10. MatrixStore dirty-state changes
-11. atomic compile/persist/hot-reload behavior
-12. Interview Profile compatibility
-13. Reference promotion compatibility
-14. exact layout-clipping root cause found
-15. exact layout fix
-16. minimum-size manual UI result
-17. tests added/changed
-18. full Debug test command/result/test count
-19. Release build command/result
-20. git diff --check
-21. HEAD/origin-main
-22. worktree status
-23. residual risks or intentionally deferred items
+1. starting HEAD;
+2. final HEAD;
+3. commit created;
+4. exact changed files;
+5. dirty Runtime Item navigation root cause and fix;
+6. discard-confirmation behavior;
+7. ID-whitespace validation fix;
+8. cross-editor blocker-message implementation;
+9. WA behavioural retrieval regression design and result;
+10. competing P0 fixture result;
+11. unrelated behavioural regression result;
+12. confirmation that Router/Retriever scoring was not story-hard-coded;
+13. Reference promotion regression result;
+14. Interview Profile regression result;
+15. layout source audit;
+16. manual minimum-size UI result or explicit NOT EXECUTED;
+17. focused test results;
+18. full Debug test command/result/test count;
+19. xcresult path;
+20. Release build command/result;
+21. `git diff --check`;
+22. HEAD/origin-main sync;
+23. worktree status;
+24. deviations/residual risks.
 
-Stop after this task. Do not begin retrieval tuning or create Fred's WA behavioural runtime item automatically.
+Stop after this correction pass. Do not create Fred's real WA runtime item automatically and do not begin retrieval tuning.
