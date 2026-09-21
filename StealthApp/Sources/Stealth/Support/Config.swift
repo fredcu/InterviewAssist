@@ -187,12 +187,23 @@ enum ReplyTone: String, CaseIterable, Identifiable {
     case professional
     case casual
 
+    static let defaultsKey = "replyTone"
+
     var id: String { rawValue }
+
+    /// Preserve an explicit user choice, but default new/legacy installs to Casual.
+    static func persisted(in defaults: UserDefaults = .standard) -> ReplyTone {
+        guard let rawValue = defaults.string(forKey: defaultsKey),
+              let tone = ReplyTone(rawValue: rawValue) else {
+            return .casual
+        }
+        return tone
+    }
 
     var descriptor: String {
         switch self {
         case .professional: return "polite, professional"
-        case .casual: return "friendly, casual"
+        case .casual: return "conversational, everyday"
         }
     }
 
