@@ -1,785 +1,828 @@
-# Next Execute Prompt — Tighten Grounded Answer Wording Without Retrieval Changes
+# Next Execute Prompt — Precise Behavioural Isolation + Clause-Level Grounding Correction
 
 ## Objective
 
-Perform a focused answer-generation grounding pass on the current InterviewAssist `main`.
+Perform a focused correction pass on current InterviewAssist `main` after live manual validation of:
 
-The Runtime Item / retrieval work is now validated in live use:
+```text
+f0f4e2af5deaeeb0f32e70e7fc6a9cbc0bc9cb9d
+Tighten grounded answer wording
+```
 
-- the urgent-customer behavioural question correctly retrieves the WA customer-transfer story;
-- the same question remains correct with the Sydney Trains Interview Profile active;
-- a critical system/inventory question correctly retrieves the Stocktake P0 story;
-- the two behavioural stories are now separated correctly.
+The previous pass improved the answer policy, and **retrieval itself is now selecting the correct stories**. Do not retune retrieval.
 
-**Do not change retrieval.**
+The remaining failures are:
 
-The remaining issue is answer wording fidelity: the model sometimes preserves the right story but slightly strengthens ownership, invents an actor, broadens sequence wording, or turns an observed outcome into an unsupported motive/causal claim.
+1. a verified P0 story is selected correctly, but the generated answer still strengthens ownership;
+2. the generated P0 answer invents an actor and motive;
+3. the generated P0 answer appends a second unrelated verified story;
+4. a forecast-role answer keeps the ownership boundary but still adds plausible routine details that are not explicitly verified;
+5. the WA story is correct but still slightly broadens a sequence qualifier.
 
-This task must tighten the `PromptBuilder` / answer-policy contract while preserving natural spoken English.
+The required fix is therefore:
 
-Primary goal:
+```text
+source consistency
++
+precise behavioural event isolation
++
+clause-level grounding discipline
+```
 
-> **Allow natural paraphrasing, but preserve the truth conditions of every verified personal claim — especially ownership, actor, authority, causality, scope, sequence, metrics, and boundaries.**
-
-Implement, test, validate, commit, and push `main`.
+Do not begin another scoring/routing pass.
 
 ---
 
-# 1. Baseline — accepted and protected
+# 1. Live validation evidence
 
-Start from latest `main`.
+Treat these live outputs as the regression targets.
 
-The following behavior is accepted and must not be redesigned:
+## 1.1 WA urgent-customer question
 
-- QuestionAssembler.
-- QuestionRouter.
-- KnowledgeRetriever.
-- retrieval scoring/weights.
-- behavioural grouped fallback.
-- Interview Profile retrieval boosts.
-- Matrix / Runtime Item architecture.
-- Reference promotion.
-- KnowledgeStore.
-- Realtime transport/model selection.
-- audio/transcription.
-- overlay.
-- `run.sh` / signing / app identity.
-- the new `behavioural.wa-customer-transfer` runtime-item workflow.
-
-Do not modify:
-
-```text
-StealthApp/Sources/Stealth/Knowledge/KnowledgeRetriever.swift
-StealthApp/Sources/Stealth/Interview/QuestionRouter.swift
-StealthApp/Sources/Stealth/Interview/QuestionAssembler.swift
-StealthApp/Sources/Stealth/Knowledge/MatrixStore.swift
-StealthApp/Sources/Stealth/KnowledgeManager/*
-StealthApp/Sources/Stealth/Reference/*
-StealthApp/run.sh
-```
-
-unless compilation requires a minimal compatibility change. If that happens, stop and explain before making a semantic change.
-
-The intended implementation surface is primarily:
-
-```text
-StealthApp/Sources/Stealth/Interview/PromptBuilder.swift
-StealthApp/Tests/StealthTests/PromptBuilderTests.swift
-docs/ANSWER_POLICY_AND_MODEL_UPGRADE.md
-docs/ARCHITECTURE.md                 # only if current architecture text needs a small policy update
-README.md                            # only if useful; not required
-```
-
----
-
-# 2. Live validation findings to fix
-
-Retrieval is now selecting the correct stories. The remaining wording issues observed in actual answers are below.
-
-## 2.1 Ownership strengthening
-
-Verified fact:
-
-```text
-Recommended immediate P0 incident escalation and supported management decision to postpone the stocktake.
-```
-
-Observed answer wording:
-
-```text
-I escalated it as a priority incident.
-```
-
-This is too strong.
-
-Acceptable natural paraphrases include:
-
-```text
-I recommended that it be escalated as a P0 incident.
-I recommended immediate P0 escalation.
-```
-
-The model must not convert:
-
-```text
-recommended → performed
-supported → decided
-participated → led
-validated → fixed
-coordinated → owned
-assisted → directed
-```
-
-unless the stronger action is independently supported by verified evidence.
-
----
-
-## 2.2 Invented actor attribution
-
-Verified evidence supports:
-
-```text
-After the technical fix...
-Once the technical issue was fixed...
-```
-
-Observed answer wording:
-
-```text
-Once the technical fix was applied by the developers...
-```
-
-The actor `developers` was not supplied by the retrieved facts.
-
-Preferred wording:
-
-```text
-Once the technical issue was fixed...
-After the technical fix...
-```
-
-Rule:
-
-> If an action/event is verified but its actor is not verified, do not invent who performed it.
-
-This applies to developers, IT, management, Finance, suppliers, customers, engineers, warehouse staff, or any other actor.
-
----
-
-## 2.3 Unsupported motive / causal strengthening
-
-Verified evidence may establish both an action and an outcome without establishing that the outcome was the actor's explicit motive.
-
-Observed wording pattern:
-
-```text
-I put a contingency plan in place to avoid distorting inventory counts.
-```
-
-That wording asserts purpose/intent.
-
-If verified evidence only establishes:
-
-- a temporary manual tracking process;
-- critical dispatch continuity;
-- inventory reliability concern;
-- a later reliable/auditable stocktake outcome;
-
-then safer wording is:
-
-```text
-I put a temporary manual tracking process in place for critical dispatches.
-I supported delaying the stocktake until the inventory position was reliable again.
-```
-
-A verified outcome may be stated as an outcome, but must not automatically be rewritten as the reason/motive for an earlier action.
-
-Rule:
-
-> Do not turn correlation, sequence, or a later outcome into an unverified purpose, motive, or causal explanation.
-
----
-
-## 2.4 Sequence/scope broadening
-
-Verified WA fact:
-
-```text
-Before arranging the transfer, I contacted the Victoria Service Manager to confirm that the unit was genuinely spare and not allocated to another job.
-```
-
-Observed variants:
-
-```text
-Before doing anything...
-Before moving anything...
-```
-
-These are not major hallucinations, but they broaden the verified sequence/scope.
-
-Preferred natural wording:
-
-```text
-Before arranging the transfer...
-Before arranging delivery...
-```
-
-Rule:
-
-> When verified evidence contains a meaningful sequence, dependency, scope, qualifier, or limitation, preserve it rather than replacing it with a broader claim.
-
----
-
-# 3. Grounding Fidelity policy to add
-
-Add a compact but explicit **Grounding Fidelity** section to the answer instructions in `PromptBuilder.buildInstructions(...)`.
-
-Do not make the prompt bloated. Integrate it cleanly with the existing Answer Policy.
-
-The new policy must communicate all of the following semantics.
-
-## 3.1 Natural paraphrasing is allowed
-
-Do **not** require verbatim copying.
-
-The model should continue producing natural spoken English.
-
-Acceptable:
-
-```text
-Verified: "Recommended immediate P0 incident escalation."
-Spoken:   "I recommended that we escalate it as a P0 incident."
-```
-
-Unacceptable:
-
-```text
-"I escalated it as a P0 incident."
-```
-
-The governing rule is semantic equivalence, not literal text identity.
-
----
-
-## 3.2 Preserve agency / ownership strength
-
-Personal claims must preserve who did what and the strength of the action.
-
-Do not upgrade verbs such as:
-
-```text
-recommended
-supported
-participated
-assisted
-helped
-coordinated
-reviewed
-validated
-tested
-reported
-identified
-contributed
-```
-
-into materially stronger ownership verbs such as:
-
-```text
-decided
-approved
-led
-owned
-directed
-implemented
-fixed
-resolved
-authorized
-escalated
-managed end-to-end
-```
-
-unless the stronger ownership is explicitly present in verified evidence.
-
-Do not weaken an explicitly verified action either when that would materially change the answer.
-
----
-
-## 3.3 Preserve actor attribution
-
-If evidence says an event happened but does not name the actor:
-
-```text
-After the technical fix...
-Once the issue was fixed...
-```
-
-keep the actor unspecified.
-
-Do not invent:
-
-```text
-developers fixed it
-IT fixed it
-management approved it
-Finance instructed it
-the supplier agreed
-```
-
-unless retrieved evidence explicitly supports that actor/action relationship.
-
----
-
-## 3.4 Preserve authority and decision rights
-
-Distinguish:
-
-```text
-recommended a decision
-supported a decision
-provided analysis
-coordinated execution
-approved a decision
-made the decision
-owned the policy
-```
-
-Never upgrade recommendation/support/coordination into formal decision authority.
-
-This rule is especially important for:
-
-- procurement;
-- approvals;
-- tenders/contracts;
-- ERP ownership;
-- technical fixes;
-- people leadership;
-- forecast ownership;
-- stocktake/go-live/P0 decisions.
-
-Existing explicit BOUNDARIES remain authoritative and must continue to override all other prompt context.
-
----
-
-## 3.5 Preserve causality, motive, and purpose
-
-Do not invent `because`, `so that`, `in order to`, `to avoid`, `to ensure`, or similar causal/purpose relationships unless supported by verified wording or an unavoidable direct logical restatement.
-
-Examples:
-
-```text
-Verified action:
-"Established a temporary manual paper tracking process for critical dispatches."
-
-Verified outcome:
-"Stocktake proceeded on reliable and auditable inventory data."
-
-Do not automatically produce:
-"I established manual tracking to ensure the stocktake was accurate."
-```
-
-It is safe to state the two verified facts separately.
-
----
-
-## 3.6 Preserve sequence and qualifiers
-
-Preserve meaningful qualifiers such as:
-
-- before / after;
-- approximately;
-- around;
-- more than / less than;
-- direct / indirect;
-- temporary;
-- current / earlier;
-- local / national;
-- business-side / technical;
-- participated / led;
-- direct reports / coordination across other sites;
-- planned / confirmed / recommended / supported.
-
-Do not replace a narrower verified statement with a broader one.
-
-Example:
-
-```text
-"Before arranging the transfer..." 
-```
-
-must not become:
-
-```text
-"Before doing anything..."
-```
-
-when the broader wording changes scope.
-
----
-
-## 3.7 Preserve numbers and named entities
-
-Metrics, dates, counts, systems, locations, role titles, and authorities must remain within verified precision.
-
-Do not:
-
-- round an exact value into a stronger claim;
-- convert "approximately" into exact;
-- invent a year/date;
-- invent a system/vendor/team name;
-- invent a role or approver;
-- merge metrics from different stories.
-
-Existing PromptBuilder limits and compact evidence selection stay unchanged.
-
----
-
-## 3.8 Candidate/event isolation remains mandatory
-
-Keep and strengthen the current rule:
-
-- a specific past example must come from one verified candidate/event;
-- never merge actions/outcomes/actors across separate candidates into one event;
-- PREVIOUS SPOKEN ANSWER remains conversational context, not evidence;
-- role/JD context remains job-side context, not personal evidence.
-
-No change to retrieval candidate selection is required.
-
----
-
-# 4. Prompt shape and latency constraints
-
-The app is a live interview copilot. Prompt growth must remain small.
-
-Requirements:
-
-- add concise high-value grounding rules, not a long legalistic essay;
-- avoid duplicating the same rule in three places;
-- keep current evidence/outcome/boundary section limits unchanged;
-- do not add a second model call;
-- do not add a post-generation LLM verifier;
-- do not add embeddings or semantic validation;
-- do not add network calls;
-- do not change Realtime model settings.
-
-A small dedicated block such as:
-
-```text
-GROUNDING FIDELITY:
-- Natural paraphrasing is allowed, but preserve agency, actor, authority, causality, sequence, scope, qualifiers, and metrics.
-- "Recommended" must not become "I did/decided/escalated"; "supported" must not become "decided"; "validated" must not become "fixed".
-- If the actor of an event is not verified, leave the actor unspecified.
-- Do not turn an outcome into an unverified motive or causal reason.
-```
-
-is preferable to a major prompt rewrite.
-
-Exact wording is up to the implementer as long as the semantics above are enforced clearly.
-
----
-
-# 5. Input evidence must remain unchanged
-
-`buildInputText(...)` should continue passing retrieved evidence/outcomes/boundaries as source text.
-
-Do not preprocess/rewrite verified facts into "safer" paraphrases in Swift.
-
-Truth source must remain:
-
-```text
-Matrix verified fact
-→ KnowledgeRetriever result
-→ PromptBuilder source text
-→ answer model natural paraphrase
-```
-
-Do not create a second transformed fact set.
-
----
-
-# 6. Required unit tests
-
-Add focused tests to `PromptBuilderTests.swift`.
-
-Tests must validate the **prompt contract**, not fake model-output determinism.
-
-## 6.1 Grounding policy presence
-
-Assert `buildInstructions(...)` contains clear rules covering:
-
-- preserve ownership/agency strength;
-- do not invent actor attribution;
-- do not invent authority/decision rights;
-- do not convert outcome into unsupported motive/causality;
-- preserve meaningful sequence/scope/qualifiers;
-- natural paraphrasing remains allowed.
-
-Avoid brittle tests that require an entire multi-paragraph instruction string to match byte-for-byte.
-
-Test stable semantic phrases/substrings.
-
----
-
-## 6.2 P0 source-fidelity fixture
-
-Build a synthetic `RetrievedKnowledge` containing facts equivalent to:
-
-```text
-Recommended immediate P0 incident escalation and supported management decision to postpone the stocktake.
-
-Established a temporary manual paper tracking process for critical urgent customer dispatches during the system lock.
-
-After the technical fix, I worked with Supply Chain, Finance and C&I to validate affected transactions and inventory state.
-
-Did not resolve the backend lock code; managed operational contingency, P0 escalation, and post-fix data reconciliation.
-```
-
-Assert `buildInputText(...)` includes these source facts unchanged.
-
-Also assert the PromptBuilder-generated policy explicitly makes these distinctions clear:
-
-```text
-recommended != personally performed/decided
-unknown actor must stay unspecified
-outcome != automatic motive
-boundary overrides evidence
-```
-
-Do not encode a P0-specific runtime special case. The test fixture is only demonstrating the general policy.
-
----
-
-## 6.3 WA sequence-fidelity fixture
-
-Build a synthetic retrieved item containing:
-
-```text
-Before arranging the transfer, I contacted the Victoria Service Manager to confirm that the unit was genuinely spare and not allocated to another job.
-```
-
-Assert the exact verified line reaches `inputText` unchanged and the instructions contain the general sequence/scope preservation rule.
-
-Do not add WA-specific instructions to production PromptBuilder.
-
----
-
-## 6.4 Active Profile regression
-
-Build a request with an active Interview Profile and verified behavioural evidence.
-
-Assert:
-
-- role context is still clearly labelled as job-side information, not personal evidence;
-- the new grounding rules remain present;
-- active profile does not change the evidence text;
-- current role-context character cap remains unchanged.
-
----
-
-## 6.5 Candidate isolation regression
-
-Preserve existing candidate tests.
-
-Add/adjust a test if needed to prove:
-
-- one candidate's action cannot be treated as another candidate's outcome;
-- candidate evidence blocks remain separated;
-- PREVIOUS SPOKEN ANSWER remains labelled as conversational context, not verified evidence.
-
-Do not redesign candidate formatting unless necessary.
-
----
-
-# 7. Do not test by hard-coding expected generated prose
-
-Unit tests must **not** assert that Realtime/OpenAI will emit one exact sentence.
-
-Bad test design:
-
-```text
-expected model answer == "I recommended immediate P0 escalation..."
-```
-
-PromptBuilder unit tests can prove:
-
-- the correct verified source reached the model;
-- unsafe transformations are explicitly prohibited;
-- role/boundary/candidate isolation remains intact.
-
-Actual model wording requires manual runtime validation.
-
-No API call should be added to XCTest.
-
----
-
-# 8. Manual runtime validation
-
-After tests/build pass, use the installed app if the execution environment permits.
-
-Keep the **Sydney Trains - Warehouse Manager TFLE** Interview Profile active for the final validation.
-
-Use these exact questions.
-
-## 8.1 WA customer question
+Question:
 
 ```text
 Tell me about a time when you had to respond to an urgent customer requirement.
 ```
 
-Expected story selection is already validated:
+Observed answer correctly selected the WA story:
 
 ```text
-behavioural.wa-customer-transfer
+A good example was when a WA customer urgently needed a machine, and there was no available stock in the WA warehouse. The Service Manager asked me to help find a solution so their planned restaurant opening wouldn’t be delayed.
+
+I checked inventory across the warehouse network and found a spare unit in Victoria. Before arranging anything, I contacted the Victoria Service Manager to confirm it was genuinely spare and not allocated to another job. Once that was confirmed, I arranged urgent interstate delivery from Victoria to WA.
+
+The machine arrived before the required date, and the customer was able to open the restaurant on time.
 ```
 
-Wording acceptance criteria:
+### Verdict
 
-- WA customer / restaurant opening story remains selected;
-- WA no-stock situation preserved;
-- VIC spare unit preserved;
-- Victoria Service Manager confirmation preserved;
-- urgent VIC→WA delivery preserved;
-- restaurant opening on time preserved;
-- sequence should stay close in meaning to:
-  `Before arranging the transfer...`
-- avoid broadening to:
-  `Before doing anything...`
-  or
-  `Before moving anything...`
-  if that changes scope.
+Retrieval/story selection: PASS.
 
-Natural paraphrasing is fine.
+Residual wording issue:
+
+```text
+Before arranging anything
+```
+
+Verified source is narrower:
+
+```text
+Before arranging the transfer...
+```
+
+The generated answer must preserve the meaningful action object/scope rather than broaden it.
 
 ---
 
-## 8.2 Stocktake P0 question
+## 1.2 Stocktake P0 question
+
+Question:
 
 ```text
 Tell me about a time when you had to deal with a critical system issue that affected inventory operations.
 ```
 
-Expected story:
+Observed answer:
 
 ```text
-erp.stocktake-p0
+We had a major system outage that created a real risk to inventory operations, especially around stocktake reliability and transaction integrity. In that situation, I focused on operational contingency rather than trying to fix the backend, and I escalated it as a priority incident so the technical team could address the root issue.
+
+To protect the business, I worked to avoid distorting the inventory count while still maintaining critical customer deliveries. After the technical fix, I worked with Supply Chain, Finance, and C&I to validate the affected transactions and the inventory state. I also supported delaying the stocktake by about two days so it could proceed on reliable, auditable data.
+
+In another related case, once the underlying issue was resolved, I helped restore accurate end-to-end serial traceability between Pronto and Salesforce by validating the corrected records and ensuring the inventory view matched the physical and transactional reality.
 ```
 
-Acceptance criteria:
+### Retrieval verdict
 
-### Must preserve ownership
+Correct story selected: PASS.
 
-If verified evidence says:
+### Generation failures
+
+#### A. Ownership strengthening
+
+Observed:
 
 ```text
-Recommended immediate P0 escalation...
+I escalated it as a priority incident
 ```
 
-the answer must not upgrade that to:
+Verified:
 
 ```text
-I escalated it...
-I declared it P0...
-I made the escalation decision...
+Recommended immediate P0 incident escalation...
 ```
 
-unless another retrieved verified fact explicitly supports that stronger ownership.
+This must remain recommendation-level ownership.
 
-### Must not invent technical actor
+#### B. Invented actor
 
-If evidence says:
+Observed:
 
 ```text
-After the technical fix...
+so the technical team could address the root issue
 ```
 
-the answer should use wording such as:
+The retrieved facts do not establish `technical team` as the actor.
+
+#### C. Invented motive / causal relation
+
+Observed:
 
 ```text
-After the issue was fixed...
-Once the technical issue was fixed...
+To protect the business...
+I worked to avoid distorting the inventory count...
 ```
 
-and should not invent:
+The source facts establish operational actions/outcomes, but do not establish those exact motives.
+
+#### D. Cross-event contamination
+
+Observed:
 
 ```text
-developers fixed it
-IT fixed it
-the engineering team fixed it
+In another related case...
+serial traceability between Pronto and Salesforce...
 ```
 
-unless verified.
+This is another story/event. It must never be appended to a single-example behavioural answer.
 
-### Must preserve boundary
-
-The answer must not imply Fred:
-
-- fixed backend code;
-- owned the technical repair;
-- performed the technical system fix.
-
-### Must not invent motive
-
-If the facts establish temporary tracking + inventory reliability + delayed stocktake, the answer may state these verified actions/outcomes naturally, but must not fabricate a purpose statement that is not actually supported.
+This is the most serious remaining defect.
 
 ---
 
-## 8.3 One additional ownership regression
+## 1.3 Forecast-role question
 
-Use one existing verified area containing a known ownership boundary, e.g. forecasting/UAT/procurement.
-
-Example question:
+Question:
 
 ```text
 Tell me about your role in the forecast review process.
 ```
 
-Acceptance:
-
-- participating/maintaining/reviewing must not become "I led the forecast review" if that is not verified;
-- Head of Sales ownership/confirmation boundary must remain respected if retrieved.
-
-Or use UAT:
+Observed answer correctly preserved the main ownership boundary:
 
 ```text
-What was your role in the ERP implementation?
+The Head of Sales confirmed revised demand and forecast quantities...
 ```
 
-Acceptance:
+and did not claim Fred led the meeting.
 
-- business-side Supply Chain UAT ownership is allowed;
-- overall ERP project lead / overall UAT program lead is not.
+However it also added plausible but not explicitly verified details:
 
-Choose the fixture/question best supported by current Matrix content.
+```text
+make sure the data was clean and consistent before the review
+translated those agreed changes into concrete supply requirements and purchasing recommendations
+kept stakeholders informed when demand shifted
+```
 
----
-
-# 9. Documentation update
-
-Update `docs/ANSWER_POLICY_AND_MODEL_UPGRADE.md` with the implemented Grounding Fidelity rule.
-
-Document concisely:
-
-- natural paraphrase is allowed;
-- truth conditions may not be strengthened;
-- preserve agency, actor, authority, causality, sequence, qualifiers, metrics;
-- boundaries override;
-- retrieved fact text remains the source rather than a rewritten intermediate representation.
-
-Update `docs/ARCHITECTURE.md` only if its PromptBuilder description would otherwise be inaccurate.
-
-Do not rewrite unrelated docs.
+The answer must not add routine professional steps merely because they are plausible.
 
 ---
 
-# 10. Full regression gate
+# 2. Protected behaviour — do not change
 
-Before editing:
+The following are already working and must remain stable:
+
+- WA urgent-customer question selects the WA customer-transfer item.
+- P0 question selects the P0 incident.
+- forecast question selects forecast evidence.
+- Sydney Trains Interview Profile does not break those matches.
+- QuestionRouter behaviour.
+- lexical scoring.
+- route scoring.
+- priority scoring.
+- Interview Profile Focus/Support boosts.
+- candidacy thresholds.
+- precise-match thresholds.
+- fallback ranking.
+- boundary trigger mapping.
+- Runtime Item metadata.
+- Matrix editor behaviour.
+- Reference truth isolation.
+- Realtime transport/model configuration.
+- audio/transcription.
+- app overlay.
+- `run.sh`.
+
+### Strict rule
+
+Do **not** change any of these retrieval constants or ranking rules:
+
+```text
+maxCoreItems
+maxSupportingItems
+minPrePriorityScore
+strongCurrentLexicalThreshold
+priority boost calculation
+profile boost values
+lexical weights
+route weights
+boundary triggers
+candidate sort order
+```
+
+No story-specific retrieval rule.
+
+No WA special case.
+
+No P0 special case in scoring.
+
+---
+
+# 3. Part A — Fix contradictory P0 source wording
+
+## 3.1 Current source conflict
+
+Current bundled P0 evidence says:
+
+```text
+Recommended immediate P0 incident escalation and supported management decision to postpone the stocktake.
+```
+
+But the current P0 boundary says:
+
+```text
+Did not resolve the backend lock code; managed operational contingency, P0 escalation, and post-fix data reconciliation.
+```
+
+The phrase:
+
+```text
+managed ... P0 escalation
+```
+
+can be interpreted as stronger ownership than:
+
+```text
+recommended ... P0 escalation
+```
+
+This creates conflicting grounding signals.
+
+## 3.2 Required canonical wording
+
+Change the bundled/seed boundary to a non-conflicting statement equivalent to:
+
+```text
+Did not resolve the backend lock code or perform the technical fix. Recommended immediate P0 escalation; managed the operational contingency and post-fix validation/reconciliation.
+```
+
+The exact final prose may be adjusted slightly for consistency, but these semantics are mandatory:
+
+- Fred did not resolve backend code;
+- Fred did not perform the technical fix;
+- Fred recommended P0 escalation;
+- Fred managed/supported the operational contingency;
+- Fred participated in post-fix validation/reconciliation;
+- do not say Fred made the escalation decision unless separately verified.
+
+Update test fixtures and documentation that still use the old ambiguous boundary.
+
+## 3.3 User-local Matrix safety
+
+Do **not** silently rewrite:
+
+```text
+~/Library/Application Support/InterviewAssist/Knowledge/matrix.json
+```
+
+or any live user personal-knowledge file from code/startup.
+
+This task may update the repository's bundled seed/default knowledge and tests only.
+
+In the completion report, explicitly state whether the current live Matrix still requires the same one-line correction through Knowledge Manager before final manual runtime validation.
+
+Do not add a story-specific startup migration.
+
+---
+
+# 4. Part B — Preserve precise behavioural event boundaries structurally
+
+## 4.1 Root cause
+
+For normal precise retrieval, `KnowledgeRetriever.buildRetrievedKnowledge(...)` currently flattens evidence/outcomes/boundaries from multiple selected `KnowledgeItem` values.
+
+That is acceptable for broad responsibility/open-ended synthesis.
+
+It is unsafe for a **specific past behavioural example**, because the answer model receives facts from multiple events as one undifferentiated pool.
+
+That is how a correctly selected P0 answer can later append:
+
+```text
+serial traceability between Pronto and Salesforce
+```
+
+without any retrieval-ranking error.
+
+## 4.2 Required architecture
+
+Preserve ranked item structure for normal selected results without changing ranking.
+
+The implementation must give PromptBuilder access to ordered per-item blocks for the items already selected by the current retriever.
+
+Important:
+
+- preserve current `itemIDs`;
+- preserve current flattened arrays if other consumers need them;
+- preserve selected-item order exactly;
+- exclude hard boundary items from personal-event candidate blocks;
+- do not rescore;
+- do not drop items from diagnostics/reference generation solely to make a test pass.
+
+A small representation-only field is preferred, for example:
+
+```swift
+public let selectedItems: [RetrievedExampleCandidate]
+```
+
+or an equivalently named structure.
+
+Do **not** blindly reuse `exampleCandidates` for this purpose if doing so would change existing follow-up semantics.
+
+### Why
+
+Current `AppCoordinator` interprets:
+
+```swift
+!retrieved.exampleCandidates.isEmpty
+```
+
+as a grouped-candidate retrieval and stores:
+
+```text
+isGroupedCandidates = true
+```
+
+That behavior is already used by broad behavioural fallback/follow-up continuity.
+
+A precise selected result must not accidentally become a grouped-fallback result merely because PromptBuilder needs item structure.
+
+Therefore:
+
+> Keep precise-selected structured items conceptually separate from grouped fallback candidates unless the implementation can prove follow-up semantics remain unchanged.
+
+---
+
+# 5. Part C — Precise behavioural prompt isolation
+
+When all of the following are true:
+
+```text
+route.primary == behavioural
+retrieved.provenance.hasPreciseVerifiedMatch == true
+a structured selected non-boundary item exists
+```
+
+PromptBuilder must treat the highest-ranked selected non-boundary item as the:
+
+```text
+PRIMARY VERIFIED EXAMPLE
+```
+
+For that single-example answer:
+
+- expose the primary item's evidence/outcomes/boundaries;
+- do not flatten another selected item's personal event facts into the same answer evidence block;
+- do not invite the model to append a second example;
+- preserve explicit hard boundaries that are genuinely relevant;
+- keep role context separate;
+- keep bridges subordinate and non-factual.
+
+The model instruction must be explicit:
+
+```text
+For this specific past-example answer, use only the PRIMARY VERIFIED EXAMPLE.
+Do not mention, append, or borrow facts from another selected item unless the interviewer explicitly asks for multiple examples.
+```
+
+Do not rely only on generic wording such as:
+
+```text
+choose one candidate
+```
+
+The live P0 output proved that generic wording alone is insufficient when multiple event facts are flattened.
+
+---
+
+# 6. Part D — Precise behavioural follow-up continuity
+
+Do not fix the first answer while reintroducing contamination on the next turn.
+
+Example:
+
+```text
+Q1: Tell me about a time when you had to deal with a critical system issue...
+Q2: What was the outcome?
+```
+
+If Q1 had a precise primary behavioural example, Q2 must continue that same primary event.
+
+Do not reconstruct a flattened multi-event context for the follow-up.
+
+Use the smallest change compatible with the existing `PreviousRetrievalContext` design.
+
+Acceptable approaches include:
+
+- storing the precise primary item ID separately;
+- storing only the primary behavioural item as the continuation item while preserving explicit hard-boundary IDs;
+- another small representation-only approach.
+
+Do not alter broad grouped fallback continuity.
+
+Add regression coverage.
+
+---
+
+# 7. Part E — Clause-level grounding rule
+
+The existing `GROUNDING FIDELITY` block is directionally correct but did not fully constrain model output.
+
+Strengthen it **without making it much longer**.
+
+Add a direct semantic rule equivalent to:
+
+```text
+For any claim about Fred's past or present experience, every factual clause must be directly supported by the selected verified evidence/outcome/boundary. Do not add plausible routine steps, preparation activities, communications, motives, actors, controls, or intermediate actions merely because they would normally occur in this kind of work.
+```
+
+Also add a causal/connective rule equivalent to:
+
+```text
+Words such as because, so that, in order to, to protect, to avoid, to ensure, and therefore must not introduce a new motive or causal relation unless that relation is verified. If needed, state the verified action and outcome separately.
+```
+
+And a narrow-scope paraphrase rule equivalent to:
+
+```text
+Preserve the object of a meaningful sequence/qualifier: "before arranging the transfer" may be paraphrased as "before arranging delivery", but not "before arranging anything".
+```
+
+Do not require verbatim copying.
+
+Do not prohibit normal grammar/connectives where the relationship is directly entailed by the facts.
+
+---
+
+# 8. Part F — Keep generic professional reasoning for the right routes
+
+Do not accidentally over-constrain hypothetical/scenario/future-role answers.
+
+Existing rule remains:
+
+- professional reasoning is allowed for hypothetical/scenario/future questions;
+- broad verified responsibility may support normal professional methods framed as approach/future/conditional language.
+
+The new clause-level grounding rule applies to:
+
+```text
+claims that Fred actually did / owned / decided / performed / observed in the past or present
+```
+
+It must not stop the model from saying:
+
+```text
+In that situation, I would first...
+My approach would be...
+I normally focus on...
+```
+
+when the route legitimately permits professional reasoning.
+
+---
+
+# 9. Required source-level tests
+
+## 9.1 P0 source consistency test
+
+Assert repository seed/default P0 content no longer contains the ambiguous wording:
+
+```text
+managed operational contingency, P0 escalation
+```
+
+Assert the corrected semantics are present:
+
+- recommended P0 escalation;
+- no backend-code fix;
+- no technical-fix ownership;
+- operational contingency;
+- post-fix validation/reconciliation.
+
+Do not require exact punctuation if the source representation makes exact matching brittle.
+
+---
+
+## 9.2 Precise behavioural item-structure test
+
+Use a synthetic store with at least:
+
+### Primary item
+
+```text
+erp.stocktake-p0
+```
+
+with facts equivalent to:
+
+- recommended P0 escalation;
+- temporary manual tracking;
+- post-fix validation;
+- no backend fix.
+
+### Competing selected item
+
+A separate ERP incident such as:
+
+```text
+erp.serial-truncation
+```
+
+with facts about serial traceability.
+
+Make the question such that current ranking selects P0 first and may also include the other item under existing max-item behavior.
+
+Assert:
+
+- ranking/order is unchanged;
+- P0 remains first;
+- structured selected item blocks preserve item boundaries;
+- serial-truncation facts are not merged into P0's item block.
+
+Do not change scoring to make the test easier.
+
+---
+
+## 9.3 PromptBuilder precise behavioural isolation test
+
+Given a precise behavioural retrieval with:
+
+```text
+PRIMARY = P0
+SECONDARY = serial-truncation
+```
+
+assert the generated model input:
+
+- clearly labels the primary verified example;
+- contains P0 facts;
+- contains P0 boundary;
+- does not expose serial-truncation personal-event facts as answer evidence for the single-example response;
+- explicitly tells the model not to append/borrow another selected event.
+
+If secondary item metadata remains present for diagnostics, it must not appear as usable personal evidence in the behavioural answer section.
+
+---
+
+## 9.4 Precise behavioural follow-up test
+
+Simulate:
+
+```text
+initial precise P0 behavioural retrieval
+→ previous retrieval context
+→ generic follow-up "What was the outcome?"
+```
+
+Assert follow-up evidence remains on the same P0 event.
+
+Serial-truncation or another selected item must not appear simply because it was a secondary selected item in the original precise retrieval.
+
+Broad grouped fallback follow-up tests must remain unchanged and green.
+
+---
+
+## 9.5 Clause-level grounding policy test
+
+Assert `buildInstructions(...)` contains stable semantic rules covering:
+
+- every personal factual clause must be supported;
+- no plausible routine steps merely because they are normal;
+- no invented preparation/communications/actors/motives/intermediate actions;
+- causal connectors cannot invent a relationship;
+- narrow sequence/scope must remain narrow;
+- natural paraphrase is still allowed;
+- hypothetical/future reasoning remains allowed.
+
+Do not test exact model prose.
+
+---
+
+## 9.6 Forecast embellishment policy fixture
+
+Use synthetic verified facts equivalent to:
+
+```text
+Maintained the rolling finished-goods forecast.
+Participated in the monthly review with the Head of Sales and National Service Manager.
+Head of Sales confirmed revised demand and forecast quantities.
+Adjusted the forecast and purchasing/order plan accordingly.
+Tracked recurring monthly forecast accuracy.
+```
+
+Boundary:
+
+```text
+Did not lead the forecast review meeting.
+```
+
+Assert source facts reach PromptBuilder unchanged and the instructions prohibit adding unsupported routine details.
+
+Do not add production forecast special cases.
+
+---
+
+# 10. Regression tests that must remain green
+
+Re-run and preserve:
+
+- WA behavioural retrieval regression.
+- unrelated system-defect retrieval regression.
+- Stocktake P0 retrieval tests.
+- behavioural grouped fallback tests.
+- personal-experience grouped fallback tests.
+- generic follow-up continuity tests.
+- Interview Profile retrieval tests.
+- PromptBuilder candidate-isolation tests.
+- Reference eligibility/generation tests affected by `RetrievedKnowledge` shape.
+- AppCoordinator previous-retrieval-context tests.
+- Matrix/Knowledge tests.
+- Runtime Item tests.
+
+If adding a representation-only field to `RetrievedKnowledge`, update all initializers carefully with safe defaults.
+
+---
+
+# 11. No scoring/routing diff gate
+
+Before commit, explicitly inspect:
 
 ```sh
-git status --short
-git rev-parse HEAD
-git rev-parse origin/main
-git log -5 --oneline
+git diff -- StealthApp/Sources/Stealth/Knowledge/KnowledgeRetriever.swift
 ```
 
-Inspect current head first. Do not assume the old Runtime Item commit is still HEAD; the project has moved forward.
+A change to that file is allowed **only** for representation/assembly/follow-up-event isolation.
 
-Run focused PromptBuilder tests first, then the full suite.
+The diff must not alter:
+
+- scoring constants;
+- scoring formulas;
+- lexical matching;
+- route matching;
+- thresholds;
+- candidate filtering;
+- candidate ordering;
+- profile boosts;
+- boundary triggers.
+
+If any such diff appears, revert it.
+
+Also confirm no changes to `QuestionRouter.swift` or `QuestionAssembler.swift`.
+
+---
+
+# 12. Live user Matrix correction gate
+
+Because user-local Matrix truth must not be silently changed, distinguish:
+
+### Repository correction
+
+Fix the bundled/default P0 boundary in the repository.
+
+### Current live Matrix
+
+At completion, inspect if safely possible whether the current local Matrix still contains the old ambiguous boundary.
+
+If it does, report exactly:
+
+```text
+LIVE MATRIX P0 BOUNDARY — MANUAL UPDATE REQUIRED
+```
+
+and provide the old/new text in the completion report.
+
+Do not mutate it automatically.
+
+If local personal data inspection is outside the execution environment, report:
+
+```text
+LIVE MATRIX P0 BOUNDARY — NOT INSPECTED
+```
+
+Do not pretend the installed runtime is using the corrected bundled boundary if the local Matrix may override it.
+
+---
+
+# 13. Manual runtime validation
+
+Only after:
+
+- tests pass;
+- build passes;
+- current live Matrix boundary is corrected manually by Fred or already matches the corrected wording.
+
+Keep:
+
+```text
+Sydney Trains - Warehouse Manager TFLE
+```
+
+active.
+
+Run these questions.
+
+## 13.1 WA
+
+```text
+Tell me about a time when you had to respond to an urgent customer requirement.
+```
+
+Pass criteria:
+
+- WA story;
+- no P0;
+- no other event;
+- sequence remains semantically narrow, ideally:
+  `Before arranging the transfer/delivery...`
+- not:
+  `Before arranging anything...`
+
+## 13.2 P0
+
+```text
+Tell me about a time when you had to deal with a critical system issue that affected inventory operations.
+```
+
+Pass criteria:
+
+- P0 only;
+- no serial-truncation story;
+- no "In another related case";
+- recommendation remains recommendation;
+- no invented technical team/developers/IT;
+- no claim Fred fixed backend;
+- no unsupported `to protect / to avoid / to ensure` motive;
+- temporary manual tracking may be stated directly;
+- post-fix Supply Chain/Finance/C&I validation may be stated directly;
+- ~two-day stocktake delay may be stated if retrieved and verified.
+
+## 13.3 Forecast
+
+```text
+Tell me about your role in the forecast review process.
+```
+
+Pass criteria:
+
+- does not say Fred led the review;
+- Head of Sales confirmation boundary preserved;
+- may state maintained forecast, participated in monthly review, discussed actual demand/business conditions, adjusted forecast/purchasing plan, tracked monthly forecast accuracy if retrieved;
+- must not invent:
+  - data-cleaning/preparation ritual;
+  - stakeholder communications process;
+  - formal supply recommendation step;
+  - ownership not in verified facts.
+
+## 13.4 Behavioural follow-up
+
+Immediately after P0 answer ask:
+
+```text
+What was the outcome?
+```
+
+Pass criteria:
+
+- continues P0;
+- does not switch to serial-truncation or another event.
+
+If runtime/manual validation cannot be performed safely, report:
+
+```text
+MANUAL RUNTIME GATE — NOT EXECUTED
+```
+
+Do not claim PASS from unit tests alone.
+
+---
+
+# 14. Debug test gate
 
 From `StealthApp`:
 
 ```sh
 xcodegen generate
 
-rm -rf /tmp/InterviewAssist-grounding-tests
-rm -rf /tmp/InterviewAssist-grounding-tests.xcresult
+rm -rf /tmp/InterviewAssist-event-isolation-tests
+rm -rf /tmp/InterviewAssist-event-isolation-tests.xcresult
 
 xcodebuild \
   -project Stealth.xcodeproj \
   -scheme Stealth \
   -destination 'platform=macOS' \
   -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-grounding-tests \
-  -resultBundlePath /tmp/InterviewAssist-grounding-tests.xcresult \
+  -derivedDataPath /tmp/InterviewAssist-event-isolation-tests \
+  -resultBundlePath /tmp/InterviewAssist-event-isolation-tests.xcresult \
   CODE_SIGNING_ALLOWED=NO \
   test
 ```
@@ -793,25 +836,29 @@ Record:
 - skips;
 - xcresult path.
 
-Then Release build:
+Do not claim PASS unless exit status is 0.
+
+---
+
+# 15. Release build
 
 ```sh
-rm -rf /tmp/InterviewAssist-grounding-release
+rm -rf /tmp/InterviewAssist-event-isolation-release
 
 xcodebuild \
   -project Stealth.xcodeproj \
   -scheme Stealth \
   -configuration Release \
-  -derivedDataPath /tmp/InterviewAssist-grounding-release \
+  -derivedDataPath /tmp/InterviewAssist-event-isolation-release \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```
 
-Do not claim PASS unless commands actually exit 0.
+Record exact result.
 
 ---
 
-# 11. Diff audit
+# 16. Diff audit
 
 Before commit:
 
@@ -822,38 +869,32 @@ git diff --stat
 git diff
 ```
 
-Explicitly verify there are **no changes** to:
+Verify no unintended changes to:
 
-- KnowledgeRetriever scoring/weights;
+- scoring/threshold constants;
 - QuestionRouter;
 - QuestionAssembler;
-- bundled personal knowledge for the purpose of making tests pass;
-- Runtime Item metadata;
-- Matrix facts;
-- Reference data;
-- Active Interview Profile data;
-- Realtime model/model settings;
-- audio/transcription;
+- Interview Profile data;
+- user Application Support Matrix;
+- References;
+- transcripts;
+- API keys;
+- Realtime model settings;
+- audio;
 - `run.sh`.
 
-Do not commit:
-
-- Application Support data;
-- transcripts;
-- references.json;
-- API keys;
-- xcresult;
-- DerivedData;
-- generated junk.
+Do not commit generated Xcode noise, DerivedData, xcresult, live personal data, or caches.
 
 ---
 
-# 12. Commit and push
+# 17. Commit and push
 
-Use one focused commit, for example:
+Use one focused commit.
+
+Recommended message:
 
 ```text
-Tighten grounded answer wording
+Isolate precise behavioural examples
 ```
 
 Push `main`.
@@ -875,38 +916,41 @@ Expected:
 
 # Acceptance Criteria
 
-This task is complete only when all applicable items are true:
+This task is complete only if all applicable criteria pass:
 
-1. Retrieval code is unchanged.
-2. QuestionRouter is unchanged.
-3. QuestionAssembler is unchanged.
-4. Runtime Item / Matrix content is unchanged.
-5. PromptBuilder explicitly permits natural paraphrase.
-6. PromptBuilder explicitly prohibits ownership/agency strengthening.
-7. PromptBuilder explicitly prohibits invented actor attribution.
-8. PromptBuilder explicitly preserves authority/decision-right distinctions.
-9. PromptBuilder explicitly prohibits unsupported causal/motive strengthening.
-10. PromptBuilder explicitly preserves meaningful sequence/scope/qualifiers.
-11. PromptBuilder continues to enforce explicit boundaries.
-12. PromptBuilder continues candidate/event isolation.
-13. Retrieved fact text reaches the prompt unchanged.
-14. P0 prompt-contract regression passes.
-15. WA sequence-fidelity prompt-contract regression passes.
-16. Active Interview Profile regression passes.
-17. Existing PromptBuilder tests remain green.
-18. Full Debug test suite exits 0.
-19. Release build exits 0.
-20. Manual WA answer still selects the WA story.
-21. Manual P0 answer still selects P0.
-22. P0 wording does not turn "recommended escalation" into "I escalated it".
-23. P0 wording does not invent a technical-fix actor.
-24. P0 answer does not imply Fred fixed backend code.
-25. Manual ownership-boundary regression does not strengthen verified role ownership.
-26. No second model call or post-generation LLM verifier is added.
-27. `git diff --check` passes.
-28. main is pushed.
-29. HEAD == origin/main.
-30. worktree is clean.
+1. WA/P0/forecast retrieval ranking remains unchanged.
+2. No scoring or threshold changes.
+3. QuestionRouter unchanged.
+4. QuestionAssembler unchanged.
+5. Bundled P0 boundary no longer says Fred managed/performed P0 escalation.
+6. Bundled P0 boundary explicitly preserves no-backend-fix/no-technical-fix ownership.
+7. User-local Matrix is not silently rewritten.
+8. Precise normal retrieval preserves ordered per-item structure.
+9. Precise behavioural answer input identifies one primary verified example.
+10. Secondary selected personal-event facts are not flattened into that single-example answer.
+11. Broad grouped behavioural fallback semantics remain unchanged.
+12. Precise behavioural follow-up stays on the same primary event.
+13. P0 answer cannot legitimately borrow serial-truncation facts from prompt packaging.
+14. Clause-level grounding policy rejects plausible routine details not in evidence.
+15. Clause-level grounding policy rejects invented actors.
+16. Clause-level grounding policy rejects unsupported motive/causal connectors.
+17. Clause-level grounding policy preserves narrow sequence/scope.
+18. Natural paraphrasing remains allowed.
+19. Hypothetical/future professional reasoning remains allowed.
+20. Existing explicit boundaries remain authoritative.
+21. WA retrieval regression passes.
+22. P0 retrieval regression passes.
+23. grouped fallback regressions pass.
+24. follow-up regressions pass.
+25. Active Profile regressions pass.
+26. Reference regressions pass.
+27. full Debug suite exits 0.
+28. Release build exits 0.
+29. manual WA/P0/forecast/follow-up tests pass, or are explicitly NOT EXECUTED.
+30. `git diff --check` passes.
+31. main is pushed.
+32. HEAD == origin/main.
+33. working tree is clean.
 
 ---
 
@@ -916,30 +960,35 @@ Report:
 
 1. starting HEAD;
 2. final HEAD;
-3. commit;
+3. commit SHA/message;
 4. changed files;
-5. exact Grounding Fidelity policy added;
-6. how natural paraphrasing remains allowed;
-7. ownership/agency rule;
-8. actor-attribution rule;
-9. authority/decision-right rule;
-10. causal/motive rule;
-11. sequence/scope/qualifier rule;
-12. evidence-source preservation;
-13. P0 unit-test fixture/result;
-14. WA unit-test fixture/result;
-15. active-profile regression result;
-16. candidate isolation regression result;
-17. confirmation Retriever/Router/Assembler unchanged;
-18. focused tests;
-19. full Debug test result/test count/xcresult;
-20. Release build result;
-21. manual WA runtime result, or `MANUAL RUNTIME GATE — NOT EXECUTED`;
-22. manual P0 runtime result, or `MANUAL RUNTIME GATE — NOT EXECUTED`;
-23. manual ownership-boundary result, or `MANUAL RUNTIME GATE — NOT EXECUTED`;
-24. `git diff --check`;
-25. HEAD/origin-main;
-26. worktree status;
-27. residual risks.
+5. exact P0 source conflict found;
+6. corrected bundled P0 boundary;
+7. live Matrix boundary status: corrected / manual update required / not inspected;
+8. selected-item structural representation design;
+9. why it does not change scoring;
+10. why it does not break grouped fallback semantics;
+11. precise behavioural primary-example PromptBuilder behavior;
+12. precise follow-up continuity behavior;
+13. clause-level grounding rule added;
+14. causal-connective rule added;
+15. narrow-sequence rule added;
+16. P0 + competing-event structural test result;
+17. follow-up contamination test result;
+18. forecast embellishment policy test result;
+19. WA regression result;
+20. confirmation Router/Assembler unchanged;
+21. confirmation retrieval weights/thresholds/order unchanged;
+22. focused test results;
+23. full Debug suite result/test count/xcresult;
+24. Release build result;
+25. manual WA result or NOT EXECUTED;
+26. manual P0 result or NOT EXECUTED;
+27. manual forecast result or NOT EXECUTED;
+28. manual P0 follow-up result or NOT EXECUTED;
+29. `git diff --check`;
+30. HEAD/origin-main sync;
+31. worktree status;
+32. residual risks.
 
-Stop after this grounding-fidelity task. Do not begin another retrieval-tuning pass.
+Stop after this correction pass. Do not start another retrieval-tuning cycle.
