@@ -298,8 +298,11 @@ final class AppCoordinator: ObservableObject {
         hotkeys.reset(mode)
         onHotkeysChanged?()
     }
-    @Published var tone: ReplyTone = .professional {
-        didSet { systemRealtime.setTone(tone) }
+    @Published var tone: ReplyTone = ReplyTone.persisted() {
+        didSet {
+            UserDefaults.standard.set(tone.rawValue, forKey: ReplyTone.defaultsKey)
+            systemRealtime.setTone(tone)
+        }
     }
 
     init(
