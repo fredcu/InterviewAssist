@@ -1,482 +1,758 @@
-# Next Execute Prompt — Runtime Item Editing Review Fixes + Final Validation
+# Next Execute Prompt — Tighten Grounded Answer Wording Without Retrieval Changes
 
 ## Objective
 
-Perform a focused post-review correction pass on the current InterviewAssist `main` after:
+Perform a focused answer-generation grounding pass on the current InterviewAssist `main`.
 
-```text
-54dc8af764377427254e85c67a36034d86987240
-Add runtime item editing to Knowledge Manager
-```
+The Runtime Item / retrieval work is now validated in live use:
 
-The Runtime Items architecture is accepted. Do **not** redesign it.
+- the urgent-customer behavioural question correctly retrieves the WA customer-transfer story;
+- the same question remains correct with the Sydney Trains Interview Profile active;
+- a critical system/inventory question correctly retrieves the Stocktake P0 story;
+- the two behavioural stories are now separated correctly.
 
-Fix only the concrete review findings below, add the missing retrieval regression, run the complete offline test/build gate, then commit and push `main`.
+**Do not change retrieval.**
 
-This task must preserve the existing architecture:
+The remaining issue is answer wording fidelity: the model sometimes preserves the right story but slightly strengthens ownership, invents an actor, broadens sequence wording, or turns an observed outcome into an unsupported motive/causal claim.
 
-```text
-Editable Matrix
-→ MatrixCompiler
-→ MatrixPersistence
-→ KnowledgeStore hot reload
-```
+This task must tighten the `PromptBuilder` / answer-policy contract while preserving natural spoken English.
 
-Do not introduce an LLM, another metadata store, runtime-item rename, runtime-item deletion, retrieval tuning, or story-specific hard-coding.
+Primary goal:
 
----
+> **Allow natural paraphrasing, but preserve the truth conditions of every verified personal claim — especially ownership, actor, authority, causality, scope, sequence, metrics, and boundaries.**
 
-## 1. Accepted baseline — do not rework
-
-The following parts of commit `54dc8af...` are accepted and should remain unless a focused fix requires a minimal change:
-
-- Knowledge Manager sections:
-  - Verified Facts
-  - Runtime Items
-  - References
-- Runtime Item add/edit UI.
-- Existing runtime IDs read-only in the UI.
-- Runtime-item metadata fields:
-  - ID
-  - title
-  - category
-  - question types
-  - topics
-  - aliases
-  - priority
-- MatrixStore-owned runtime-item draft.
-- compile → prevalidate → atomic pair persistence → KnowledgeStore hot reload.
-- fact mappings and fact order remain unchanged during metadata edits.
-- runtime-item ordering preserved for existing items.
-- new runtime items appended deterministically.
-- Interview Profile manager observes the shared MatrixStore metadata.
-- dirty runtime drafts participate in `isEditorClean` and therefore block Reference promotion.
-- FactEditor and RuntimeItemEditor action rows live outside their scrollable form content.
-- Retriever, Router, PromptBuilder and Reference truth-isolation semantics remain unchanged.
-
-Do not refactor these working areas for style.
+Implement, test, validate, commit, and push `main`.
 
 ---
 
-# Part A — Fix dirty runtime-item draft loss
+# 1. Baseline — accepted and protected
 
-## 2. Problem
+Start from latest `main`.
 
-Current methods:
+The following behavior is accepted and must not be redesigned:
 
-```swift
-addRuntimeItem()
-selectRuntimeItem(_:)
-```
+- QuestionAssembler.
+- QuestionRouter.
+- KnowledgeRetriever.
+- retrieval scoring/weights.
+- behavioural grouped fallback.
+- Interview Profile retrieval boosts.
+- Matrix / Runtime Item architecture.
+- Reference promotion.
+- KnowledgeStore.
+- Realtime transport/model selection.
+- audio/transcription.
+- overlay.
+- `run.sh` / signing / app identity.
+- the new `behavioural.wa-customer-transfer` runtime-item workflow.
 
-replace `runtimeDraft` immediately.
-
-Therefore this sequence can silently discard user work:
-
-```text
-select runtime item
-→ edit title/topics/etc.
-→ do not Generate JSON
-→ click another runtime item
-→ unsaved draft is overwritten
-```
-
-Likewise:
+Do not modify:
 
 ```text
-dirty runtime-item draft
-→ click + Add Runtime Item
-→ draft is reset
+StealthApp/Sources/Stealth/Knowledge/KnowledgeRetriever.swift
+StealthApp/Sources/Stealth/Interview/QuestionRouter.swift
+StealthApp/Sources/Stealth/Interview/QuestionAssembler.swift
+StealthApp/Sources/Stealth/Knowledge/MatrixStore.swift
+StealthApp/Sources/Stealth/KnowledgeManager/*
+StealthApp/Sources/Stealth/Reference/*
+StealthApp/run.sh
 ```
 
-This violates the existing Knowledge Manager rule:
+unless compilation requires a minimal compatibility change. If that happens, stop and explain before making a semantic change.
+
+The intended implementation surface is primarily:
 
 ```text
-switching/navigation must not silently discard a dirty draft
+StealthApp/Sources/Stealth/Interview/PromptBuilder.swift
+StealthApp/Tests/StealthTests/PromptBuilderTests.swift
+docs/ANSWER_POLICY_AND_MODEL_UPGRADE.md
+docs/ARCHITECTURE.md                 # only if current architecture text needs a small policy update
+README.md                            # only if useful; not required
 ```
 
-## 3. Required behavior
+---
 
-Before either of these transitions:
+# 2. Live validation findings to fix
 
-- selecting a different Runtime Item;
-- `+ Add Runtime Item`;
+Retrieval is now selecting the correct stories. The remaining wording issues observed in actual answers are below.
 
-if `store.isRuntimeItemDraftClean == false`, require an explicit UI decision.
+## 2.1 Ownership strengthening
 
-Use a simple native confirmation flow such as:
+Verified fact:
 
 ```text
-Discard unsaved Runtime Item changes?
-
-Cancel
-Discard
+Recommended immediate P0 incident escalation and supported management decision to postpone the stocktake.
 ```
+
+Observed answer wording:
+
+```text
+I escalated it as a priority incident.
+```
+
+This is too strong.
+
+Acceptable natural paraphrases include:
+
+```text
+I recommended that it be escalated as a P0 incident.
+I recommended immediate P0 escalation.
+```
+
+The model must not convert:
+
+```text
+recommended → performed
+supported → decided
+participated → led
+validated → fixed
+coordinated → owned
+assisted → directed
+```
+
+unless the stronger action is independently supported by verified evidence.
+
+---
+
+## 2.2 Invented actor attribution
+
+Verified evidence supports:
+
+```text
+After the technical fix...
+Once the technical issue was fixed...
+```
+
+Observed answer wording:
+
+```text
+Once the technical fix was applied by the developers...
+```
+
+The actor `developers` was not supplied by the retrieved facts.
+
+Preferred wording:
+
+```text
+Once the technical issue was fixed...
+After the technical fix...
+```
+
+Rule:
+
+> If an action/event is verified but its actor is not verified, do not invent who performed it.
+
+This applies to developers, IT, management, Finance, suppliers, customers, engineers, warehouse staff, or any other actor.
+
+---
+
+## 2.3 Unsupported motive / causal strengthening
+
+Verified evidence may establish both an action and an outcome without establishing that the outcome was the actor's explicit motive.
+
+Observed wording pattern:
+
+```text
+I put a contingency plan in place to avoid distorting inventory counts.
+```
+
+That wording asserts purpose/intent.
+
+If verified evidence only establishes:
+
+- a temporary manual tracking process;
+- critical dispatch continuity;
+- inventory reliability concern;
+- a later reliable/auditable stocktake outcome;
+
+then safer wording is:
+
+```text
+I put a temporary manual tracking process in place for critical dispatches.
+I supported delaying the stocktake until the inventory position was reliable again.
+```
+
+A verified outcome may be stated as an outcome, but must not automatically be rewritten as the reason/motive for an earlier action.
+
+Rule:
+
+> Do not turn correlation, sequence, or a later outcome into an unverified purpose, motive, or causal explanation.
+
+---
+
+## 2.4 Sequence/scope broadening
+
+Verified WA fact:
+
+```text
+Before arranging the transfer, I contacted the Victoria Service Manager to confirm that the unit was genuinely spare and not allocated to another job.
+```
+
+Observed variants:
+
+```text
+Before doing anything...
+Before moving anything...
+```
+
+These are not major hallucinations, but they broaden the verified sequence/scope.
+
+Preferred natural wording:
+
+```text
+Before arranging the transfer...
+Before arranging delivery...
+```
+
+Rule:
+
+> When verified evidence contains a meaningful sequence, dependency, scope, qualifier, or limitation, preserve it rather than replacing it with a broader claim.
+
+---
+
+# 3. Grounding Fidelity policy to add
+
+Add a compact but explicit **Grounding Fidelity** section to the answer instructions in `PromptBuilder.buildInstructions(...)`.
+
+Do not make the prompt bloated. Integrate it cleanly with the existing Answer Policy.
+
+The new policy must communicate all of the following semantics.
+
+## 3.1 Natural paraphrasing is allowed
+
+Do **not** require verbatim copying.
+
+The model should continue producing natural spoken English.
+
+Acceptable:
+
+```text
+Verified: "Recommended immediate P0 incident escalation."
+Spoken:   "I recommended that we escalate it as a P0 incident."
+```
+
+Unacceptable:
+
+```text
+"I escalated it as a P0 incident."
+```
+
+The governing rule is semantic equivalence, not literal text identity.
+
+---
+
+## 3.2 Preserve agency / ownership strength
+
+Personal claims must preserve who did what and the strength of the action.
+
+Do not upgrade verbs such as:
+
+```text
+recommended
+supported
+participated
+assisted
+helped
+coordinated
+reviewed
+validated
+tested
+reported
+identified
+contributed
+```
+
+into materially stronger ownership verbs such as:
+
+```text
+decided
+approved
+led
+owned
+directed
+implemented
+fixed
+resolved
+authorized
+escalated
+managed end-to-end
+```
+
+unless the stronger ownership is explicitly present in verified evidence.
+
+Do not weaken an explicitly verified action either when that would materially change the answer.
+
+---
+
+## 3.3 Preserve actor attribution
+
+If evidence says an event happened but does not name the actor:
+
+```text
+After the technical fix...
+Once the issue was fixed...
+```
+
+keep the actor unspecified.
+
+Do not invent:
+
+```text
+developers fixed it
+IT fixed it
+management approved it
+Finance instructed it
+the supplier agreed
+```
+
+unless retrieved evidence explicitly supports that actor/action relationship.
+
+---
+
+## 3.4 Preserve authority and decision rights
+
+Distinguish:
+
+```text
+recommended a decision
+supported a decision
+provided analysis
+coordinated execution
+approved a decision
+made the decision
+owned the policy
+```
+
+Never upgrade recommendation/support/coordination into formal decision authority.
+
+This rule is especially important for:
+
+- procurement;
+- approvals;
+- tenders/contracts;
+- ERP ownership;
+- technical fixes;
+- people leadership;
+- forecast ownership;
+- stocktake/go-live/P0 decisions.
+
+Existing explicit BOUNDARIES remain authoritative and must continue to override all other prompt context.
+
+---
+
+## 3.5 Preserve causality, motive, and purpose
+
+Do not invent `because`, `so that`, `in order to`, `to avoid`, `to ensure`, or similar causal/purpose relationships unless supported by verified wording or an unavoidable direct logical restatement.
+
+Examples:
+
+```text
+Verified action:
+"Established a temporary manual paper tracking process for critical dispatches."
+
+Verified outcome:
+"Stocktake proceeded on reliable and auditable inventory data."
+
+Do not automatically produce:
+"I established manual tracking to ensure the stocktake was accurate."
+```
+
+It is safe to state the two verified facts separately.
+
+---
+
+## 3.6 Preserve sequence and qualifiers
+
+Preserve meaningful qualifiers such as:
+
+- before / after;
+- approximately;
+- around;
+- more than / less than;
+- direct / indirect;
+- temporary;
+- current / earlier;
+- local / national;
+- business-side / technical;
+- participated / led;
+- direct reports / coordination across other sites;
+- planned / confirmed / recommended / supported.
+
+Do not replace a narrower verified statement with a broader one.
+
+Example:
+
+```text
+"Before arranging the transfer..." 
+```
+
+must not become:
+
+```text
+"Before doing anything..."
+```
+
+when the broader wording changes scope.
+
+---
+
+## 3.7 Preserve numbers and named entities
+
+Metrics, dates, counts, systems, locations, role titles, and authorities must remain within verified precision.
+
+Do not:
+
+- round an exact value into a stronger claim;
+- convert "approximately" into exact;
+- invent a year/date;
+- invent a system/vendor/team name;
+- invent a role or approver;
+- merge metrics from different stories.
+
+Existing PromptBuilder limits and compact evidence selection stay unchanged.
+
+---
+
+## 3.8 Candidate/event isolation remains mandatory
+
+Keep and strengthen the current rule:
+
+- a specific past example must come from one verified candidate/event;
+- never merge actions/outcomes/actors across separate candidates into one event;
+- PREVIOUS SPOKEN ANSWER remains conversational context, not evidence;
+- role/JD context remains job-side context, not personal evidence.
+
+No change to retrieval candidate selection is required.
+
+---
+
+# 4. Prompt shape and latency constraints
+
+The app is a live interview copilot. Prompt growth must remain small.
 
 Requirements:
 
-- Cancel leaves selection and draft exactly unchanged.
-- Discard performs the requested navigation/reset.
-- No implicit save.
-- No automatic Generate JSON.
-- Do not add a general navigation framework.
-- Switching between top-level Knowledge Manager sections may continue preserving the draft as it does now; do not discard it.
-- A clean runtime draft must not trigger a confirmation.
+- add concise high-value grounding rules, not a long legalistic essay;
+- avoid duplicating the same rule in three places;
+- keep current evidence/outcome/boundary section limits unchanged;
+- do not add a second model call;
+- do not add a post-generation LLM verifier;
+- do not add embeddings or semantic validation;
+- do not add network calls;
+- do not change Realtime model settings.
 
-Prefer keeping the destructive-navigation decision in the SwiftUI layer while MatrixStore continues to own draft state. If a tiny store helper is useful, keep it focused and testable.
+A small dedicated block such as:
 
-## 4. Required tests
+```text
+GROUNDING FIDELITY:
+- Natural paraphrasing is allowed, but preserve agency, actor, authority, causality, sequence, scope, qualifiers, and metrics.
+- "Recommended" must not become "I did/decided/escalated"; "supported" must not become "decided"; "validated" must not become "fixed".
+- If the actor of an event is not verified, leave the actor unspecified.
+- Do not turn an outcome into an unverified motive or causal reason.
+```
 
-Add tests for state/helper logic where practical:
+is preferable to a major prompt rewrite.
 
-1. dirty draft is detectable before selecting another item;
-2. Cancel semantics preserve selected ID and all runtime draft fields;
-3. Discard + select loads the target item's exact metadata;
-4. Discard + Add resets to a clean new draft;
-5. clean draft navigates without a discard warning.
-
-Do not add a large XCUITest target solely for this.
+Exact wording is up to the implementer as long as the semantics above are enforced clearly.
 
 ---
 
-# Part B — Tighten new Runtime Item ID validation
+# 5. Input evidence must remain unchanged
 
-## 5. Problem
+`buildInputText(...)` should continue passing retrieved evidence/outcomes/boundaries as source text.
 
-Current implementation trims the entered ID before regex validation:
+Do not preprocess/rewrite verified facts into "safer" paraphrases in Swift.
 
-```swift
-let id = runtimeDraft.id.trimmingCharacters(in: .whitespacesAndNewlines)
-```
-
-As a result, an entered value such as:
+Truth source must remain:
 
 ```text
-" behavioural.wa-customer-transfer "
+Matrix verified fact
+→ KnowledgeRetriever result
+→ PromptBuilder source text
+→ answer model natural paraphrase
 ```
 
-can silently become:
-
-```text
-behavioural.wa-customer-transfer
-```
-
-The accepted design explicitly requires:
-
-```text
-no whitespace
-never silently rewrite the entered ID
-```
-
-## 6. Required behavior
-
-For a **new** runtime item:
-
-- do not silently normalize/trim the ID into another value;
-- leading/trailing whitespace must fail validation;
-- any whitespace anywhere must fail;
-- lowercase only;
-- maximum 200 characters;
-- first character alphanumeric;
-- remaining allowed characters:
-  - a-z
-  - 0-9
-  - dot
-  - underscore
-  - hyphen
-- collision with Matrix runtime item IDs must fail;
-- collision with active KnowledgeStore IDs must fail.
-
-The conceptual syntax remains:
-
-```regex
-^[a-z0-9][a-z0-9._-]{0,199}$
-```
-
-It is acceptable to compute a trimmed copy only to detect the error, but the entered ID must not be rewritten.
-
-Existing runtime-item IDs remain immutable/read-only and must not be migrated or normalized.
-
-Title/category may continue trimming as already implemented.
-
-## 7. Required tests
-
-Add explicit regressions for:
-
-- leading space rejected;
-- trailing space rejected;
-- embedded whitespace rejected;
-- uppercase rejected;
-- empty ID rejected;
-- invalid punctuation rejected;
-- 201 characters rejected;
-- valid 200-character ID accepted if it matches syntax;
-- duplicate Matrix ID rejected;
-- duplicate active KnowledgeStore ID rejected;
-- failed ID validation preserves the entered draft exactly.
+Do not create a second transformed fact set.
 
 ---
 
-# Part C — Make cross-editor dirty blocking understandable
+# 6. Required unit tests
 
-## 8. Problem
+Add focused tests to `PromptBuilderTests.swift`.
 
-The store already correctly prevents cross-editor commits:
+Tests must validate the **prompt contract**, not fake model-output determinism.
 
-- dirty Runtime Item draft blocks Fact Generate;
-- dirty Fact draft blocks Runtime Item Generate;
-- either dirty editor blocks Reference promotion.
+## 6.1 Grounding policy presence
 
-However, the Generate buttons become disabled through `canGenerate` / `canGenerateRuntimeItem`, so the user can see a greyed-out button without knowing why.
+Assert `buildInstructions(...)` contains clear rules covering:
 
-The guard is correct. Improve only the UX explanation.
+- preserve ownership/agency strength;
+- do not invent actor attribution;
+- do not invent authority/decision rights;
+- do not convert outcome into unsupported motive/causality;
+- preserve meaningful sequence/scope/qualifiers;
+- natural paraphrasing remains allowed.
 
-## 9. Required behavior
+Avoid brittle tests that require an entire multi-paragraph instruction string to match byte-for-byte.
 
-When the Verified Facts editor has otherwise-generatable content but generation is blocked specifically because the Runtime Item draft is dirty, show a visible non-destructive message such as:
-
-```text
-Unsaved changes exist in Runtime Items.
-Save or discard them before generating Verified Facts.
-```
-
-When Runtime Items generation is blocked specifically because the Verified Facts editor/draft or pending Matrix deletion is dirty, show a visible message such as:
-
-```text
-Unsaved changes exist in Verified Facts.
-Save or discard them before generating Runtime Items.
-```
-
-Requirements:
-
-- do not enable an unsafe Generate button merely to surface an error;
-- do not auto-switch sections;
-- do not auto-save either editor;
-- do not overwrite `lastError` continuously while the user types;
-- use derived UI/helper state where practical;
-- Reference verification/promotion guard stays unchanged;
-- existing actual validation/persistence errors continue to display normally.
-
-Add small tests for any extracted blocker-reason helper.
+Test stable semantic phrases/substrings.
 
 ---
 
-# Part D — Add the missing WA behavioural retrieval regression
+## 6.2 P0 source-fidelity fixture
 
-## 10. Why this regression is required
-
-The motivating use case for Runtime Item editing is a verified behavioural story about an urgent WA customer requirement.
-
-The feature must solve this through general runtime metadata representation — **not** hard-coded routing or Retriever tuning.
-
-The existing implementation added Runtime Item editor tests but did not add the required end-to-end retrieval regression proving that a newly created behavioural item can become the strong match.
-
-## 11. Synthetic regression fixture
-
-Use a **test-only Matrix**. Do not write Fred's personal WA story into bundled production resources.
-
-Create a runtime item in the test with metadata equivalent to:
+Build a synthetic `RetrievedKnowledge` containing facts equivalent to:
 
 ```text
-ID: behavioural.wa-customer-transfer
-Title: Urgent WA Customer Interstate Stock Transfer
-Category: behavioural
+Recommended immediate P0 incident escalation and supported management decision to postpone the stocktake.
 
-Question Types:
-- behavioural
-- personalExperience
+Established a temporary manual paper tracking process for critical urgent customer dispatches during the system lock.
 
-Topics:
-- urgent customer requirement
-- customer service
-- stock shortage
-- interstate stock transfer
-- material availability
-- warehouse coordination
-- inventory
-- service support
+After the technical fix, I worked with Supply Chain, Finance and C&I to validate affected transactions and inventory state.
 
-Aliases:
-- urgent customer request
-- urgent customer need
-- customer requirement
-- customer service example
-- no stock available
-- interstate transfer
-- stock transfer
-- urgent material request
-
-Priority: 60
+Did not resolve the backend lock code; managed operational contingency, P0 escalation, and post-fix data reconciliation.
 ```
 
-Attach concise synthetic/verified-style test facts representing the scenario; they may mirror the already-confirmed use case, but remain test fixtures only.
+Assert `buildInputText(...)` includes these source facts unchanged.
 
-At minimum the fixture should establish:
-
-- WA customer urgently needed a machine;
-- WA had no available stock;
-- stock/material availability was checked across the network;
-- an interstate transfer/dispatch solution was coordinated;
-- the item arrived before required date / customer opening remained on time.
-
-Do not put these facts in bundled `Resources/Knowledge/knowledge.json`.
-
-## 12. Required retrieval assertion
-
-Run the **actual production**:
+Also assert the PromptBuilder-generated policy explicitly makes these distinctions clear:
 
 ```text
-QuestionRouter
-→ KnowledgeRetriever
+recommended != personally performed/decided
+unknown actor must stay unspecified
+outcome != automatic motive
+boundary overrides evidence
 ```
 
-against:
+Do not encode a P0-specific runtime special case. The test fixture is only demonstrating the general policy.
+
+---
+
+## 6.3 WA sequence-fidelity fixture
+
+Build a synthetic retrieved item containing:
+
+```text
+Before arranging the transfer, I contacted the Victoria Service Manager to confirm that the unit was genuinely spare and not allocated to another job.
+```
+
+Assert the exact verified line reaches `inputText` unchanged and the instructions contain the general sequence/scope preservation rule.
+
+Do not add WA-specific instructions to production PromptBuilder.
+
+---
+
+## 6.4 Active Profile regression
+
+Build a request with an active Interview Profile and verified behavioural evidence.
+
+Assert:
+
+- role context is still clearly labelled as job-side information, not personal evidence;
+- the new grounding rules remain present;
+- active profile does not change the evidence text;
+- current role-context character cap remains unchanged.
+
+---
+
+## 6.5 Candidate isolation regression
+
+Preserve existing candidate tests.
+
+Add/adjust a test if needed to prove:
+
+- one candidate's action cannot be treated as another candidate's outcome;
+- candidate evidence blocks remain separated;
+- PREVIOUS SPOKEN ANSWER remains labelled as conversational context, not verified evidence.
+
+Do not redesign candidate formatting unless necessary.
+
+---
+
+# 7. Do not test by hard-coding expected generated prose
+
+Unit tests must **not** assert that Realtime/OpenAI will emit one exact sentence.
+
+Bad test design:
+
+```text
+expected model answer == "I recommended immediate P0 escalation..."
+```
+
+PromptBuilder unit tests can prove:
+
+- the correct verified source reached the model;
+- unsafe transformations are explicitly prohibited;
+- role/boundary/candidate isolation remains intact.
+
+Actual model wording requires manual runtime validation.
+
+No API call should be added to XCTest.
+
+---
+
+# 8. Manual runtime validation
+
+After tests/build pass, use the installed app if the execution environment permits.
+
+Keep the **Sydney Trains - Warehouse Manager TFLE** Interview Profile active for the final validation.
+
+Use these exact questions.
+
+## 8.1 WA customer question
 
 ```text
 Tell me about a time when you had to respond to an urgent customer requirement.
 ```
 
-Assert the new runtime item is selected as a precise/strong relevant item and its evidence is present in the retrieved result.
-
-Also include a competing stocktake/P0 behavioural item in the fixture so the regression proves the customer-service item is not merely selected because it is the only behavioural option.
-
-Do **not**:
-
-- add an `urgent customer` special case to QuestionRouter;
-- modify Retriever weights;
-- suppress `erp.stocktake-p0`;
-- create a topic-to-story mapping;
-- change behavioural fallback semantics;
-- change production knowledge just to satisfy the test.
-
-If the existing general metadata and current scoring cannot satisfy the test, stop and report the exact scoring evidence before changing Retriever behavior. Do not tune retrieval automatically in this task.
-
-## 13. Additional retrieval safety assertion
-
-Verify an unrelated behavioural question still does not become hard-wired to this WA item.
-
-Use one unrelated example such as:
-
-```text
-Tell me about a time you found a system transaction defect.
-```
-
-and confirm the customer-transfer fixture does not incorrectly displace the relevant system incident solely because of priority.
-
----
-
-# Part E — Layout final verification
-
-## 14. Static layout requirements
-
-The current code moved editor forms into ScrollViews and pinned action rows below them. Preserve this design.
-
-Confirm source still satisfies:
-
-### Verified Facts
-- Fact content can scroll;
-- RuntimeItemSelector can scroll;
-- Delete action row is outside scrollable content;
-- Generate JSON action row is outside scrollable content;
-- status row is below the HSplitView and not overlaying it.
-
-### Runtime Items
-- metadata form can scroll;
-- Generate JSON action row remains fixed/visible;
-- status row remains outside HSplitView.
-
-Do not fix layout by only increasing minimum/default window height.
-
-## 15. Manual UI validation
-
-After offline tests and Release build pass, perform native/manual validation if the execution environment permits launching the installed app safely.
-
-At Knowledge Manager minimum size:
-
-### Verified Facts
-- full Delete button visible;
-- full Generate JSON button visible;
-- full status row visible;
-- no overlap;
-- selector scrolls;
-- editor usable.
-
-### Runtime Items
-- full Generate JSON button visible;
-- status row visible;
-- metadata editor scrolls;
-- select/edit controls usable;
-- dirty draft → click another item produces confirmation;
-- Cancel preserves edit;
-- Discard changes selection;
-- dirty draft → Add Runtime Item produces confirmation.
-
-If installed/manual UI validation cannot be executed safely, report:
-
-```text
-MANUAL UI GATE — NOT EXECUTED
-```
-
-Do not claim visual PASS from source inspection alone.
-
----
-
-# Part F — Preserve truth and integration invariants
-
-## 16. Reference promotion
-
-Re-run existing Reference promotion tests.
-
-Must remain true:
-
-- unverified References are not runtime truth;
-- explicit confirmation required;
-- runtime-item dirty draft makes Matrix editor dirty;
-- dirty Matrix editor blocks promotion;
-- stable `verified-reference.<UUID>` IDs remain unchanged;
-- manual Runtime Item creation does not create/update ReferenceStore;
-- no truth-boundary changes.
-
-Do not modify Reference promotion behavior unless a regression directly exposes a defect caused by this feature.
-
-## 17. Interview Profile integration
-
-Preserve:
-
-- profile selections remain stored by runtime-item ID;
-- metadata edits do not invalidate the ID;
-- new runtime items become visible to profile selector through current shared MatrixStore flow;
-- boundary items remain excluded from Focus/Support;
-- no automatic profile assignment.
-
-Add/fix a test only if current coverage does not prove the affected behavior.
-
-## 18. No production story seeding
-
-Do **not** add:
+Expected story selection is already validated:
 
 ```text
 behavioural.wa-customer-transfer
 ```
 
-or its personal facts to:
+Wording acceptance criteria:
 
-- bundled knowledge.json;
-- bundled Matrix;
-- bootstrap migration;
-- production Swift constants.
+- WA customer / restaurant opening story remains selected;
+- WA no-stock situation preserved;
+- VIC spare unit preserved;
+- Victoria Service Manager confirmation preserved;
+- urgent VIC→WA delivery preserved;
+- restaurant opening on time preserved;
+- sequence should stay close in meaning to:
+  `Before arranging the transfer...`
+- avoid broadening to:
+  `Before doing anything...`
+  or
+  `Before moving anything...`
+  if that changes scope.
 
-It is permitted only as test fixture data in this task.
-
-Fred will create the real verified item later through the UI.
+Natural paraphrasing is fine.
 
 ---
 
-# Part G — Full validation gate
+## 8.2 Stocktake P0 question
 
-## 19. Baseline and diff safety
+```text
+Tell me about a time when you had to deal with a critical system issue that affected inventory operations.
+```
 
-Before editing record:
+Expected story:
+
+```text
+erp.stocktake-p0
+```
+
+Acceptance criteria:
+
+### Must preserve ownership
+
+If verified evidence says:
+
+```text
+Recommended immediate P0 escalation...
+```
+
+the answer must not upgrade that to:
+
+```text
+I escalated it...
+I declared it P0...
+I made the escalation decision...
+```
+
+unless another retrieved verified fact explicitly supports that stronger ownership.
+
+### Must not invent technical actor
+
+If evidence says:
+
+```text
+After the technical fix...
+```
+
+the answer should use wording such as:
+
+```text
+After the issue was fixed...
+Once the technical issue was fixed...
+```
+
+and should not invent:
+
+```text
+developers fixed it
+IT fixed it
+the engineering team fixed it
+```
+
+unless verified.
+
+### Must preserve boundary
+
+The answer must not imply Fred:
+
+- fixed backend code;
+- owned the technical repair;
+- performed the technical system fix.
+
+### Must not invent motive
+
+If the facts establish temporary tracking + inventory reliability + delayed stocktake, the answer may state these verified actions/outcomes naturally, but must not fabricate a purpose statement that is not actually supported.
+
+---
+
+## 8.3 One additional ownership regression
+
+Use one existing verified area containing a known ownership boundary, e.g. forecasting/UAT/procurement.
+
+Example question:
+
+```text
+Tell me about your role in the forecast review process.
+```
+
+Acceptance:
+
+- participating/maintaining/reviewing must not become "I led the forecast review" if that is not verified;
+- Head of Sales ownership/confirmation boundary must remain respected if retrieved.
+
+Or use UAT:
+
+```text
+What was your role in the ERP implementation?
+```
+
+Acceptance:
+
+- business-side Supply Chain UAT ownership is allowed;
+- overall ERP project lead / overall UAT program lead is not.
+
+Choose the fixture/question best supported by current Matrix content.
+
+---
+
+# 9. Documentation update
+
+Update `docs/ANSWER_POLICY_AND_MODEL_UPGRADE.md` with the implemented Grounding Fidelity rule.
+
+Document concisely:
+
+- natural paraphrase is allowed;
+- truth conditions may not be strengthened;
+- preserve agency, actor, authority, causality, sequence, qualifiers, metrics;
+- boundaries override;
+- retrieved fact text remains the source rather than a rewritten intermediate representation.
+
+Update `docs/ARCHITECTURE.md` only if its PromptBuilder description would otherwise be inaccurate.
+
+Do not rewrite unrelated docs.
+
+---
+
+# 10. Full regression gate
+
+Before editing:
 
 ```sh
 git status --short
@@ -485,47 +761,25 @@ git rev-parse origin/main
 git log -5 --oneline
 ```
 
-Expected starting baseline is at least:
+Inspect current head first. Do not assume the old Runtime Item commit is still HEAD; the project has moved forward.
 
-```text
-54dc8af764377427254e85c67a36034d86987240
-```
-
-If origin/main has moved forward, inspect the intervening commits before editing.
-
-Do not discard unrelated user work.
-
-## 20. Focused tests first
-
-Run focused tests covering:
-
-- Runtime Item validation;
-- dirty-draft navigation/discard logic;
-- cross-editor blocker reason;
-- WA customer retrieval regression;
-- MatrixStore runtime-item persistence/hot reload;
-- Interview Profile compatibility if touched;
-- Reference promotion compatibility if touched.
-
-Do not stop after focused tests.
-
-## 21. Full Debug suite
+Run focused PromptBuilder tests first, then the full suite.
 
 From `StealthApp`:
 
 ```sh
 xcodegen generate
 
-rm -rf /tmp/InterviewAssist-runtime-review-tests
-rm -rf /tmp/InterviewAssist-runtime-review-tests.xcresult
+rm -rf /tmp/InterviewAssist-grounding-tests
+rm -rf /tmp/InterviewAssist-grounding-tests.xcresult
 
 xcodebuild \
   -project Stealth.xcodeproj \
   -scheme Stealth \
   -destination 'platform=macOS' \
   -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-runtime-review-tests \
-  -resultBundlePath /tmp/InterviewAssist-runtime-review-tests.xcresult \
+  -derivedDataPath /tmp/InterviewAssist-grounding-tests \
+  -resultBundlePath /tmp/InterviewAssist-grounding-tests.xcresult \
   CODE_SIGNING_ALLOWED=NO \
   test
 ```
@@ -539,27 +793,25 @@ Record:
 - skips;
 - xcresult path.
 
-Do not claim PASS unless the command actually exits 0.
-
-## 22. Release build
-
-Run:
+Then Release build:
 
 ```sh
-rm -rf /tmp/InterviewAssist-runtime-review-release
+rm -rf /tmp/InterviewAssist-grounding-release
 
 xcodebuild \
   -project Stealth.xcodeproj \
   -scheme Stealth \
   -configuration Release \
-  -derivedDataPath /tmp/InterviewAssist-runtime-review-release \
+  -derivedDataPath /tmp/InterviewAssist-grounding-release \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```
 
-Record exact result.
+Do not claim PASS unless commands actually exit 0.
 
-## 23. Diff audit
+---
+
+# 11. Diff audit
 
 Before commit:
 
@@ -570,33 +822,41 @@ git diff --stat
 git diff
 ```
 
-Verify no:
+Explicitly verify there are **no changes** to:
+
+- KnowledgeRetriever scoring/weights;
+- QuestionRouter;
+- QuestionAssembler;
+- bundled personal knowledge for the purpose of making tests pass;
+- Runtime Item metadata;
+- Matrix facts;
+- Reference data;
+- Active Interview Profile data;
+- Realtime model/model settings;
+- audio/transcription;
+- `run.sh`.
+
+Do not commit:
 
 - Application Support data;
-- references.json;
 - transcripts;
+- references.json;
 - API keys;
-- DerivedData;
 - xcresult;
-- generated Xcode project noise;
-- unrelated retrieval changes;
-- personal WA story in production resources.
+- DerivedData;
+- generated junk.
 
 ---
 
-# Part H — Commit and push
+# 12. Commit and push
 
-## 24. Commit
-
-Use one focused commit unless the implementation naturally separates cleanly.
-
-Recommended commit message:
+Use one focused commit, for example:
 
 ```text
-Harden runtime item editing workflow
+Tighten grounded answer wording
 ```
 
-Push to `main`.
+Push `main`.
 
 Verify:
 
@@ -615,36 +875,38 @@ Expected:
 
 # Acceptance Criteria
 
-This correction pass is complete only if all are true:
+This task is complete only when all applicable items are true:
 
-1. Dirty Runtime Item edits cannot be silently lost by selecting another item.
-2. Dirty Runtime Item edits cannot be silently lost by clicking Add Runtime Item.
-3. Cancel preserves the original dirty draft exactly.
-4. Discard explicitly performs the requested navigation/reset.
-5. Clean Runtime Item navigation needs no confirmation.
-6. New Runtime Item ID with leading/trailing whitespace is rejected rather than rewritten.
-7. Embedded whitespace is rejected.
-8. Existing IDs remain immutable.
-9. Cross-editor dirty blocking displays a clear reason.
-10. No unrelated draft is auto-saved.
-11. Reference promotion remains blocked by dirty Runtime Item edits.
-12. WA customer-service behavioural test uses a test-only runtime item/facts.
-13. The production QuestionRouter is unchanged for this story.
-14. The production KnowledgeRetriever scoring/weights are unchanged unless execution stops for review first.
-15. WA customer question retrieves the customer-transfer test item as a precise/strong relevant item despite a competing behavioural/P0 fixture.
-16. An unrelated system-defect behavioural question is not incorrectly forced to the WA item.
-17. No WA personal story is added to bundled production knowledge.
-18. Verified Facts action row remains structurally pinned outside scrollable form content.
-19. Runtime Items action row remains structurally pinned outside scrollable form content.
-20. Manual minimum-size UI validation passes, or is explicitly reported NOT EXECUTED.
-21. Full Debug XCTest suite exits 0.
-22. Release build exits 0.
-23. Existing Reference promotion tests pass.
-24. Existing Interview Profile tests pass.
-25. `git diff --check` passes.
-26. main is pushed.
-27. HEAD equals origin/main.
-28. working tree is clean.
+1. Retrieval code is unchanged.
+2. QuestionRouter is unchanged.
+3. QuestionAssembler is unchanged.
+4. Runtime Item / Matrix content is unchanged.
+5. PromptBuilder explicitly permits natural paraphrase.
+6. PromptBuilder explicitly prohibits ownership/agency strengthening.
+7. PromptBuilder explicitly prohibits invented actor attribution.
+8. PromptBuilder explicitly preserves authority/decision-right distinctions.
+9. PromptBuilder explicitly prohibits unsupported causal/motive strengthening.
+10. PromptBuilder explicitly preserves meaningful sequence/scope/qualifiers.
+11. PromptBuilder continues to enforce explicit boundaries.
+12. PromptBuilder continues candidate/event isolation.
+13. Retrieved fact text reaches the prompt unchanged.
+14. P0 prompt-contract regression passes.
+15. WA sequence-fidelity prompt-contract regression passes.
+16. Active Interview Profile regression passes.
+17. Existing PromptBuilder tests remain green.
+18. Full Debug test suite exits 0.
+19. Release build exits 0.
+20. Manual WA answer still selects the WA story.
+21. Manual P0 answer still selects P0.
+22. P0 wording does not turn "recommended escalation" into "I escalated it".
+23. P0 wording does not invent a technical-fix actor.
+24. P0 answer does not imply Fred fixed backend code.
+25. Manual ownership-boundary regression does not strengthen verified role ownership.
+26. No second model call or post-generation LLM verifier is added.
+27. `git diff --check` passes.
+28. main is pushed.
+29. HEAD == origin/main.
+30. worktree is clean.
 
 ---
 
@@ -654,27 +916,30 @@ Report:
 
 1. starting HEAD;
 2. final HEAD;
-3. commit created;
-4. exact changed files;
-5. dirty Runtime Item navigation root cause and fix;
-6. discard-confirmation behavior;
-7. ID-whitespace validation fix;
-8. cross-editor blocker-message implementation;
-9. WA behavioural retrieval regression design and result;
-10. competing P0 fixture result;
-11. unrelated behavioural regression result;
-12. confirmation that Router/Retriever scoring was not story-hard-coded;
-13. Reference promotion regression result;
-14. Interview Profile regression result;
-15. layout source audit;
-16. manual minimum-size UI result or explicit NOT EXECUTED;
-17. focused test results;
-18. full Debug test command/result/test count;
-19. xcresult path;
-20. Release build command/result;
-21. `git diff --check`;
-22. HEAD/origin-main sync;
-23. worktree status;
-24. deviations/residual risks.
+3. commit;
+4. changed files;
+5. exact Grounding Fidelity policy added;
+6. how natural paraphrasing remains allowed;
+7. ownership/agency rule;
+8. actor-attribution rule;
+9. authority/decision-right rule;
+10. causal/motive rule;
+11. sequence/scope/qualifier rule;
+12. evidence-source preservation;
+13. P0 unit-test fixture/result;
+14. WA unit-test fixture/result;
+15. active-profile regression result;
+16. candidate isolation regression result;
+17. confirmation Retriever/Router/Assembler unchanged;
+18. focused tests;
+19. full Debug test result/test count/xcresult;
+20. Release build result;
+21. manual WA runtime result, or `MANUAL RUNTIME GATE — NOT EXECUTED`;
+22. manual P0 runtime result, or `MANUAL RUNTIME GATE — NOT EXECUTED`;
+23. manual ownership-boundary result, or `MANUAL RUNTIME GATE — NOT EXECUTED`;
+24. `git diff --check`;
+25. HEAD/origin-main;
+26. worktree status;
+27. residual risks.
 
-Stop after this correction pass. Do not create Fred's real WA runtime item automatically and do not begin retrieval tuning.
+Stop after this grounding-fidelity task. Do not begin another retrieval-tuning pass.
