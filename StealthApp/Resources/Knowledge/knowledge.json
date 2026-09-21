@@ -248,10 +248,10 @@
         "Encountered a critical ERP system lock immediately prior to an annual stocktake where users could not issue or close inventory transactions.",
         "Recommended immediate P0 incident escalation and supported management decision to postpone the stocktake.",
         "Established a temporary manual paper tracking process for critical urgent customer dispatches during the system lock.",
-        "Reconciled transactions after the fix to restore accurate opening balances."
+        "After the technical fix, worked with Supply Chain, Finance, and C&I to validate affected transactions and inventory state."
       ],
       "outcomes": [
-        "Avoided inventory count distortion while maintaining critical customer deliveries during a major system outage."
+        "Supported delaying the stocktake by about two days so it could proceed on reliable, auditable data."
       ],
       "boundaries": [
         "Did not resolve the backend lock code or perform the technical fix. Recommended immediate P0 escalation; managed the operational contingency and participated in post-fix validation and reconciliation."

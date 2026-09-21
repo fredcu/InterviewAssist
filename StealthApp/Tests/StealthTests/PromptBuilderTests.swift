@@ -305,6 +305,41 @@ final class PromptBuilderTests: XCTestCase {
         XCTAssertTrue(request.inputText.contains("Do not mention, append, or borrow facts from another selected item"))
     }
 
+    func testPreciseBehaviouralPromptUsesPreciseSecondSelectedItem() {
+        let weak = RetrievedExampleCandidate(
+            itemID: "behavioural.weak-ranked", title: "Quartz Example", category: "operations",
+            evidence: ["Handled quartz under pressure."], outcomes: [], boundaries: [], bridges: []
+        )
+        let precise = RetrievedExampleCandidate(
+            itemID: "behavioural.precise-match", title: "Beacon Response", category: "operations",
+            evidence: ["Resolved the verified beacon event."], outcomes: ["Completed the verified response."],
+            boundaries: ["Did not use the weak event."], bridges: []
+        )
+        let retrieved = RetrievedKnowledge(
+            itemIDs: [weak.itemID, precise.itemID],
+            evidence: weak.evidence + precise.evidence,
+            outcomes: precise.outcomes,
+            boundaries: precise.boundaries,
+            bridges: [],
+            selectedItems: [weak, precise],
+            primaryBehaviouralItemID: precise.itemID,
+            provenance: RetrievalProvenance(origin: .selected, hasPreciseVerifiedMatch: true)
+        )
+        let request = builder.buildRequest(
+            question: AssembledQuestion(text: "Tell me about a quartz beacon.", lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false),
+            route: QuestionRoute(primary: .behavioural),
+            retrieved: retrieved
+        )
+
+        XCTAssertTrue(request.inputText.contains("PRIMARY VERIFIED EXAMPLE"))
+        XCTAssertTrue(request.inputText.contains("ID: \(precise.itemID)"))
+        XCTAssertTrue(request.inputText.contains(precise.evidence[0]))
+        XCTAssertTrue(request.inputText.contains(precise.outcomes[0]))
+        XCTAssertTrue(request.inputText.contains(precise.boundaries[0]))
+        XCTAssertFalse(request.inputText.contains(weak.itemID))
+        XCTAssertFalse(request.inputText.contains(weak.evidence[0]))
+    }
+
     func testForecastFactsRemainSourceBoundWithoutRoutineEmbellishment() {
         let facts = [
             "Maintained the rolling finished-goods forecast.",

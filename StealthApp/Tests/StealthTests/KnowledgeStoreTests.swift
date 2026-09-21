@@ -68,10 +68,20 @@ final class KnowledgeStoreTests: XCTestCase {
         }
     }
 
-    func testBundledP0BoundaryPreservesOwnership() throws {
+    func testBundledP0TruthPreservesOwnership() throws {
         let store = KnowledgeStore(jsonData: try loadRepoKnowledgeData())
-        let boundary = try XCTUnwrap(store.index.byID["erp.stocktake-p0"]?.boundaries.joined(separator: " "))
+        let p0 = try XCTUnwrap(store.index.byID["erp.stocktake-p0"])
+        let evidence = p0.evidence.joined(separator: " ")
+        let outcomes = p0.outcomes.joined(separator: " ")
+        let boundary = p0.boundaries.joined(separator: " ")
 
+        XCTAssertFalse(evidence.contains("Reconciled transactions after the fix to restore accurate opening balances."))
+        XCTAssertFalse(outcomes.contains("Avoided inventory count distortion while maintaining critical customer deliveries during a major system outage."))
+        XCTAssertTrue(evidence.contains("After the technical fix"))
+        XCTAssertTrue(evidence.contains("Supply Chain, Finance, and C&I"))
+        XCTAssertTrue(evidence.contains("validate affected transactions and inventory state"))
+        XCTAssertTrue(outcomes.contains("about two days"))
+        XCTAssertTrue(outcomes.contains("reliable, auditable data"))
         XCTAssertFalse(boundary.contains("managed operational contingency, P0 escalation"))
         XCTAssertTrue(boundary.contains("Did not resolve the backend lock code"))
         XCTAssertTrue(boundary.contains("perform the technical fix"))

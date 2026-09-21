@@ -918,8 +918,13 @@ public final class KnowledgeRetriever: Sendable {
             hasExplicitBoundaryTrigger: hasExplicitBoundaryTrigger
         )
 
-        let primaryBehaviouralItemID = route.primary == .behavioural && hasPreciseVerifiedMatch
-            ? finalItems.first { !$0.isBoundary && $0.id != profileFallbackItemID }?.id
+        let primaryBehaviouralItemID = route.primary == .behavioural
+            ? finalItems.first { item in
+                guard item.id != profileFallbackItemID, !isBoundary(item) else { return false }
+                guard !item.evidence.isEmpty || !item.outcomes.isEmpty else { return false }
+                guard let scored = scoredItemsByID[item.id] else { return false }
+                return isPreciseMatch(scored: scored)
+            }?.id
             : nil
         let result = buildRetrievedKnowledge(
             from: finalItems,

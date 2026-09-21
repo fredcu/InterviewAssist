@@ -1175,4 +1175,29 @@ final class KnowledgeRetrieverTests: XCTestCase {
         XCTAssertFalse(followUp.evidence.contains(serial.evidence[0]))
         XCTAssertEqual(followUp.previousSpokenAnswer, context.completedAnswerText)
     }
+
+    func testPreciseBehaviouralPrimarySkipsHigherRankedWeakMatch() throws {
+        let weak = KnowledgeItem(
+            id: "behavioural.weak-ranked", title: "Quartz Example", category: "operations",
+            questionTypes: [.behavioural], topics: [], aliases: [],
+            evidence: ["Handled quartz under pressure."], outcomes: [], boundaries: [], bridges: [], priority: 100
+        )
+        let precise = KnowledgeItem(
+            id: "behavioural.precise-match", title: "Verified Response", category: "operations",
+            questionTypes: [.behavioural], topics: [], aliases: ["quartz beacon"],
+            evidence: ["Resolved the verified incident."], outcomes: ["Completed the verified response."], boundaries: [], bridges: [], priority: 0
+        )
+        let data = try JSONEncoder().encode(KnowledgeDocument(schemaVersion: 1, generatedFrom: "test", items: [weak, precise]))
+        let localRetriever = KnowledgeRetriever(store: KnowledgeStore(jsonData: data))
+        let text = "Tell me about a time involving a quartz beacon."
+        let result = localRetriever.retrieve(
+            question: AssembledQuestion(text: text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false),
+            route: QuestionRoute(primary: .behavioural)
+        )
+
+        XCTAssertEqual(Array(result.itemIDs.prefix(2)), [weak.id, precise.id])
+        XCTAssertEqual(result.selectedItems.map(\.itemID), [weak.id, precise.id])
+        XCTAssertTrue(result.provenance.hasPreciseVerifiedMatch)
+        XCTAssertEqual(result.primaryBehaviouralItemID, precise.id)
+    }
 }
