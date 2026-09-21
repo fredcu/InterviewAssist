@@ -268,7 +268,7 @@ struct OverlayView: View {
             }
             Text(text)
                 .font(.system(size: 12))
-                .foregroundStyle(dim ? .tertiary : .secondary)
+                .foregroundStyle(dim ? .secondary : .primary)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
