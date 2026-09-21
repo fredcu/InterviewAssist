@@ -15,6 +15,11 @@ VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resour
 echo "Build: v$VERSION ($BUILD_NUMBER)"
 
 /opt/homebrew/bin/xcodegen generate >/dev/null
+
+# Prevent Spotlight/Launchpad from indexing Xcode build products as duplicate apps.
+mkdir -p build
+touch build/.metadata_never_index
+
 # Release config: links into a single binary. The Xcode target/scheme remains
 # Stealth internally, while PRODUCT_NAME produces InterviewAssist.app/executable.
 xcodebuild -project Stealth.xcodeproj -scheme Stealth -configuration Release \
