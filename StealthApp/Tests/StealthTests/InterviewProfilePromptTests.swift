@@ -104,7 +104,33 @@ final class InterviewProfilePromptTests: XCTestCase {
 
         XCTAssertTrue(withProfile.contains("ACTIVE ROLE CONTEXT describes the job, not Fred"))
         XCTAssertTrue(withProfile.contains("Never convert a JD requirement or role description into Fred's personal experience"))
+        XCTAssertTrue(withProfile.contains("INTERVIEW NOTES are also role/panel-side context"))
+        XCTAssertTrue(withProfile.contains("answer-style or timing guidance"))
+        XCTAssertTrue(withProfile.contains("unless the active Interview Notes explicitly request a different presentation/timing"))
         XCTAssertFalse(withoutProfile.contains("ACTIVE ROLE CONTEXT describes the job, not Fred"))
+        XCTAssertFalse(withoutProfile.contains("INTERVIEW NOTES are also role/panel-side context"))
+    }
+
+    func testInterviewNotesReachStrongBehaviouralRetrievalWithoutRoleContext() {
+        let request = builder.buildRequest(
+            question: question("Tell me about a time you managed competing priorities while maintaining safety."),
+            route: QuestionRoute(primary: .behavioural),
+            retrieved: RetrievedKnowledge(
+                itemIDs: ["warehouse.safety-priorities"],
+                evidence: ["Fred stopped an active forklift aisle and separated conflicting work."],
+                outcomes: ["The work was completed safely."],
+                boundaries: [],
+                bridges: []
+            ),
+            interviewContext: context(
+                roleContextLines: ["Manage warehouse operations and material flow."],
+                notes: "Behavioural answers: use one verified STAR and target 60-90 seconds."
+            )
+        )
+
+        XCTAssertTrue(request.inputText.contains("INTERVIEW NOTES — ROLE/PANEL CONTEXT, NOT PERSONAL EVIDENCE"))
+        XCTAssertTrue(request.inputText.contains("target 60-90 seconds"))
+        XCTAssertFalse(request.inputText.contains("ROLE CONTEXT — JOB-SIDE INFORMATION"), "Strong behavioural retrieval should not carry the longer role context")
     }
 
     func testNoActiveProfilePreservesCurrentPromptShape() {
