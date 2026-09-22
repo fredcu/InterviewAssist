@@ -1,174 +1,317 @@
-# Next Execute Prompt — Interview Pack Phase 6B.1: Strict Two-Section Contract Closure
+# Next Execute Prompt — Post-Refactor UAT Hotfix 1: Deictic Pack Follow-Up Continuity
 
 Baseline: latest clean origin/main.
 
-Phase 6B implementation is at 47194d27c8b1811607bf86d21994c398183dab9b.
+Current accepted architecture:
+- Interview Pack refactor is FINAL COMPLETE through Phase 6B.1.
+- Do not create a new architecture phase.
+- This task is a narrow post-refactor UAT bug fix only.
 
-Independent audit result:
-- retired legacy FINAL imports rejected clearly: PASS
-- Technical Quick Answers migration removed: PASS
-- persisted legacy packs skipped non-destructively: PASS
-- missing-sourceFormat normative Pack recovery: PASS
-- Ready — Legacy Format removed: PASS
-- Active Pack preservation on failed legacy import: PASS
-- legacy-success test suite removed: PASS
-- live Pack retrieval/runtime behavior unchanged: PASS
-- final Phase 6B acceptance is HOLD for two small contract/documentation gaps.
+Observed real UAT on Sydney Trains Pack:
 
-Work directly on main. Do not create a branch.
+1. 'Do you have SAP experience?'
+   -> History source badge: Prepared Pack
+   -> expected Q13 hit
 
-## 1. Enforce the normative two-section structure
+2. Immediately after, with Q13 as the committed parent:
+   'How would you learn that quickly?'
+   -> History source badge: Verified Matrix
+   -> expected contextual Pack follow-up
 
-The normative authoring authority says searchable prepared answers live inside exactly two answer sections:
-  ## Questions
-  ## Broad Questions
+This proves a routing bug:
 
-Current parser only errors when both parsed arrays are empty. Therefore a structurally valid Pack containing only Questions, or only Broad Questions, can still import successfully.
+    current parent Q13
+    + deictic contextual follow-up ('that')
+    -> wrongly enters new-question cascade
+    -> Questions miss
+    -> Broad Questions miss
+    -> PACK_MISS
+    -> Verified Matrix
 
-Required behavior:
-- Track presence of the two required level-2 section headings separately from whether they contain blocks.
-- A successful import must contain both ## Questions and ## Broad Questions headings.
-- If either heading is missing, fail import with a clear fatal diagnostic.
-- Suggested diagnostic name: missingRequiredSection.
-- Suggested messages:
-  Interview pack is missing the required ## Questions section.
-  Interview pack is missing the required ## Broad Questions section.
-- Do not require either section to contain at least one block solely because the heading exists.
-- Preserve the existing rule that a Pack with no Q/B blocks at all is invalid.
-- Do not change Q/B IDs, wording ownership, follow-up validation, STAR behavior, thresholds, or runtime retrieval.
+Work directly on main.
+Do not create a branch.
 
-Required tests:
-1. normative Pack with both required headings parses;
-2. valid Q-only Pack with no Broad Questions fails;
-3. valid B-only Pack with no Questions fails;
-4. both headings present but no Q/B blocks still fails under the existing no-content rule;
-5. failed missing-section import persists nothing;
-6. failed missing-section replacement leaves the existing Pack unchanged.
+---
 
-Keep diagnostics deterministic and avoid unnecessary cascades.
+## 1. Read before editing
 
-## 2. Remove the remaining contradictory design-authority sentence
+Read:
+- StealthApp/Sources/Stealth/InterviewPack/InterviewPackRetriever.swift
+- StealthApp/Sources/Stealth/InterviewPack/InterviewPackRuntimeState.swift
+- StealthApp/Sources/Stealth/InterviewPack/InterviewPackAnswerContext.swift
+- StealthApp/Sources/Stealth/Stores/AppCoordinator.swift
+- StealthApp/Tests/StealthTests/InterviewPackRetrieverTests.swift
+- StealthApp/Tests/StealthTests/InterviewPackCoordinatorTests.swift
+- docs/INTERVIEW_PACK_DESIGN.md
+- docs/ARCHITECTURE.md
 
-Current docs/INTERVIEW_PACK_DESIGN.md still says under Parser requirements:
-  Parser may keep compatibility with the old FINAL format during migration, but all newly generated packs must use the new template.
+Preserve all accepted Pack-first invariants.
 
-That contradicts the completed Phase 6B runtime and the same document's Phase-6 statement.
+---
 
-Replace it with current authority, for example:
-  The pre-two-section FINAL format is retired. Recognisable legacy syntax is rejected with a fatal unsupportedLegacyFormat diagnostic; it is never imported or migrated at runtime.
+## 2. Root cause to address
 
-Also make the parser requirements explicitly state that both required section headings must be present.
-Do not rewrite historical validation documents.
+Current InterviewPackRetriever parent continuity accepts:
+- explicit prepared follow-up match;
+- query.isGeneric;
+- isCuedProbe(...).
 
-## 3. Close the UI test-coverage gap
+The UAT turn:
 
-Production UI text is already correct:
-  Replies will use global verified Matrix fallback.
+    How would you learn that quickly?
 
-The Phase 6B prompt asked for regression coverage of that no-Pack helper wording, but there is no direct test locking it.
+falls through because:
+- 'learn' is generic;
+- 'quickly' leaves the query non-generic;
+- bare deictic reference 'that' is not itself a contextual cue;
+- it is therefore treated as a new question and misses the Pack.
 
-Add a lightweight non-brittle test. Preferred approach:
-- expose the exact helper string as a small static semantic constant/property on ActiveInterviewSummary or the ViewModel;
-- render/use that same constant in ActiveInterviewView;
-- assert it contains global verified Matrix and does not contain legacy runtime.
+Do not solve this by making every sentence containing 'that', 'it', or 'this' a follow-up.
 
-Do not add SwiftUI snapshot/pixel tests.
+---
 
-## 4. Preserve accepted Phase 6B behavior
+## 3. Add a narrow deterministic deictic-context rule
 
-Do not change:
-- unsupportedLegacyFormat behavior;
-- decode-only InterviewPackSourceFormat.legacy tombstone;
-- persisted legacy skip-on-load;
-- non-destructive legacy directory retention;
-- missing-sourceFormat recovery for valid two-section packs;
-- Active Pack preservation on failed import;
-- Questions -> Broad Questions -> PACK_MISS;
-- follow-up ownership;
-- Pack retriever scores/thresholds;
-- Primary-evidence STAR exact linking;
-- Matrix fallback;
-- AI Reference;
-- PromptBuilder;
-- History;
+Add a parent-scoped rule for turns that clearly refer back to the immediately current Pack parent through a deictic reference.
+
+Required target examples:
+
+    How would you learn that quickly?
+    Which part of it would you learn first?
+    Can you explain that in more detail?
+    What would you do with that?
+
+When a currentFamily exists, these should remain in that parent as contextualFollowUp if the turn is primarily a contextual probe rather than a self-contained new topic.
+
+Preferred implementation direction:
+- detect deictic tokens/references such as that / it / this / those / these only in a contextual-probe pattern;
+- remove framing/generic probe intent before evaluating whether meaningful independent topic content remains;
+- if the remaining non-generic topic content is empty or too weak to define a new topic, treat it as a contextual follow-up;
+- keep the rule deterministic and local to InterviewPackRetriever.
+
+Exact helper/function names are implementation choices.
+
+Do not use the LLM, embeddings, transcript history, or Matrix to decide this.
+
+---
+
+## 4. Protect new-topic behavior
+
+The fix must NOT swallow legitimate self-contained new questions.
+
+These must continue through the normal Questions -> Broad Questions -> PACK_MISS cascade as appropriate:
+
+    What would you focus on first?
+    How would you manage SAP inventory?
+    What would you do if a supplier failed at the last minute?
+    How do you manage competing priorities?
+
+Presence of 'that/it/this' alone is insufficient.
+
+Add negative tests proving the rule does not trap clearly independent topic questions inside the old parent.
+
+---
+
+## 5. Preserve explicit follow-up precedence
+
+Existing prepared follow-up matching remains first priority.
+
+Required ordering with currentFamily:
+
+    explicit prepared follow-up match
+    -> generic contextual probe
+    -> deictic contextual probe
+    -> existing cued contextual probe
+    -> otherwise new-question cascade
+
+If implementation naturally combines generic/deictic/cued logic without changing behavior, that is acceptable.
+
+Do not lower followUpMinimum or new-question thresholds.
+
+Do not globally search follow-ups.
+
+---
+
+## 6. Runtime/provenance expectations
+
+For the UAT sequence:
+
+    Do you have SAP experience?
+    How would you learn that quickly?
+
+the second turn must:
+- stay in currentFamily Q13;
+- return decision .followUp;
+- select kind .contextualFollowUp unless it matches an explicit Q13 follow-up;
+- keep suggestion source as Prepared Pack;
+- build a Pack prompt, not Matrix fallback;
+- not create PreviousRetrievalContext from Matrix for that turn;
+- not generate AI REFERENCE.
+
+History provenance should therefore record Prepared Pack for the second answer.
+
+Do not change History schema or source labels.
+
+---
+
+## 7. Required retriever tests
+
+Add focused tests in InterviewPackRetrieverTests.
+
+Required positives with a committed current parent:
+1. 'How would you learn that quickly?' -> contextualFollowUp, same parent;
+2. 'Which part of it would you learn first?' -> contextualFollowUp, same parent;
+3. 'Can you explain that in more detail?' -> contextualFollowUp, same parent;
+4. equivalent 'it' / 'this' wording remains parent-scoped when no independent topic exists.
+
+Required negatives:
+5. 'What would you focus on first?' is not forced into the parent merely because there is a currentFamily;
+6. 'How would you manage SAP inventory?' remains eligible for normal new-question search;
+7. a clearly different prepared question can still switch family;
+8. with no currentFamily, deictic/generic low-information probes still miss rather than inventing a parent.
+
+Also preserve existing tests:
+- explicit follow-ups are parent-scoped;
+- follow-ups are never globally searched;
+- generic probes stay in current parent;
+- cued probes stay in current parent;
+- word overlap with previous answer alone does not force continuity;
+- SAP? can switch from another parent to Q13.
+
+---
+
+## 8. Required AppCoordinator integration test
+
+Add one real coordinator regression using the active Pack and committed state:
+
+Sequence:
+1. ask 'Do you have SAP experience?' (or the canonical Q13 wording);
+2. simulate response.done so Q13 becomes committed currentFamily;
+3. ask 'How would you learn that quickly?'.
+
+Assert second turn:
+- coordinator suggestion source == .preparedPack;
+- debug pending Pack state currentFamily == .question('Q13');
+- lastMatchKind == .contextualFollowUp (unless an explicit prepared follow-up is intentionally matched);
+- generated request contains ACTIVE INTERVIEW PACK MATCH / PREPARED ANSWER context;
+- generated request does not take the normal Matrix fallback path;
+- no AI Reference pending context is created.
+
+Use the existing test helpers/state transaction pattern.
+
+---
+
+## 9. Prompt grounding must remain unchanged
+
+Do not rewrite PromptBuilder or InterviewPackAnswerContext unless a compile-only signature adjustment is absolutely necessary.
+
+This bug is routing/classification, not answer-generation policy.
+
+Do not strengthen or weaken prepared-answer adaptation instructions in this task.
+
+---
+
+## 10. Frozen subsystems
+
+Do not modify:
+- Interview Pack parser or format contract;
+- persistence/store format migration;
+- Active Interview UI;
+- Matrix content/retrieval scoring;
+- AI Reference policy;
+- PromptBuilder behavior;
+- History schema/provenance labels;
 - Reference subsystem;
 - Phone mode;
-- audio/VAD/Realtime.
+- audio capture;
+- VAD;
+- Realtime provider/model;
+- Phase 6A/6B documentation authority except a minimal architecture note if necessary.
 
-Do not start unrelated work.
+Do not reopen retired Profile/JD or legacy Markdown compatibility.
 
-## 5. Tests and gates
+---
+
+## 11. Documentation
+
+Only if behavior documentation is now incomplete, make a very small update to docs/ARCHITECTURE.md or docs/INTERVIEW_PACK_DESIGN.md clarifying that low-information deictic probes tied to the current parent remain parent-scoped.
+
+Do not create a new phase section.
+
+---
+
+## 12. Tests and gates
 
 Before editing:
-  git checkout main
-  git pull --ff-only origin main
-  git status --short
-  git rev-parse HEAD
+    git checkout main
+    git pull --ff-only origin main
+    git status --short
+    git rev-parse HEAD
 
-Run focused suites:
-- InterviewPackParserTests
-- InterviewPackStoreTests
-- ActiveInterviewViewModelTests
+Run focused suites at minimum:
 - InterviewPackRetrieverTests
-- InterviewPackAnswerPathTests
 - InterviewPackCoordinatorTests
+- InterviewPackAnswerPathTests
+- SessionHistoryProvenanceTests
 
 Required: 0 failures.
 
 Then full Debug from StealthApp:
-  xcodegen generate
-  rm -rf /tmp/InterviewAssist-phase6b1-tests /tmp/InterviewAssist-phase6b1-tests.xcresult
-  xcodebuild -project Stealth.xcodeproj -scheme Stealth -destination 'platform=macOS' -configuration Debug -derivedDataPath /tmp/InterviewAssist-phase6b1-tests -resultBundlePath /tmp/InterviewAssist-phase6b1-tests.xcresult CODE_SIGNING_ALLOWED=NO test
+
+    xcodegen generate
+    rm -rf /tmp/InterviewAssist-uat-hotfix1-tests /tmp/InterviewAssist-uat-hotfix1-tests.xcresult
+    xcodebuild -project Stealth.xcodeproj -scheme Stealth -destination 'platform=macOS' -configuration Debug -derivedDataPath /tmp/InterviewAssist-uat-hotfix1-tests -resultBundlePath /tmp/InterviewAssist-uat-hotfix1-tests.xcresult CODE_SIGNING_ALLOWED=NO test
 
 Required: exit 0, 0 failures.
 
 Release:
-  rm -rf /tmp/InterviewAssist-phase6b1-release
-  xcodebuild -project Stealth.xcodeproj -scheme Stealth -configuration Release -derivedDataPath /tmp/InterviewAssist-phase6b1-release CODE_SIGNING_ALLOWED=NO build
+
+    rm -rf /tmp/InterviewAssist-uat-hotfix1-release
+    xcodebuild -project Stealth.xcodeproj -scheme Stealth -configuration Release -derivedDataPath /tmp/InterviewAssist-uat-hotfix1-release CODE_SIGNING_ALLOWED=NO build
 
 Required: exit 0.
 
 Then:
-  git diff --check
-  git status --short
+    git diff --check
+    git status --short
 
 Do not stage build artifacts, xcresult files, personal interview Markdown, user InterviewPacks, History, or unrelated files.
 
-## 6. Residue verification
+---
 
-Run:
-  grep -n "may keep compatibility with the old FINAL format" docs/INTERVIEW_PACK_DESIGN.md
-  grep -R "Ready — Legacy Format" README.md docs/README.md docs/ARCHITECTURE.md docs/INTERVIEW_PACK_DESIGN.md StealthApp/Sources StealthApp/Tests
+## 13. Commit / push
 
-Expected: no current-authority/live occurrence.
-A decode-only .legacy enum tombstone remains allowed.
+Work directly on main.
+Do not create a branch.
 
-## 7. Commit and push
+Suggested commit:
+    Fix deictic Pack follow-up continuity
 
-Work directly on main. Do not create a branch.
-Suggested commit: Close strict two-section Pack contract
 Push origin/main.
-Stop after Phase 6B.1.
 
-## 8. Final report
+Stop after this hotfix.
+Do not start another refactor phase.
+
+---
+
+## 14. Final report
 
 Report:
 1. starting/final SHA;
-2. changed files;
-3. missing-section diagnostic design;
-4. Q-only rejection result;
-5. B-only rejection result;
-6. both-headings/no-content result;
-7. failed import/replace persistence results;
-8. design-authority sentence correction;
-9. no-Pack helper-text regression result;
-10. focused test count/result;
-11. full Debug total/failures;
-12. Release result;
-13. git diff --check;
-14. confirmation decode-only legacy tombstone remains unchanged;
-15. confirmation no live runtime/retrieval behavior changed;
-16. confirmation no branch;
-17. confirmation no personal interview Markdown committed.
+2. production files changed;
+3. exact deictic classification rule added;
+4. positive retriever cases;
+5. negative/new-topic protection cases;
+6. AppCoordinator integration result;
+7. confirmation second SAP turn stays Prepared Pack;
+8. confirmation no Matrix fallback/AI Reference on that turn;
+9. focused test count/result;
+10. full Debug total/failures;
+11. Release result;
+12. git diff --check;
+13. documentation change, if any;
+14. confirmation no frozen subsystem changed;
+15. confirmation no branch;
+16. confirmation no personal interview Markdown committed.
 
 Stop after the report.
