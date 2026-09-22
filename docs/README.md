@@ -12,21 +12,29 @@ This directory intentionally separates **current implementation evidence**, **ap
 6. **`MATRIX_GENERATOR_DESIGN.md`** — supporting Matrix/verified-truth subsystem design; Matrix remains the fallback personal-truth store.
 7. **`UNVERIFIED_REFERENCE_DESIGN.md` / validation docs** — supporting truth-isolation evidence. Unverified References must remain outside the new primary live-answer path.
 
-## Approved product direction
-
-The primary live workflow is being changed to:
+## Current production workflow
 
 ```text
 FINAL interview Markdown
     -> Import / Activate as Active Interview Pack
-    -> search prepared primary questions + prepared follow-ups + quick answers first
-    -> VERIFIED Matrix fallback only on pack miss for personal-history questions
-    -> LLM professional reasoning for uncovered scenarios/general questions
+    -> current-parent follow-up
+    -> Questions
+    -> Broad Questions
+    -> PACK_MISS
+         -> global VERIFIED Matrix / boundary-safe bridge
+         -> AI REFERENCE — UNVERIFIED when policy allows
+
+No Active Interview Pack
+    -> global VERIFIED Matrix + professional/general reasoning
 ```
 
-The imported Markdown style already used by FINAL interview packs is the source-format contract. **Do not introduce a required YAML/frontmatter schema.** New packs should follow `INTERVIEW_PACK_AUTHORING_TEMPLATE.md`.
+The Active Interview Markdown Pack is the only interview-specific setup; there is no separate profile/JD configuration step. Interview Profile / JD Analyzer has been retired from production (Phase 6A) — old references to it describe removed, historical behavior only. STAR Library is supporting evidence only, not a direct search domain, and there is no separate Technical Quick Answers search domain.
 
-Explicit `### Likely follow-ups` entries are first-class searchable answer items. Generic follow-ups continue within the current primary-question family; a clear new topic triggers a fresh whole-pack search.
+The imported Markdown style already used by FINAL interview packs is the source-format contract. **Do not introduce a required YAML/frontmatter schema.** Normative new packs use exactly `## Questions` and `## Broad Questions`, per `INTERVIEW_PACK_AUTHORING_TEMPLATE.md`. Old Markdown legacy-format compatibility still exists temporarily and is deferred to Phase 6B cleanup.
+
+Explicit follow-ups remain parent-scoped: they are first-class searchable answer items within their parent question, and a clear new topic triggers a fresh whole-pack search rather than continuing the follow-up chain.
+
+History provenance is archival only and never becomes evidence for an answer.
 
 ## Removed superseded documents
 
