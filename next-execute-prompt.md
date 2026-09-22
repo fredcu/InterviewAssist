@@ -1,313 +1,342 @@
-# Next Execute Prompt — Interview Pack Phase 1.2 Acceptance Completion
+# Next Execute Prompt — Interview Pack Phase 2: Retriever + Follow-Up State
 
-Baseline: 63435f0ed0c7b0c28e31681021982718abb94f0f on main.
+Phase 1 accepted implementation baseline: 912bf3dbb4fe0e8462e2a0c50a8426cf1383c851.
 
-This is the final acceptance pass for Interview Pack Phase 1. Do not start Phase 2 retrieval/runtime/UI integration yet.
+Start from latest clean origin/main. Work directly on main. Do not create a branch.
 
-Design authority:
-1. docs/INTERVIEW_PACK_DESIGN.md
-2. docs/README.md
-3. docs/ARCHITECTURE.md as the current implementation baseline
+This phase implements local Interview Pack retrieval and conversational pack state only.
+Do NOT integrate the new retriever into AppCoordinator, PromptBuilder, Realtime, History UI or Active Interview UI. That is Phase 3.
 
-Work directly on main. Do not create a branch.
+## 1. Read first
+- docs/INTERVIEW_PACK_DESIGN.md
+- current InterviewPack models/parser/store
+- TextNormalizer
+- QuestionRouter
+- existing legacy follow-up helpers only as reference; avoid coupling the new Pack retriever to Matrix retrieval.
 
----
+## 2. Goal
+Implement a deterministic local InterviewPackRetriever with four high-level outcomes:
+- PACK_EXACT
+- PACK_FOLLOWUP
+- PACK_BROAD
+- PACK_MISS
 
-## 1. Current review status
+Prepared source kinds:
+- primary Q
+- Q follow-up
+- Technical Quick Answer
+- direct STAR
+- STAR follow-up
+- contextual continuation
+- broad bounded candidate set
 
-Commit cb9c86420d9bcc919c928cf733d56f12f9f4979e correctly added:
-- sibling STAR follow-up support;
-- known auxiliary handling for Focus Capability Coverage / Panel Lens / Questions to Ask the Panel;
-- H1 Company/Role inference for one clear " - " separator;
-- source.md SHA-256 integrity checking during load;
-- stronger production-shape fixtures;
-- targeted stale truth/retrieval test corrections;
-- small QuestionRouter corrections.
+No network, no vector DB, no embeddings, no LLM call in Phase 2.
+For ambiguous PACK_BROAD, return candidates only. LLM tie-break comes in Phase 3.
 
-Reported gates:
-- Interview Pack focused tests: 54/54 passed;
-- Release build: passed;
-- git diff --check: clean;
-- full Debug: 556 tests with 3 remaining assertion failures in the behavioural benchmark area.
+## 3. New runtime-state model
+Add InterviewPackRetriever.swift and InterviewPackRuntimeState.swift under the InterviewPack module.
 
-Phase 1.1 is therefore not accepted yet.
+State must support both question and story families:
+- InterviewPackFamilyRef.question(Qxx)
+- InterviewPackFamilyRef.story(STAR ID / Reserve STAR)
 
-Independent review also found two real FINAL-pack wrapper headings missing from the current production fixture/parser allow-list:
-- ## InterviewAssist FINAL Training Pack - <date>
-- ## High-Probability Panel Questions
+InterviewPackRuntimeState should carry at minimum:
+- activePackID
+- currentFamily
+- lastMatchedItemID
+- lastMatchKind
 
-The real Sydney Trains FINAL file contains both. A valid FINAL pack must not import with warnings because of these standard wrappers.
+Do not model continuity only as currentPrimaryQuestionID. Direct Reserve STAR answers have their own prepared follow-ups.
 
----
+Match/result types should distinguish:
+- primaryQuestion
+- questionFollowUp
+- quickAnswer
+- story
+- storyFollowUp
+- contextualFollowUp
+- broad
 
-## 2. Recognise the remaining real FINAL wrapper sections
+Retrieval result must expose:
+- decision
+- selected candidate if resolved
+- broad candidates if ambiguous
+- broad intent (pastExample / approach) where applicable
+- proposed state
+- auditable diagnostics including score, margin and reason.
 
-Update InterviewPackParser so:
+## 4. Candidate priority
+Use this conceptual order:
+1. explicit follow-ups under current active family
+2. strong new-topic switch detection
+3. generic contextual continuation inside current family
+4. globally searchable explicit follow-ups
+5. primary Q title + Likely variants
+6. Technical Quick Answer title
+7. direct STAR fallback for behavioural/personal questions
+8. PACK_BROAD candidate formation
+9. PACK_MISS
 
-A. Any level-2 heading beginning case-insensitively with:
-InterviewAssist FINAL Training Pack
-is treated as a known preparation/header wrapper.
+## 5. Explicit follow-ups
+Examples:
+- current Q08 + 'How much did you save?' -> prepared Q08 follow-up, keep Q08 family.
+- current Reserve STAR + 'Did it change the database directly?' -> Reserve STAR.F01, keep story family.
+- no current family + 'Why Example Rail?' -> global Q01 follow-up and set Q01 family.
+- a sufficiently specific STAR follow-up may also match globally and set the corresponding story family.
 
-Its body is non-runtime in Phase 1 and must not become personal evidence.
+Never require the parent to have been asked first for an explicit prepared follow-up.
 
-B. The exact level-2 heading:
-High-Probability Panel Questions
-is treated case-insensitively as a known grouping wrapper.
+## 6. Generic contextual follow-up
+Recognise low-information turns such as:
+- Why?
+- What happened next?
+- What did you personally do?
+- What was your role?
+- What was the result?
+- What changed?
+- What did you learn?
+- How did you decide?
+- How did they respond?
+- Would you do anything differently?
+- Can you explain that?
+- Can you give me more detail?
 
-It creates no runtime item. Following Q01...Q12 headings continue to parse normally.
+If there is an active family and no strong new-topic match, return PACK_FOLLOWUP / contextualFollowUp and preserve the family.
 
-C. Truly unknown level-2 sections must still emit unrecognisedSection.
+Short strong topics must break continuity. Examples:
+- SAP?
+- Inventory accuracy?
+- First 90 days?
+- Freight?
+- Forecasting?
 
-Do not make the allow-list so broad that arbitrary "Interview..." headings become accepted.
+## 7. Strong topic switch
+Continuity is a bonus, not a lock.
+Examples:
+- current Q06 + 'What ERP systems have you used?' -> ERP/WMS/SAP Quick Answer; clear Q06 family.
+- current Q02 + 'What KPIs would you use?' -> Q10.
 
----
+A new-topic override needs a strong deterministic signal. Weak lexical noise must not break continuity.
 
-## 3. Update the production-shape fixture
+## 8. Primary questions
+Search primary Q title and Likely variants as the strongest normal retrieval signals.
+A strong title/variant match returns PACK_EXACT / primaryQuestion and sets question(Qxx) family.
+Panel Listening For is role-side context, not evidence; if used for retrieval at all it must be weak and never outrank title/variant evidence.
 
-The production-shape fixture must mirror the real top-level shape more closely and include:
+## 9. Technical Quick Answers
+Quick Answer headings are first-class.
+Examples:
+- What ERP systems have you used? What about SAP?
+- Tell me about forecasting/reporting.
+- How do you manage inventory accuracy?
+- What would you focus on in your first 90 days?
 
-# Example Rail - Warehouse Manager TFLE
-## InterviewAssist FINAL Training Pack - 23 Sep 2026
+A Quick Answer hit returns PACK_EXACT / quickAnswer and normally clears the previous question/story family.
+Short strong queries such as SAP? must work.
 
-with representative lines:
-- Interview:
-- Answer rule:
-- Official emphasis:
-- Core strategy:
+## 10. Direct STAR fallback inside the Pack
+This is required.
+The STAR library is part of the active Markdown and can be a direct prepared answer source.
 
-Then:
-- ## Focus Capability Coverage
-- ## Core STAR Library
-- Reserve STAR plus sibling ### Likely follow-ups for the Reserve Automation STAR
-- ## High-Probability Panel Questions
-- Q01 and Q02 with normal ### Likely follow-ups
-- ## Technical Quick Answers
-- ## Panel Lens
-- ## Questions to Ask the Panel
-- ## Do Not Overclaim
-- ## 30-Minute Interview Timing
+Search STARs only after no strong explicit follow-up, Q title/variant or Quick Answer match.
+Signals may use STAR title, capabilities, evidence text and STAR follow-up question text.
+Require meaningful score and top-vs-second margin.
 
-Acceptance:
-- zero parser warnings/errors for the production-shape fixture;
-- Q items preserved;
-- Reserve STAR follow-ups preserved;
-- Company/Role derived from H1;
-- quick answers/boundaries/timing preserved;
-- wrapper prose never leaks into Q/STAR/Quick Answer evidence;
-- a genuinely unknown wrapper still warns.
+Example: 'Tell me about a time you used automation to improve a repetitive manual process.'
+If Reserve Automation STAR is the only clearly relevant prepared event:
+- PACK_EXACT
+- kind = story
+- family = story(Reserve STAR)
 
----
+Then a prepared STAR follow-up such as 'What was the result?' stays in that story family.
+Direct STAR fallback must never beat a strong Q match.
+Never blend STARs.
 
-## 4. Resolve the remaining 3 Debug failures
+## 11. PACK_BROAD
+Broad questions are a first-class outcome.
 
-Rerun the full Debug suite first and capture the exact:
-- XCTest method name;
-- question text;
-- expected primaryBehaviouralItemID;
-- actual primaryBehaviouralItemID;
-- actual itemIDs;
-- BehaviouralPrimarySelector top/runner/confidence/signals.
+Examples:
+- Tell me about a challenge you faced.
+- Tell me about a difficult situation.
+- Tell me about a time you improved something.
+- How do you manage priorities?
+- How do you deal with pressure?
 
-Do not guess.
-
-Classify each failure as:
-1. stale benchmark expectation;
-2. QuestionRouter defect;
-3. retrieval candidacy/ranking defect;
-4. BehaviouralPrimarySelector ambiguity/selection defect.
+Broad past-example cues include tell me about a time / give me an example / describe a situation / when have you.
+Broad approach cues include how do you / what is your approach / how would you normally / what steps do you take.
 
 Rules:
-- do not change Fred's verified facts or boundaries to satisfy tests;
-- do not weaken the selector so it always chooses a story;
-- wrong story is worse than abstention;
-- do not add more Sydney-Trains-specific aliases to keep expanding the legacy Matrix selector;
-- do not redesign Profile Focus/Support;
-- do not implement Pack Broad here.
+- follow-up continuity outranks broad handling;
+- strong exact/variant/quick/follow-up match outranks broad;
+- max broad candidates = 3;
+- candidates come only from the active Pack;
+- Q sections and direct STAR items may be broad candidates;
+- if one candidate clearly wins deterministically, selected may be populated;
+- if ambiguity remains, selected must be nil and bounded candidates returned;
+- no Matrix retrieval;
+- no LLM call;
+- no arbitrary story selection from document order;
+- if nothing meaningfully fits, return PACK_MISS.
 
-docs/INTERVIEW_PACK_DESIGN.md now defines PACK_BROAD for Phase 2. If a legacy benchmark question is genuinely broad/ambiguous and the selector should abstain, update a stale expected story to nil only when that is consistent with the current answer-policy contract and document why.
+For unresolved PACK_BROAD, do not permanently advance currentFamily until Phase 3 chooses one.
 
-For high-probability questions already represented in the Interview Pack, do not add new global Matrix hacks merely to make the old Profile-first benchmark select a story.
+## 12. PACK_MISS
+Phase 2 returns a miss only.
+Do not invoke KnowledgeRetriever, Matrix fallback, PromptBuilder or LLM reasoning.
+A clear new-topic miss must not keep an unrelated old family as answer context.
 
-If a truth/product decision is required, stop and report.
+## 13. Deterministic scoring
+Reuse TextNormalizer. No embeddings.
+Use named constants and tests, not scattered magic numbers.
+Diagnostics must explain:
+- exact/phrase match
+- title/variant/follow-up-heading signal
+- meaningful token overlap
+- continuity bonus
+- new-topic signal
+- absolute score
+- top-vs-second margin
+- why exact / broad / miss was chosen.
 
-Target gate: full Debug suite = 0 failures.
+Do not force high confidence from one generic token. A wrong STAR is worse than a miss.
 
----
+## 14. State transitions
+- primary Q -> currentFamily question(Qxx), lastMatchedItemID Qxx
+- Q follow-up -> keep question(Qxx), lastMatchedItemID Qxx.Fnn
+- direct STAR -> currentFamily story(STAR ID)
+- STAR follow-up -> keep story(STAR ID)
+- Quick Answer -> currentFamily nil
+- contextual follow-up -> currentFamily unchanged
+- unresolved broad -> no arbitrary family assignment
+- active pack ID change -> reset family and last matched item.
 
-## 5. Re-check Phase 1.1 QuestionRouter changes
+A small helper for applying a later broad selection is allowed, but no LLM is called in Phase 2.
 
-Preserve these semantics:
-- "Describe a warehouse process improvement you introduced." -> behavioural
-- "Tell us about a difficult operational problem you identified and solved." -> behavioural
-- "What would you do if a critical material was not available when production needed it?" -> scenario
+## 15. Acceptance fixture
+Add a synthetic retrieval acceptance fixture in the established FINAL Markdown style.
+It should structurally mirror the Sydney Trains pack without copying Fred's private full answers.
 
-Preserve negative controls:
-- "What is warehouse process improvement?" -> factual/background
-- "Describe an improvement you would introduce." -> not behavioural
-- "What does unavailable stock mean?" -> factual/background
+Include:
+- Q01-Q12 question categories matching the production shapes
+- Likely variants
+- prepared Q follow-ups
+- STAR 1-8 plus Reserve Automation STAR
+- Reserve STAR sibling follow-ups
+- Technical Quick Answers
+- boundaries and timing.
 
-Do not broaden Router phrases beyond demonstrated need.
+Answers can be short fictional placeholders.
 
----
+## 16. Required tests
+Primary/variant:
+- Q01-Q12 main prompts select intended Q.
+- representative Likely variants select intended Q.
+- weak unrelated question does not force a Q.
 
-## 6. H1 partial-metadata edge case
+Explicit follow-up:
+- current Q02 + How did you decide what to prioritise? -> Q02 follow-up.
+- current Q08 + How much did you save? -> Q08 follow-up.
+- no family + Why Example Rail? -> Q01 follow-up globally.
+- current Q12 + Can you give a real example? -> Q12 explicit follow-up.
 
-Add a focused test for:
+Generic continuation:
+- current Q06 + What did you personally do? -> contextual Q06.
+- current Q03 + Why? -> contextual Q03.
+- current family + generic result question with no explicit child -> same family.
 
-# Example Rail - Warehouse Manager TFLE
-**Company:** Example Rail NSW
+Topic switch:
+- current Q06 + What ERP systems have you used? -> ERP quick answer.
+- current Q03 + SAP? -> ERP quick answer.
+- current Q02 + What KPIs would you use? -> Q10.
 
-Current code only infers H1 fields when both Company and Role are missing.
+Direct STAR:
+- automation/manual-process question -> Reserve Automation STAR when clearly strongest.
+- current Reserve STAR + Did it change the database directly? -> Reserve STAR.F01.
+- no family + exact Reserve STAR follow-up -> global STAR follow-up and story family.
+- direct STAR never beats a strong Q match.
 
-Choose and document one deterministic policy:
-- keep explicit Company and leave missing Role nil; or
-- keep explicit Company and infer only the missing Role.
+Broad:
+- Tell me about a challenge you faced. -> PACK_BROAD, <=3 candidates.
+- Tell me about a difficult situation. -> PACK_BROAD, not arbitrary story.
+- How do you manage priorities? -> PACK_BROAD + approach intent.
+- Tell me about a time you improved something. -> PACK_BROAD + pastExample intent.
+- unresolved broad does not advance an arbitrary family.
+- current-family generic Why? remains follow-up, not broad.
 
-Never overwrite an explicit metadata field.
+Miss:
+- clearly unrelated personal example -> PACK_MISS.
+- miss does not call Matrix/LLM.
+- clear new-topic miss does not reuse stale family.
 
-No broad parser redesign is needed.
+## 17. Real Sydney Trains structural expectations
+Independent source inspection of the actual FINAL pack shows:
+- 12 primary Q sections
+- 42 explicit Q follow-up questions
+- 9 STAR stories including Reserve STAR
+- 4 Reserve STAR follow-ups
+- 6 Technical Quick Answers
+- 6 Do Not Overclaim boundaries
 
----
-
-## 7. Preserve source integrity behaviour
-
-Focused tests must still prove:
-- unchanged source.md + pack.json loads;
-- missing source.md skips with warning;
-- modified source.md causes stale pack.json to be skipped;
-- active ID pointing to an integrity-failed pack is cleared;
-- tests never write Fred's real Application Support data.
-
-No auto-recompile-on-load in Phase 1.
-
----
-
-## 8. Actual Sydney Trains FINAL parser probe
-
-If the real full Sydney Trains FINAL Markdown is available locally, run a read-only parser probe.
-
-Expected structure includes:
-- H1 Company - Role;
-- InterviewAssist FINAL Training Pack wrapper;
-- Focus Capability Coverage;
-- Core STAR Library;
-- sibling Reserve STAR follow-ups;
-- High-Probability Panel Questions wrapper;
-- Q01-Q12;
-- Technical Quick Answers;
-- Panel Lens;
-- Questions to Ask the Panel;
-- Do Not Overclaim;
-- 30-Minute Interview Timing.
-
-Report:
-- primary question count;
-- total Q follow-up count;
-- STAR count;
-- Reserve STAR follow-up count;
-- quick-answer count;
-- boundary count;
-- warnings/errors.
-
-Target: 0 warnings, 0 errors for known format structure.
-
-Do not commit the personal pack.
+If the full real file is locally available, run read-only parser/retrieval probes against it. Do not commit it.
+Parser target: 0 structural warnings, 0 errors.
+Retrieval probes should include Q02, Q06, Q08 follow-up 'How much did you save?', Q12 -> 'Can you give a real example?', ERP question, a broad challenge question, and an automation/manual-process question.
 If unavailable, report NOT EXECUTED.
 
----
+## 18. No live integration
+Do not wire InterviewPackRetriever into:
+- AppCoordinator
+- PromptBuilder
+- Realtime request flow
+- History
+- menu bar / Active Interview UI.
 
-## 9. Scope
+Do not replace Interview Profiles yet.
+Do not implement Matrix fallback from Pack miss yet.
+Do not implement LLM tie-break for PACK_BROAD yet.
+This phase must remain inert in production runtime.
 
-Primary expected changes:
-- StealthApp/Sources/Stealth/InterviewPack/InterviewPackParser.swift
-- StealthApp/Tests/StealthTests/InterviewPackFixtures.swift
-- StealthApp/Tests/StealthTests/InterviewPackParserTests.swift
+## 19. Documentation
+After implementation, update docs/ARCHITECTURE.md only to list the new inert retriever/runtime-state subsystem.
+Do not describe Pack First as live until Phase 3.
+Do not recreate deleted legacy design docs.
 
-Plus only the minimum legacy test/production files genuinely required to make the remaining 3 Debug failures green after diagnosis.
-
-Do not implement:
-- InterviewPackRetriever;
-- pack follow-up runtime state;
-- AppCoordinator Pack First routing;
-- PromptBuilder pack path;
-- Active Interview UI;
-- Matrix changes for the new architecture;
-- Unverified Reference changes;
-- Realtime/audio changes;
-- Pack Broad runtime.
-
----
-
-## 10. Gates
-
-Before editing:
-git checkout main
-git pull --ff-only origin main
-git status --short
-git rev-parse HEAD
-
-Expected starting HEAD: 63435f0ed0c7b0c28e31681021982718abb94f0f.
-If main advanced, inspect and use the current clean main. Never reset newer work.
-
-Run focused Interview Pack tests.
-
-Then:
-cd StealthApp
-xcodegen generate
-
-Run full Debug tests with a fresh DerivedData/result bundle.
-Required: exit 0 and 0 failures.
-
-Run Release build with CODE_SIGNING_ALLOWED=NO.
-Required: exit 0.
-
-Then:
-git diff --check
-git status --short
-
+## 20. Gates
+Run focused Interview Pack parser/store/retriever tests.
+Then run xcodegen generate.
+Then full Debug xcodebuild test with fresh DerivedData/result bundle: required exit 0 and 0 failures.
+Then Release build with CODE_SIGNING_ALLOWED=NO: required exit 0.
+Then git diff --check and git status --short.
 Do not stage build stamps or local artifacts.
 
----
+## 21. Commit/push
+Work directly on main. Do not create a branch.
+Only commit/push after all gates pass.
+Suggested commit: Add Interview Pack retrieval and follow-up state
+Push origin main.
+Stop after Phase 2. Do not continue into live runtime integration.
 
-## 11. Commit/push rule
-
-Work directly on main.
-Do not create a branch.
-
-Only commit/push when:
-- focused Interview Pack tests pass;
-- production-shape fixture passes;
-- full Debug has 0 failures;
-- Release build passes;
-- git diff --check is clean.
-
-Suggested commit:
-Complete Interview Pack Phase 1 acceptance
-
-Then push origin main.
-
-If Debug still has failures, do not declare Phase 1 complete. Stop and report exact blockers.
-
----
-
-## 12. Final report
-
+## 22. Final report
 Report:
 1. starting/final SHA;
 2. changed files;
-3. handling of the two additional real FINAL wrapper sections;
-4. production-shape fixture result;
-5. partial H1 metadata policy;
-6. sibling STAR follow-up regression result;
-7. source-integrity regression result;
-8. exact original 3 failing assertions and root cause for each;
-9. exact fix/expectation correction for each;
-10. focused test count/result;
-11. full Debug total/failures (must be 0 for acceptance);
-12. Release build result;
-13. git diff --check result;
-14. actual Sydney Trains parser probe result or NOT EXECUTED;
-15. confirmation no branch was created;
-16. confirmation Phase 2 code was not started.
+3. retrieval result/state model;
+4. exact candidate priority order;
+5. follow-up continuity rule;
+6. strong topic-switch rule;
+7. direct STAR fallback rule;
+8. PACK_BROAD candidate/tie semantics;
+9. max broad candidate count;
+10. acceptance fixture structure;
+11. focused test count/result;
+12. Q01-Q12 retrieval summary;
+13. explicit follow-up regressions;
+14. Reserve STAR direct/follow-up results;
+15. broad-question results;
+16. real Sydney Trains probe or NOT EXECUTED;
+17. full Debug total/failures;
+18. Release build result;
+19. git diff --check;
+20. confirmation no branch was created;
+21. confirmation AppCoordinator/PromptBuilder/UI/Realtime were not wired.
 
-Stop after this pass.
+Stop after the report.
