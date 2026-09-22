@@ -198,6 +198,7 @@ final class InterviewPackAnswerPathTests: XCTestCase {
         **Primary evidence:** STAR 1 and STAR 10
         #### Answer
         A.
+        ## Broad Questions
         """
         let pack = try XCTUnwrap(InterviewPackParser.parse(Data(markdown.utf8), sourceFileName: "s.md").pack)
         let linked = pack.questions.map { pack.primaryEvidenceStory(for: $0)?.id }

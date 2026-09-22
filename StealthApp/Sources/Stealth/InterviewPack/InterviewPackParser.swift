@@ -37,12 +37,15 @@ public struct InterviewPackDiagnostic: Sendable, Equatable {
         /// Structurally recognisable pre-two-section FINAL Markdown (retired in Phase 6B).
         /// Fatal: the pack is not produced, so no cascading confusing diagnostics follow.
         case unsupportedLegacyFormat
+        /// The normative contract requires both `## Questions` and `## Broad Questions`
+        /// headings to be present, even if one section has no blocks yet.
+        case missingRequiredSection
 
         public var severity: Severity {
             switch self {
             case .invalidEncoding, .noQuestions, .malformedQuestionHeading, .duplicateQuestionID,
                  .wrongSectionID, .missingAnswer, .missingPossiblePhrasings, .ambiguousSearchWording,
-                 .malformedFollowUpID, .duplicateStoryID, .unsupportedLegacyFormat:
+                 .malformedFollowUpID, .duplicateStoryID, .unsupportedLegacyFormat, .missingRequiredSection:
                 return .error
             default:
                 return .warning
@@ -189,12 +192,16 @@ public enum InterviewPackParser {
             var stories: [InterviewPackStory] = []
             var boundaries: [String] = []
             var timing: [String] = []
+            var hasQuestionsHeading = false
+            var hasBroadQuestionsHeading = false
 
             for section in sections {
                 let key = section.heading.lowercased()
                 if key == "questions" {
+                    hasQuestionsHeading = true
                     questions += parseSection(section, .questions)
                 } else if key == "broad questions" {
+                    hasBroadQuestionsHeading = true
                     broadQuestions += parseSection(section, .broad)
                 } else if key == "core star library" {
                     parseStories(section, into: &stories)
@@ -207,6 +214,13 @@ public enum InterviewPackParser {
                 } else {
                     report(.unrecognisedSection, line: section.line, "Section `## \(section.heading)` is not part of the pack format and was ignored.")
                 }
+            }
+
+            if !hasQuestionsHeading {
+                report(.missingRequiredSection, line: nil, "Interview pack is missing the required ## Questions section.")
+            }
+            if !hasBroadQuestionsHeading {
+                report(.missingRequiredSection, line: nil, "Interview pack is missing the required ## Broad Questions section.")
             }
 
             if questions.isEmpty, broadQuestions.isEmpty, !diagnostics.contains(where: { $0.severity == .error }) {

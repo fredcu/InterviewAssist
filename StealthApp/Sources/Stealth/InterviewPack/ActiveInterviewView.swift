@@ -8,6 +8,10 @@ struct ActiveInterviewSummary: Equatable {
         case ready = "Ready"
     }
 
+    /// With no Active Interview Pack, Reply falls back to plain global VERIFIED Matrix
+    /// retrieval (Phase 6A retired the legacy Interview Profile relevance layer entirely).
+    static let noPackHelperText = "Replies will use global verified Matrix fallback."
+
     let company: String
     let roleTitle: String
     let sourceFileName: String
@@ -162,7 +166,7 @@ struct ActiveInterviewView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Label(ActiveInterviewSummary.Status.none.rawValue, systemImage: "circle")
                             .font(.headline)
-                        Text("Replies will use global verified Matrix fallback.")
+                        Text(ActiveInterviewSummary.noPackHelperText)
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }

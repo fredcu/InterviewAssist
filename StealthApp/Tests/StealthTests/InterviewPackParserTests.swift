@@ -73,12 +73,12 @@ final class InterviewPackParserTests: XCTestCase {
 
     func testAnswerKeepsParagraphsAndExcludesMetadata() throws {
         let pack = try XCTUnwrap(parse("## Questions\n" + block("Q01", phrasings: "A | B", extra: "**Primary evidence:** Knowledge",
-                                                                answer: "First paragraph.\n\nSecond paragraph.\n\n---")).pack)
+                                                                answer: "First paragraph.\n\nSecond paragraph.\n\n---") + "## Broad Questions\n").pack)
         XCTAssertEqual(pack.questions[0].answer, "First paragraph.\n\nSecond paragraph.")
     }
 
     func testFollowUpIDsAreNormalisedAndKeepAuthorNumbers() throws {
-        let result = parse("## Questions\n" + block("Q2", followUps: "##### Q2.F1. First?\nOne.\n\n##### Q02.F03. Third?\nThree."))
+        let result = parse("## Questions\n" + block("Q2", followUps: "##### Q2.F1. First?\nOne.\n\n##### Q02.F03. Third?\nThree.") + "## Broad Questions\n")
         let q02 = try XCTUnwrap(result.pack?.questions.first)
         XCTAssertEqual(q02.id, "Q02")
         XCTAssertEqual(q02.followUps.map(\.id), ["Q02.F01", "Q02.F03"])
@@ -86,7 +86,7 @@ final class InterviewPackParserTests: XCTestCase {
     }
 
     func testMissingOptionalFieldsAreAllowed() {
-        let result = parse("## Broad Questions\n" + block("B01", phrasings: "One phrasing"))
+        let result = parse("## Questions\n## Broad Questions\n" + block("B01", phrasings: "One phrasing"))
         XCTAssertEqual(result.diagnostics, [], "one phrasing is enough; evidence, panel and broad type are optional")
         XCTAssertNil(result.pack?.broadQuestions.first?.broadType)
         XCTAssertEqual(result.pack?.broadQuestions.first?.possiblePhrasings, ["One phrasing"])
@@ -95,11 +95,11 @@ final class InterviewPackParserTests: XCTestCase {
     // MARK: - Possible phrasings are required
 
     func testMissingPossiblePhrasingsIsFatal() {
-        let q = parse("## Questions\n" + block("Q01", phrasings: nil))
+        let q = parse("## Questions\n" + block("Q01", phrasings: nil) + "## Broad Questions\n")
         XCTAssertNil(q.pack)
         XCTAssertEqual(codes(q), [.missingPossiblePhrasings])
 
-        let b = parse("## Broad Questions\n" + block("B01", phrasings: nil))
+        let b = parse("## Questions\n## Broad Questions\n" + block("B01", phrasings: nil))
         XCTAssertNil(b.pack)
         XCTAssertEqual(codes(b), [.missingPossiblePhrasings])
     }
@@ -109,7 +109,7 @@ final class InterviewPackParserTests: XCTestCase {
         XCTAssertNil(blankValue.pack)
         XCTAssertTrue(codes(blankValue).contains(.missingPossiblePhrasings))
 
-        let onlySeparators = parse("## Questions\n" + block("Q01", phrasings: " |  | "))
+        let onlySeparators = parse("## Questions\n" + block("Q01", phrasings: " |  | ") + "## Broad Questions\n")
         XCTAssertNil(onlySeparators.pack)
         XCTAssertEqual(codes(onlySeparators), [.missingPossiblePhrasings])
     }
@@ -161,20 +161,58 @@ final class InterviewPackParserTests: XCTestCase {
         XCTAssertEqual(a.broadQuestions, b.broadQuestions)
     }
 
+    // MARK: - Both required section headings (Phase 6B.1)
+
+    func testQuestionsOnlyPackWithNoBroadQuestionsHeadingFails() {
+        let result = parse("## Questions\n" + block("Q01"))
+        XCTAssertNil(result.pack)
+        XCTAssertEqual(codes(result), [.missingRequiredSection])
+        XCTAssertTrue(result.errors[0].message.contains("Broad Questions"))
+    }
+
+    func testBroadQuestionsOnlyPackWithNoQuestionsHeadingFails() {
+        let result = parse("## Broad Questions\n" + block("B01"))
+        XCTAssertNil(result.pack)
+        XCTAssertEqual(codes(result), [.missingRequiredSection])
+        XCTAssertTrue(result.errors[0].message.contains("## Questions"))
+    }
+
+    func testBothHeadingsMissingReportsBothMissingSections() {
+        let result = parse("# Title\n## Core STAR Library\n### STAR 1 - One\nEvidence.\n")
+        XCTAssertNil(result.pack)
+        XCTAssertEqual(codes(result), [.missingRequiredSection, .missingRequiredSection])
+    }
+
+    func testBothHeadingsPresentWithNoBlocksStillFailsUnderNoContentRule() {
+        let result = parse("## Questions\n\n## Broad Questions\n")
+        XCTAssertNil(result.pack)
+        XCTAssertEqual(codes(result), [.noQuestions], "both required headings exist, so only the no-content rule fires")
+    }
+
+    func testEitherHeadingNeedNotContainABlock() throws {
+        let questionsOnly = parse("## Questions\n" + block("Q01") + "## Broad Questions\n")
+        XCTAssertEqual(questionsOnly.diagnostics, [])
+        XCTAssertEqual(try XCTUnwrap(questionsOnly.pack).broadQuestions, [])
+
+        let broadOnly = parse("## Questions\n## Broad Questions\n" + block("B01"))
+        XCTAssertEqual(broadOnly.diagnostics, [])
+        XCTAssertEqual(try XCTUnwrap(broadOnly.pack).questions, [])
+    }
+
     // MARK: - Diagnostics
 
     func testDuplicateIDIsFatal() {
-        let q = parse("## Questions\n" + block("Q01") + block("Q1"))
+        let q = parse("## Questions\n" + block("Q01") + block("Q1") + "## Broad Questions\n")
         XCTAssertNil(q.pack)
         XCTAssertEqual(codes(q), [.duplicateQuestionID])
 
-        let b = parse("## Broad Questions\n" + block("B01") + "## Broad Questions\n" + block("B01"))
+        let b = parse("## Questions\n## Broad Questions\n" + block("B01") + "## Broad Questions\n" + block("B01"))
         XCTAssertNil(b.pack)
         XCTAssertEqual(codes(b), [.duplicateQuestionID])
     }
 
     func testIDInWrongSectionIsFatal() {
-        let bInQuestions = parse("## Questions\n" + block("Q01") + block("B01"))
+        let bInQuestions = parse("## Questions\n" + block("Q01") + block("B01") + "## Broad Questions\n")
         XCTAssertNil(bInQuestions.pack)
         XCTAssertEqual(codes(bInQuestions), [.wrongSectionID])
 
@@ -184,38 +222,38 @@ final class InterviewPackParserTests: XCTestCase {
     }
 
     func testMalformedBlockHeadingIsFatal() {
-        let result = parse("## Questions\n### Tell me about yourself\n#### Answer\nA.\n")
+        let result = parse("## Questions\n### Tell me about yourself\n#### Answer\nA.\n## Broad Questions\n")
         XCTAssertNil(result.pack)
         XCTAssertEqual(codes(result), [.malformedQuestionHeading])
     }
 
     func testMissingAnswerIsFatal() {
-        let missing = parse("## Questions\n" + block("Q01", answer: nil, followUps: "##### Q01.F01. Why?\nBecause."))
+        let missing = parse("## Questions\n" + block("Q01", answer: nil, followUps: "##### Q01.F01. Why?\nBecause.") + "## Broad Questions\n")
         XCTAssertNil(missing.pack)
         XCTAssertEqual(codes(missing), [.missingAnswer])
 
-        let empty = parse("## Broad Questions\n" + block("B01", answer: "---"))
+        let empty = parse("## Questions\n## Broad Questions\n" + block("B01", answer: "---"))
         XCTAssertNil(empty.pack)
         XCTAssertEqual(codes(empty), [.missingAnswer])
     }
 
     func testFollowUpBelongingToAnotherParentIsFatal() {
-        let result = parse("## Questions\n" + block("Q02", followUps: "##### Q03.F01. Why?\nBecause."))
+        let result = parse("## Questions\n" + block("Q02", followUps: "##### Q03.F01. Why?\nBecause.") + "## Broad Questions\n")
         XCTAssertNil(result.pack)
         XCTAssertEqual(codes(result), [.malformedFollowUpID])
     }
 
     func testMalformedOrDuplicateFollowUpIDIsFatal() {
-        let malformed = parse("## Questions\n" + block("Q01", followUps: "##### Why did you do that?\nBecause."))
+        let malformed = parse("## Questions\n" + block("Q01", followUps: "##### Why did you do that?\nBecause.") + "## Broad Questions\n")
         XCTAssertEqual(codes(malformed), [.malformedFollowUpID])
 
-        let duplicate = parse("## Questions\n" + block("Q01", followUps: "##### Q01.F01. Why?\nA.\n\n##### Q01.F1. How?\nB."))
+        let duplicate = parse("## Questions\n" + block("Q01", followUps: "##### Q01.F01. Why?\nA.\n\n##### Q01.F1. How?\nB.") + "## Broad Questions\n")
         XCTAssertNil(duplicate.pack)
         XCTAssertEqual(codes(duplicate), [.malformedFollowUpID])
     }
 
     func testEmptyFollowUpAnswerWarns() throws {
-        let result = parse("## Questions\n" + block("Q01", followUps: "##### Q01.F01. Why?\n\n##### Q01.F02. How?\nLike this."))
+        let result = parse("## Questions\n" + block("Q01", followUps: "##### Q01.F01. Why?\n\n##### Q01.F02. How?\nLike this.") + "## Broad Questions\n")
         XCTAssertEqual(codes(result), [.emptyFollowUpAnswer])
         XCTAssertEqual(try XCTUnwrap(result.pack).questions[0].followUps.map(\.id), ["Q01.F02"])
     }
@@ -224,13 +262,13 @@ final class InterviewPackParserTests: XCTestCase {
 
     func testSameWordingInTwoBlocksIsFatalAcrossAndWithinSections() {
         let cases: [(String, String)] = [
-            ("Q01/Q02", "## Questions\n" + block("Q01", phrasings: "SAP?") + block("Q02", phrasings: "SAP?")),
-            ("B01/B02", "## Broad Questions\n" + block("B01", phrasings: "Pressure?") + block("B02", phrasings: "Pressure?")),
+            ("Q01/Q02", "## Questions\n" + block("Q01", phrasings: "SAP?") + block("Q02", phrasings: "SAP?") + "## Broad Questions\n"),
+            ("B01/B02", "## Questions\n## Broad Questions\n" + block("B01", phrasings: "Pressure?") + block("B02", phrasings: "Pressure?")),
             ("Q01/B01", "## Questions\n" + block("Q01", phrasings: "Pressure?") + "## Broad Questions\n" + block("B01", phrasings: "Pressure?")),
             ("title vs phrasing", "## Questions\n" + block("Q01", "How do you manage priorities?")
                 + "## Broad Questions\n" + block("B01", phrasings: "How do you manage priorities?")),
             ("normalisation", "## Questions\n" + block("Q01", phrasings: "What about SAP?")
-                + block("Q02", phrasings: "what ABOUT sap")),
+                + block("Q02", phrasings: "what ABOUT sap") + "## Broad Questions\n"),
         ]
         for (name, markdown) in cases {
             let result = parse(markdown)
@@ -240,36 +278,36 @@ final class InterviewPackParserTests: XCTestCase {
     }
 
     func testRepeatedWordingInsideOneBlockIsDeduplicated() throws {
-        let result = parse("## Questions\n" + block("Q01", "SAP experience?", phrasings: "SAP? | sap | SAP experience? | Have you used SAP?"))
+        let result = parse("## Questions\n" + block("Q01", "SAP experience?", phrasings: "SAP? | sap | SAP experience? | Have you used SAP?") + "## Broad Questions\n")
         XCTAssertEqual(result.diagnostics, [])
         XCTAssertEqual(try XCTUnwrap(result.pack).questions[0].possiblePhrasings, ["SAP?", "SAP experience?", "Have you used SAP?"])
     }
 
     func testBroadTypeRules() {
-        let onQuestion = parse("## Questions\n" + block("Q01", extra: "**Broad type:** Approach"))
+        let onQuestion = parse("## Questions\n" + block("Q01", extra: "**Broad type:** Approach") + "## Broad Questions\n")
         XCTAssertEqual(codes(onQuestion), [.malformedMetadata])
         XCTAssertNil(onQuestion.pack?.questions.first?.broadType)
 
-        let invalid = parse("## Broad Questions\n" + block("B01", extra: "**Broad type:** Sometimes"))
+        let invalid = parse("## Questions\n## Broad Questions\n" + block("B01", extra: "**Broad type:** Sometimes"))
         XCTAssertEqual(codes(invalid), [.malformedMetadata])
     }
 
     func testUnknownSectionsWarn() {
-        let unknownSection = parse("## Questions\n" + block("Q01") + "## Technical Notes\n- x\n")
+        let unknownSection = parse("## Questions\n" + block("Q01") + "## Technical Notes\n- x\n" + "## Broad Questions\n")
         XCTAssertEqual(codes(unknownSection), [.unrecognisedSection])
 
-        let unknownSubsection = parse("## Questions\n" + block("Q01", extra: "") + "\n#### Notes\nIgnored.\n")
+        let unknownSubsection = parse("## Questions\n" + block("Q01", extra: "") + "\n#### Notes\nIgnored.\n" + "## Broad Questions\n")
         XCTAssertEqual(codes(unknownSubsection), [.unrecognisedSection])
     }
 
     func testNoQuestionsIsFatal() {
-        let result = parse("# Title\n## Core STAR Library\n### STAR 1 - One\nEvidence.\n")
+        let result = parse("## Questions\n\n## Broad Questions\n")
         XCTAssertNil(result.pack)
         XCTAssertEqual(codes(result), [.noQuestions])
     }
 
     func testUnresolvedEvidenceLinkWarns() {
-        let result = parse("## Broad Questions\n" + block("B01", extra: "**Primary evidence:** STAR 9"))
+        let result = parse("## Questions\n## Broad Questions\n" + block("B01", extra: "**Primary evidence:** STAR 9"))
         XCTAssertEqual(codes(result), [.unresolvedEvidenceLink])
     }
 }

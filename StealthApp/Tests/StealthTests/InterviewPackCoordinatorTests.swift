@@ -204,6 +204,7 @@ final class InterviewPackCoordinatorTests: XCTestCase {
         **Possible phrasings:** Which ERP software have you used?
         #### Answer
         I have used Pronto.
+        ## Broad Questions
         """, name: "narrow.md")
         try packs.activate(packID: narrowPack.id)
 

@@ -482,6 +482,7 @@ The parser must recognise:
 ```
 
 Diagnostics:
+- both `## Questions` and `## Broad Questions` headings must be present, even if one section has no blocks yet -> error (`missingRequiredSection`);
 - duplicate Q/B ID -> error;
 - missing or empty Possible phrasings on a normative Q/B block -> error;
 - missing Answer -> error;
@@ -490,7 +491,7 @@ Diagnostics:
 - a Q ID inside Broad Questions or B ID inside Questions -> error;
 - unknown searchable answer section -> warning.
 
-Parser may keep compatibility with the old FINAL format during migration, but all newly generated packs must use the new template.
+The pre-two-section FINAL format is retired. Recognisable legacy syntax is rejected with a fatal `unsupportedLegacyFormat` diagnostic; it is never imported or migrated at runtime.
 
 ---
 

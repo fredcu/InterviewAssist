@@ -34,7 +34,7 @@ final class InterviewPackStoreTests: XCTestCase {
         return try XCTUnwrap(store.packs.first { $0.sourceFileName == name })
     }
 
-    private static let minimal = "## Questions\n\n### Q01. Replacement question\n**Possible phrasings:** Replacement?\n\n#### Answer\n\nNew answer.\n"
+    private static let minimal = "## Questions\n\n### Q01. Replacement question\n**Possible phrasings:** Replacement?\n\n#### Answer\n\nNew answer.\n\n## Broad Questions\n"
 
     func testPersistenceDefaultsToApplicationSupport() {
         // Guard: tests must never use this path; the store under test always gets a temp dir.
@@ -95,6 +95,30 @@ final class InterviewPackStoreTests: XCTestCase {
         XCTAssertTrue(store.recentPacks().isEmpty)
         let entries = (try? FileManager.default.contentsOfDirectory(atPath: packsDir.path)) ?? []
         XCTAssertEqual(entries, [])
+    }
+
+    func testMissingRequiredSectionImportCreatesNothing() throws {
+        let store = makeStore()
+        let bad = try writeExternal("q-only.md", "## Questions\n### Q01. Title\n**Possible phrasings:** X\n#### Answer\nA.\n")
+        XCTAssertThrowsError(try store.importMarkdown(url: bad)) { error in
+            guard case InterviewPackStoreError.parseFailed(let diagnostics) = error else { return XCTFail("\(error)") }
+            XCTAssertTrue(diagnostics.contains { $0.code == .missingRequiredSection })
+        }
+        XCTAssertTrue(store.recentPacks().isEmpty)
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: packsDir.path)) ?? []
+        XCTAssertEqual(entries, [])
+    }
+
+    func testFailedMissingRequiredSectionReplaceKeepsExistingPack() throws {
+        let store = makeStore()
+        let original = try importPack(store, "a.md")
+        let bad = try writeExternal("q-only.md", "## Questions\n### Q01. Title\n**Possible phrasings:** X\n#### Answer\nA.\n")
+        XCTAssertThrowsError(try store.replace(packID: original.id, with: bad)) { error in
+            guard case InterviewPackStoreError.parseFailed(let diagnostics) = error else { return XCTFail("\(error)") }
+            XCTAssertTrue(diagnostics.contains { $0.code == .missingRequiredSection })
+        }
+        XCTAssertEqual(store.recentPacks(), [original])
+        XCTAssertEqual(makeStore().recentPacks(), [original])
     }
 
     func testFailedLegacyFormatReplaceKeepsExistingPack() throws {

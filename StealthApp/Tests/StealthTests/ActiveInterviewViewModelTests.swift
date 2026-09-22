@@ -72,6 +72,11 @@ final class ActiveInterviewViewModelTests: XCTestCase {
         XCTAssertNil(ActiveInterviewSummary.Status(rawValue: "Ready — Legacy Format"))
     }
 
+    func testNoPackHelperTextReflectsGlobalMatrixFallbackNotLegacyRuntime() {
+        XCTAssertTrue(ActiveInterviewSummary.noPackHelperText.contains("global verified Matrix"))
+        XCTAssertFalse(ActiveInterviewSummary.noPackHelperText.lowercased().contains("legacy runtime"))
+    }
+
     func testInvalidImportPreservesCurrentActivePack() throws {
         let store = makeStore()
         let model = makeModel(store)
