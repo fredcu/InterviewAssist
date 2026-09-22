@@ -129,8 +129,8 @@ Never invent experience, systems, employers, metrics, or authority.
 
 ### Deep-Dive Incident / Defect Examples
 1. **Serial-number truncation defect:** Salesforce target field length truncated serial numbers passed from Pronto, causing field-swap and warranty registration failures. Fred traced the mismatch using JSON transaction payload logs, diagnosed the field-length limit, prepared a repair list of affected records, and validated the fix after developers expanded the field.
-2. **Negative-stock defect:** A repeatable sequence where a field technician installed different product models on the same day caused negative inventory in the system. Fred reproduced the defect, documented the inventory impact, and validated the development fix.
-3. **Stocktake P0 incident:** Before an annual stocktake, an ERP transaction lock prevented users from issuing and closing inventory transactions. Fred did not resolve the backend lock code or perform the technical fix. He recommended immediate P0 escalation, supported management's decision to postpone the stocktake, and instituted paper tracking for urgent dispatches. After the technical fix, he worked with Supply Chain, Finance, and C&I to validate affected transactions and inventory state. This supported delaying the stocktake by about two days so it could proceed on reliable, auditable data.
+2. **Negative-stock defect:** A few weeks after the Pronto/Salesforce go-live, some technician stock locations showed unexpected negative balances for machine items. Fred analysed Pronto transaction history by technician, item, date, and transaction type rather than simply adjusting inventory. Normal single-machine installations processed correctly, but when the same technician installed two different machine models on the same day, the wrong stock-issue transactions were generated. Fred documented the repeatable pattern and business risk to IT. IT corrected the Salesforce-side logic; Fred reran the scenarios, checked transactions and stock balances, and only then were affected balances corrected through the proper approval process.
+3. **Stocktake P0 incident:** During a stocktake period, a critical ERP issue affected inventory transactions and created a risk that the system position would not be reliable for the count. Fred assessed the operational/inventory impact and recommended immediate P0 escalation rather than allowing informal workarounds to undermine stock integrity. He supported management's decision to postpone the stocktake, tightly controlled critical movements, and used temporary paper tracking for urgent dispatches while the system was unresolved. After the technical fix, he worked with Supply Chain, Finance, and C&I to validate affected transactions and balances before the stocktake position was accepted. The stocktake was delayed by about two days so it could proceed on reliable, auditable data.
 
 ### Boundaries & Constraints
 - **Not overall ERP project lead:** Fred was the business-side Supply Chain UAT owner and sole Supply Chain representative for his workstream, not the overall ERP project lead or overall UAT program lead.
@@ -148,7 +148,7 @@ Never invent experience, systems, employers, metrics, or authority.
 ### Core Evidence
 - Owned item-master creation and maintenance within Supply Chain scope.
 - Maintained ~150 active manufactured item BOMs and ~2,000 kit configurations with Salesforce synchronization.
-- **Controlled kit change project:** Handled 147 item-code changes and 294 BOM updates. Developed a Python automation script: built and validated in ~1 day, executed in ~30 minutes vs ~1 week manual estimate, followed by data extraction and reconciliation.
+- **Controlled kit change project:** A component SKU used across kit items had to be replaced by a new factory-produced SKU. Because Pronto and Salesforce BOMs were not synchronised, the controlled removal/addition had to be repeated in both systems. Around 147 kit items meant roughly 294 BOM updates. Fred built a Python browser-automation script for the controlled user-interface steps, then independently extracted BOM data from both systems and reconciled the result. Work estimated at about three days manually was completed in about 30 minutes after the script was built and validated.
 - **Replenishment decision-support application:** Built an operational decision-support tool using React, FastAPI (Python), SQLite, and Pronto ODBC. Provided overnight database refresh, daily state-level inventory exception alerts, and calculated net supply exposure and projected shortages, saving up to half a day of manual preparation weekly.
 - **Analytics:** Constructed multi-table SQL queries connecting directly to Pronto ERP via ODBC for raw-data extraction; downstream analysis was mainly performed in Excel and Power Query.
 - **Power BI:** Built Power BI data models and relationships using ODBC and Excel/CSV and created supporting visuals and report pages; Power BI was used mainly for one-off and ad-hoc analysis, and selected models were retained/refreshed where useful for downstream analysis.
@@ -166,11 +166,12 @@ Never invent experience, systems, employers, metrics, or authority.
 ### Core Evidence
 - Coordinated international sea-freight and domestic freight movements.
 - Integrated pallet dimensions, container cube utilization, supplier cut-off dates, and transit times into PO planning.
-- Conducted freight variance analysis across multiple months of invoices, identifying courier service-level discrepancies and shipment fragmentation drivers, resulting in operational recommendations.
+- **Freight budget variance / corrective action:** When FP&A raised that about six months into the year freight spend was already close to the full-year budget, Fred matched freight/forwarder invoices to shipments and customer orders and analysed carrier, service type, and dispatch pattern. Two main drivers were identified: inappropriate courier/freight-service selection in NSW during the first part of the period, and fragmented WA shipments being sent too frequently rather than consolidated. Fred explained the operational causes to Finance, documented an SOP for courier/service selection, moved WA toward consolidated dispatch cycles, and created a monthly freight-analysis file so unusual movements could be identified earlier.
 - Worked with national 3PL providers and domestic carriers.
 
 ### Boundaries & Constraints
 - Do not claim technical EDI or API integration build ownership for 3PL/freight systems.
+- **Freight variance savings boundary:** Do not quote or invent a savings amount for the freight-budget variance review because no formally validated saving was calculated for that review.
 
 ---
 
@@ -184,3 +185,100 @@ Never invent experience, systems, employers, metrics, or authority.
 ### Boundaries & Constraints
 - At Culligan, Fred coordinated planning activity but did **not** have formal line management / HR reporting authority over the demand planning team.
 - UFIDA experience is valid historical software test automation, not recent commercial software engineering ownership.
+
+
+---
+
+## 9. Verified Behavioural Story Library — Warehouse / Operations
+
+All stories in this section were explicitly confirmed by Fred as real events. They are **VERIFIED personal evidence**, not Unverified Reference content. Use one story at a time for specific past-example questions; do not merge separate events into a synthetic STAR.
+
+### Story 1 — Safety + Competing Operational Priorities
+**Capabilities:** Display Resilience and Courage | Deliver Results | Safety | Plan and Prioritise
+
+- In the NSW warehouse, a container was being unloaded while customer orders still had to dispatch and technicians were waiting at the dock for parts for next-day installation and maintenance work.
+- Some technicians entered without high-vis and moved into an active forklift aisle. Fred stopped the conflicting aisle, moved the technicians back behind the yellow line to the designated dock waiting area, and enforced high-vis / warehouse-control requirements.
+- He separated the work: one forklift and one aisle stayed dedicated to unloading; the warehouse team picked critical technician stock for dock handover; two non-urgent customer orders moved to the next wave.
+- Fred told Service exactly what would still leave on time and what would be about 30 minutes later.
+- **Result:** The container was unloaded safely, critical technician stock left, and customer orders were completed that afternoon. Peak-period rules were formalised afterwards and the NSW Service Manager reinforced them at a toolbox meeting.
+- **Boundary:** This was a warehouse-safety example, not rail-site or heavy-industry experience.
+
+### Story 2 — Resource Allocation + Team Development
+**Capabilities:** Optimise Business Outcomes | Deliver Results | Manage and Develop People
+
+- At Phonix Holdings, the warehouse team had two permanent staff plus one casual. On a day when one permanent employee was absent, a container still had to be unloaded and normal customer dispatch still had to continue.
+- Fred allocated work by capability, operational risk, and where each person added the most value: the casual unloaded cartons and built pallets; the remaining permanent employee handled picking, packing, and dispatch; Fred operated the forklift and moved inbound pallets into the receiving area.
+- Once the urgent physical work was under control, Fred trained the permanent employee to complete system receiving correctly, including checking the delivery, receiving the stock, and putting it away.
+- **Result:** The unload, dispatch, and receiving were all completed the same day. The employee could later handle receiving with Fred's review, improving future short-staffed coverage.
+
+### Story 3 — Stakeholder Conflict + Limited Inventory
+**Capabilities:** Commit to Customer Service | Influence and Negotiate | Work Collaboratively
+
+- In the NSW warehouse, Service technicians and Sales both needed the same limited SKUs on the same afternoon, so both sides could not be satisfied in full.
+- Fred stopped ad-hoc queue-jumping and put the requirements onto one list: confirmed next-day service jobs, already-promised customer dispatches, and work that could reasonably move.
+- He prioritised by customer impact rather than department. Service received what was actually needed for confirmed jobs rather than excess technician stock; Sales shipped what could be fulfilled with a clear balance date.
+- Fred communicated the allocation directly to the Service Coordinator and Sales so the warehouse team was not caught between conflicting instructions.
+- **Result:** Critical service jobs were covered and committed customer orders also went out.
+- Afterwards, the affected SKUs were reviewed with the Head of Sales, National Service Manager, and Supply Chain Manager; selected PO quantities were increased by about 5% for spare coverage, with Finance advised of the expected inventory-value impact and reason.
+
+### Story 4 — Warehouse Continuous Improvement + Technology
+**Capabilities:** Technology | Continuous Improvement | Deliver Results | Customer Service
+
+- In the NSW warehouse, a customer-order backlog was building. Fred observed that the ERP workload view was mainly by customer order, so staff effectively picked one order at a time and repeatedly walked back to the same stock locations.
+- Fred used ODBC to extract open customer orders into Excel and reorganised the view by SKU while retaining customer-order references, creating a simple batch-picking view.
+- On one paper-cups peak, open orders together required about two pallets of the same SKU, so the pallets were moved directly to the packing area and quantities were allocated there.
+- **Result:** Daily order throughput increased from about 50 to about 80 orders and the backlog was worked through much faster with less repeated warehouse travel.
+- **Boundary:** This was a practical ODBC/Excel workflow improvement, not ERP/WMS configuration or a coded WMS implementation.
+
+### Story 5 — Negative Stock Defect + Root Cause
+**Capabilities:** Think and Solve Problems | Demonstrate Accountability | Technology
+
+- A few weeks after the Pronto/Salesforce go-live, some technician stock locations showed unexpected negative balances for machine items.
+- Fred analysed Pronto transaction history by technician, item, date, and transaction type rather than simply adjusting inventory.
+- Single-machine installations processed correctly, but when the same technician installed two different machine models on the same day, the wrong stock-issue transactions were generated.
+- Fred documented the repeatable pattern and business risk to IT. IT corrected the Salesforce-side logic.
+- Fred reran the scenarios, checked transaction history and stock balances, and only after the root cause was fixed were affected balances corrected through the proper approval process.
+- **Boundary:** Fred did not code the software fix; he owned business-side analysis, reproduction, impact documentation, retesting, and inventory validation.
+
+### Story 6 — ERP Change + Training + Hypercare
+**Capabilities:** Technology | Manage Reform and Change | Communicate Effectively | Deliver Results
+
+- During the IFS-to-Pronto 720 plus Salesforce migration, Fred was the Supply Chain business representative in the UAT team.
+- He designed and ran end-to-end operational scenarios covering customer orders, stock transfers, warehouse movements, serial-controlled items, service transactions, purchasing, inventory, and relevant BOM/manufacturing workflows.
+- He checked migrated Supply Chain master data, raised defects with operational impact, supported SOPs, and provided practical warehouse-user training.
+- After the September 2024 go-live, Fred remained closely involved for about 2–3 weeks of hypercare, helping assess operational impact, prioritise issues, retest fixes, and confirm closure.
+- More than 50 implementation/hypercare issues were tracked, clarified, retested, and validated.
+- **Boundary:** Fred was the business-side Supply Chain UAT owner/representative, not the overall ERP project lead and not the technical owner of migration loads or coded fixes.
+
+### Story 7 — Freight Variance + Financial Control
+**Capabilities:** Finance | Optimise Business Outcomes | Continuous Improvement | Problem Solving
+
+- FP&A raised that about six months into the year, freight spend was already close to the full-year budget.
+- Fred matched freight/forwarder invoices back to shipments and customer orders and analysed carrier, service type, and dispatch pattern.
+- Two main drivers emerged: inappropriate courier/freight-service selection in NSW during the first part of the period, and fragmented WA shipments being sent too frequently rather than consolidated.
+- Fred explained the operational causes to Finance, documented an SOP for courier/service selection, moved WA toward consolidated dispatch cycles, and created a monthly freight-analysis file.
+- **Boundary:** Do not quote a savings figure for this variance review because no formally validated saving was calculated.
+
+### Story 8 — Stocktake Integrity + P0 Escalation
+**Capabilities:** Inventory Accuracy | Audit Control | Resilience | Accountability
+
+- During a stocktake period, a critical ERP issue affected inventory transactions and created a risk that the system position would not be reliable for the count.
+- Fred assessed the operational/inventory impact and recommended immediate P0 escalation rather than allowing informal workarounds to undermine stock integrity.
+- He supported postponing the stocktake, tightly controlled critical movements, and used temporary paper tracking for urgent dispatches while the system was unresolved.
+- After the technical fix, Fred worked with Supply Chain, Finance, and C&I to validate affected transactions and balances before the stocktake position was accepted.
+- **Result:** The stocktake was delayed by about two days and then proceeded on reliable, auditable data.
+- **Boundary:** Fred did not resolve the backend lock code or perform the technical fix.
+
+### Reserve Story — 147 Kit Items / 294 BOM Updates
+**Capabilities:** Technology | Automation | Continuous Improvement | Data Validation
+
+- A component SKU used across kit items had to be replaced by a new factory-produced SKU.
+- Pronto and Salesforce BOMs were not synchronised, so the same controlled removal/addition had to be repeated in both systems.
+- Fred built a Python browser-automation script to perform the controlled user-interface steps, then independently extracted BOM data from both systems and compared the results.
+- Around 147 kit items meant roughly 294 BOM updates.
+- **Result:** Work estimated at about three days manually was completed in about 30 minutes after the script was built and validated, with reconciliation confirming consistency.
+- **Boundary:** This was operational automation and validation, not backend ERP development, database administration, or commercial software engineering.
+
+### Role-Transfer Boundary — Rail / Heavy Industry
+- Fred has **no direct rail or heavy-industry experience** and must not claim previous work in rail, rolling stock, or fleet maintenance.
+- Transferable framing may use verified warehouse leadership, material availability, inventory accuracy, traceability, stakeholder coordination, systems/UAT, and safety discipline.
