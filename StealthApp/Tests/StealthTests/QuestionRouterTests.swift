@@ -82,6 +82,21 @@ final class QuestionRouterTests: XCTestCase {
         XCTAssertTrue(route.primary == .hypothetical || route.primary == .scenario)
     }
 
+    func testSafetyDeliveryConflictRoutesScenario() {
+        let prompts = [
+            "What would you do if production pressure conflicted with a safety requirement?",
+            "How would you handle production pressure when a safety control cannot be bypassed?"
+        ]
+
+        for prompt in prompts {
+            XCTAssertEqual(
+                router.classify(prompt).primary,
+                .scenario,
+                "Safety-versus-delivery prompt '\(prompt)' should route to scenario"
+            )
+        }
+    }
+
     func testOpenEndedRoute() {
         let text = "Tell me about yourself."
         let route = router.classify(text)
