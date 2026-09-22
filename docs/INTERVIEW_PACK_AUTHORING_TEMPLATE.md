@@ -109,7 +109,7 @@ Each question block contains:
 
 This section contains only **generic / low-specificity questions** whose wording could otherwise match many specific Q blocks.
 
-Runtime broad-question search is restricted to this section.
+Runtime searches this section only after `Questions` has no sufficiently strong match. Broad Questions is therefore the prepared fallback layer before PACK_MISS / LLM fallback.
 
 Each broad block uses the same shape as a normal question block.
 
@@ -209,10 +209,10 @@ Before returning a FINAL pack, verify:
 3. Every follow-up belongs to exactly one parent block and uses that parent's ID namespace.
 4. Follow-ups are never globally reused across unrelated questions.
 5. Normal live search never searches STAR Library directly.
-6. Specific questions search only `Questions`.
-7. Broad questions search only `Broad Questions`.
+6. Every new full question searches `Questions` first.
+7. If no Q clears the Questions threshold/margin, search `Broad Questions`; only then may runtime return PACK_MISS.
 8. Technical/system/scenario questions belong in `Questions`, not a separate Quick Answers section.
-9. Broad approach questions belong in `Broad Questions`, not a separate Quick Answers section.
+9. Generic/low-specificity and broad approach questions belong in `Broad Questions`, not a separate Quick Answers section.
 10. One behavioural answer = one verified event. Never blend STAR stories.
 11. `Primary evidence` may reference STAR Library, but STAR Library is supporting evidence only.
 12. Possible phrasings should cover realistic alternate interviewer wording, including short and natural variants.
