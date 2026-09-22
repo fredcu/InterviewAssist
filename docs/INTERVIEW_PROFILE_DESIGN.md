@@ -627,16 +627,17 @@ INTERVIEW NOTES — ROLE/PANEL CONTEXT, NOT PERSONAL EVIDENCE
 
 ### 12.1 Runtime context policy
 
-To minimize tokens:
+To minimize tokens while allowing interview-specific delivery guidance:
 
 - Company + Role header may be included for every reply when a profile is active.
+- `interviewNotes` may also be included for every active-profile reply when the user uses them for compact panel/answer guidance such as response timing, STAR structure, or KPI memory cues. They remain role/panel context only and are never personal evidence.
 - Full compact `roleContextLines` should be included for:
   - openEnded;
   - hypothetical;
   - scenario;
   - factualBackground when useful;
   - no-match fallback.
-- For direct personalExperience / gapBridge / behavioural questions with strong retrieval, omit the longer role-context lines unless needed.
+- For direct personalExperience / gapBridge / behavioural questions with strong retrieval, omit the longer role-context lines unless needed; compact Interview Notes may remain.
 - Never exceed the runtime role-context cap.
 
 The exact implementation may centralize this decision in PromptBuilder.
@@ -653,6 +654,7 @@ Use it only to choose emphasis, ordering, and future-role framing.
 Never convert a JD requirement or role description into Fred's personal experience.
 For broad introduction/fit questions, lead with the verified experience most relevant to the active role.
 For specific questions, the current question and verified evidence remain primary.
+INTERVIEW NOTES are role/panel-side context, not personal evidence. They may override only default presentation choices such as answer timing, STAR structure, or concision; they never override verified evidence or boundaries.
 ```
 
 Keep the rest of the existing compact Answer Policy intact.
@@ -662,7 +664,8 @@ Keep the rest of the existing compact Answer Policy intact.
 Optional but recommended:
 
 - normal answers remain about 25–45 seconds;
-- broad introduction/background answers may target about 45–60 seconds.
+- broad introduction/background answers may target about 45–60 seconds;
+- an active profile may deliberately request a different interview-specific presentation target in `interviewNotes` (for example 60–90 seconds for behavioural STAR answers).
 
 Do not add verbose role summaries to every answer.
 

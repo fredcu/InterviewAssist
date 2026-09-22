@@ -121,20 +121,25 @@
         "erp transformation",
         "system rollout",
         "system transition",
-        "system testing"
+        "system testing",
+        "major system or process change",
+        "trained a team through change",
+        "implementing new technology",
+        "erp migration experience"
       ],
       "evidence": [
         "Sole Supply Chain UAT representative for the 2019 TSM-to-IFS migration, with subsequent warehouse user training.",
         "Sole Supply Chain representative in a six-person UAT team for the 2022 to September 2024 IFS-to-Pronto 720 plus Salesforce transformation leading to September 2024 go-live.",
-        "Supported operational and UAT validation for the 2025 Pronto 720 to Pronto Xi upgrade.",
-        "Designed and planned Supply Chain-side UAT coverage across purchasing, inventory, warehouse, and relevant BOM/manufacturing workflows.",
-        "Validated end-to-end Supply Chain business processes and integrations from the business side.",
-        "Tracked, clarified, retested, and validated 50+ implementation and hypercare issues, assessing operational impact.",
-        "Prepared and performed business-side validation of migrated Supply Chain master data across item master, suppliers, BOMs, kits, inventory balances, open POs, pricing, and locations.",
-        "Supported SOP preparation and user training.",
-        "Supported approximately 2–3 weeks of post-go-live hypercare."
+        "Designed and ran end-to-end operational scenarios covering customer orders, stock transfers, warehouse movements, serial-controlled items, service transactions, purchasing, inventory, and relevant BOM/manufacturing workflows.",
+        "Checked migrated Supply Chain master data and raised defects with their operational impact clearly documented.",
+        "Supported SOP preparation and practical warehouse-user training based on real day-to-day tasks.",
+        "Stayed closely involved for about two to three weeks of post-go-live hypercare, helping assess operational impact, prioritise issues, retest fixes, and confirm closure.",
+        "Tracked, clarified, retested, and validated more than 50 implementation and hypercare issues.",
+        "Supported operational and UAT validation for the 2025 Pronto 720 to Pronto Xi upgrade."
       ],
-      "outcomes": [],
+      "outcomes": [
+        "Helped make sure the new process worked operationally for Supply Chain and warehouse users, not only technically, through realistic UAT, user preparation, and hypercare."
+      ],
       "boundaries": [
         "Not the overall ERP project lead: Fred was the business-side Supply Chain UAT owner and sole Supply Chain representative for his workstream, not the overall ERP project lead or overall UAT program lead.",
         "Never describe the program as IFS to Pronto Xi; it was IFS to Pronto 720, followed by a later upgrade to Pronto Xi.",
@@ -199,27 +204,40 @@
         "inventory defect",
         "transaction bug",
         "reproduction",
-        "troubleshooting"
+        "troubleshooting",
+        "salesforce",
+        "pronto",
+        "root cause",
+        "technician stock",
+        "multi-model installation"
       ],
       "aliases": [
         "negative inventory",
         "stock anomaly",
-        "transaction error"
+        "transaction error",
+        "two different machine models",
+        "technician negative stock",
+        "root cause before adjustment",
+        "difficult operational problem",
+        "stock discrepancy investigation",
+        "system issue affecting inventory",
+        "root cause analysis"
       ],
       "evidence": [
-        "Uncovered a recurring inventory defect where certain technician transaction sequences resulted in negative stock balances.",
-        "Reproduced the exact failure sequence involving one technician installing different product models on the same day.",
-        "Documented the operational and inventory accounting impact for IT and external developers.",
-        "Retested and verified the logic fix across multi-scenario test batches."
+        "A few weeks after the Pronto and Salesforce go-live, unexpected negative balances appeared in some technician stock locations for machine items.",
+        "Analysed Pronto transaction history by technician, item, date, and transaction type instead of immediately adjusting inventory.",
+        "Normal single-machine installations processed correctly, but when the same technician installed two different machine models on the same day, the wrong stock-issue transactions were generated.",
+        "Documented the repeatable pattern and the business risks, including inaccurate available stock, poor replenishment decisions, and the risk of hiding a real shortage.",
+        "IT corrected the Salesforce-side logic; reran the same scenarios and checked both transaction history and stock balances before affected inventory was corrected through the proper approval process."
       ],
       "outcomes": [
-        "Eliminated the negative stock anomaly and protected inventory ledger integrity."
+        "Identified and validated the root cause before stock correction, allowing the logic defect to be fixed and affected balances to be corrected through the controlled process."
       ],
       "boundaries": [
-        "Did not code the software fix; discovered, reproduced, documented impact, and validated the fix."
+        "Did not code the software fix. Fred performed business-side transaction analysis, defect reproduction, impact documentation, retesting, and stock validation."
       ],
       "bridges": [
-        "Demonstrates persistence in defect reproduction and deep understanding of inventory transaction logic."
+        "Demonstrates disciplined root-cause analysis: understand the transaction pattern before correcting the inventory symptom."
       ],
       "priority": 85
     },
@@ -237,27 +255,36 @@
         "escalation",
         "critical bug",
         "reconciliation",
-        "stocktake"
+        "stocktake",
+        "audit integrity",
+        "inventory integrity",
+        "cut off",
+        "opening balance"
       ],
       "aliases": [
         "stocktake blockage",
         "transaction lock",
-        "emergency workaround"
+        "emergency workaround",
+        "protect stocktake integrity",
+        "auditable inventory position",
+        "unreliable count",
+        "protected inventory accuracy or audit integrity",
+        "operational issue to escalate"
       ],
       "evidence": [
-        "Encountered a critical ERP system lock immediately prior to an annual stocktake where users could not issue or close inventory transactions.",
-        "Recommended immediate P0 incident escalation and supported management decision to postpone the stocktake.",
-        "Established a temporary manual paper tracking process for critical urgent customer dispatches during the system lock.",
-        "After the technical fix, worked with Supply Chain, Finance, and C&I to validate affected transactions and inventory state."
+        "During a stocktake period, a critical ERP issue affected inventory transactions and created a risk that the system position would not be reliable for the count.",
+        "Assessed the operational and inventory impact and recommended immediate P0 escalation rather than allowing informal workarounds to undermine stock integrity.",
+        "Supported management's decision to postpone the stocktake and tightly controlled critical movements; urgent dispatches were recorded through a temporary paper process while the system issue was unresolved.",
+        "After the technical fix, worked with Supply Chain, Finance, and C&I to validate affected transactions and balances before the stocktake position was accepted."
       ],
       "outcomes": [
-        "Supported delaying the stocktake by about two days so it could proceed on reliable, auditable data."
+        "Supported delaying the stocktake by about two days so it could proceed against reliable, auditable inventory data rather than an unresolved system position."
       ],
       "boundaries": [
-        "Did not resolve the backend lock code or perform the technical fix. Recommended immediate P0 escalation; managed the operational contingency and participated in post-fix validation and reconciliation."
+        "Did not resolve the backend lock code or perform the technical fix. Fred assessed operational impact, recommended P0 escalation, supported the operational contingency, and participated in post-fix validation and reconciliation."
       ],
       "bridges": [
-        "High-stakes incident management and pragmatic operational contingency planning under pressure."
+        "Demonstrates accountability under pressure: protect an auditable inventory position before meeting an arbitrary timetable."
       ],
       "priority": 85
     },
@@ -687,8 +714,222 @@
       "priority": 95
     },
     {
+      "id": "warehouse.safety-priorities",
+      "title": "Safety First Under Competing Warehouse Priorities",
+      "category": "warehouse",
+      "questionTypes": [
+        "behavioural",
+        "personalExperience",
+        "scenario",
+        "hypothetical"
+      ],
+      "topics": [
+        "safety",
+        "whs",
+        "competing priorities",
+        "high pressure",
+        "prioritisation",
+        "forklift",
+        "high vis",
+        "container unloading",
+        "loading dock",
+        "service delivery",
+        "warehouse safety",
+        "production pressure"
+      ],
+      "aliases": [
+        "put safety first",
+        "maintaining safety and service",
+        "multiple urgent demands",
+        "deadline versus safety",
+        "unsafe activity",
+        "busy warehouse",
+        "competing operational priorities",
+        "safety under pressure",
+        "managed competing priorities while maintaining safety and service delivery",
+        "competing priorities while maintaining safety",
+        "production pressure conflicted with a safety requirement",
+        "bypass a safety control to meet a deadline",
+        "balance safety and delivery"
+      ],
+      "evidence": [
+        "In the NSW warehouse during a busy afternoon, a container was being unloaded while customer orders still had to dispatch and technicians were waiting at the dock for parts for next-day installation and maintenance work.",
+        "Some technicians entered the warehouse without high-vis and moved into an active forklift aisle. Fred stopped the conflicting aisle immediately, moved them back behind the yellow line to the designated dock waiting area, and enforced high-vis and warehouse-control requirements.",
+        "Separated the work so one forklift and one aisle stayed dedicated to unloading; the warehouse team picked critical technician stock for dock handover; two non-urgent customer orders moved to the next wave.",
+        "Told Service exactly what would still leave on time and what would be about 30 minutes later."
+      ],
+      "outcomes": [
+        "The container was unloaded safely, critical technician stock left, and customer orders were completed that afternoon.",
+        "Peak-period rules were formalised afterwards and the NSW Service Manager reinforced them with technicians at a toolbox meeting."
+      ],
+      "boundaries": [
+        "This is a verified warehouse-safety example, not rail-site or heavy-industry experience."
+      ],
+      "bridges": [
+        "Demonstrates calm safety judgement, plan-and-prioritise discipline, and practical recovery of service delivery after controlling the risk."
+      ],
+      "priority": 98
+    },
+    {
+      "id": "warehouse.resource-allocation",
+      "title": "Short-Staffed Resource Allocation and Cross-Training",
+      "category": "warehouse",
+      "questionTypes": [
+        "behavioural",
+        "personalExperience",
+        "scenario",
+        "hypothetical"
+      ],
+      "topics": [
+        "resource allocation",
+        "limited resources",
+        "short staffed",
+        "staffing",
+        "workload planning",
+        "team development",
+        "cross training",
+        "container unloading",
+        "dispatch",
+        "forklift",
+        "receiving"
+      ],
+      "aliases": [
+        "manage workload when short staffed",
+        "allocate people",
+        "limited staff",
+        "team capability",
+        "develop team coverage",
+        "cross train employee",
+        "deliver with limited resources",
+        "limited resources but still had to deliver",
+        "allocate people when short staffed",
+        "manage workload planning",
+        "develop team capability"
+      ],
+      "evidence": [
+        "At Phonix Holdings, the warehouse team consisted of two permanent staff plus one casual; on a day when one permanent employee was absent, a container still had to be unloaded while normal customer dispatch continued.",
+        "Allocated work by capability, operational risk, and where each person added the most value: the casual unloaded cartons and built pallets, the remaining permanent employee handled picking, packing, and dispatch, and Fred operated the forklift and moved inbound pallets into the receiving area.",
+        "Once the urgent physical work was under control, Fred worked with the permanent employee to complete system receiving and trained him to check the delivery, receive stock correctly, and put it away rather than leaving the transaction until the next day."
+      ],
+      "outcomes": [
+        "The container was unloaded, customer dispatch continued, and receiving was completed the same day.",
+        "The permanent employee could later handle receiving with Fred's review, improving team coverage for future short-staffed periods."
+      ],
+      "boundaries": [],
+      "bridges": [
+        "Demonstrates resource allocation by skill and risk while using the pressure event to build future team capability."
+      ],
+      "priority": 95
+    },
+    {
+      "id": "warehouse.stakeholder-allocation",
+      "title": "Limited Stock Allocation Across Service and Sales",
+      "category": "warehouse",
+      "questionTypes": [
+        "behavioural",
+        "personalExperience",
+        "scenario",
+        "hypothetical"
+      ],
+      "topics": [
+        "stakeholder conflict",
+        "limited inventory",
+        "limited stock",
+        "scarce stock",
+        "service",
+        "sales",
+        "customer impact",
+        "negotiation",
+        "influence",
+        "competing priorities",
+        "stock allocation",
+        "material shortage"
+      ],
+      "aliases": [
+        "conflicting stakeholders",
+        "service versus sales",
+        "allocate scarce stock",
+        "different stakeholder priorities",
+        "balance customer needs",
+        "queue jumping",
+        "multiple teams need same part",
+        "critical material shortage",
+        "managed stakeholders with conflicting priorities",
+        "stakeholders with conflicting priorities",
+        "allocating limited stock",
+        "critical material was not available",
+        "multiple teams need the same critical part"
+      ],
+      "evidence": [
+        "In the NSW warehouse, Service technicians and Sales both needed the same limited SKUs on the same afternoon, so both requirements could not be satisfied in full.",
+        "Stopped ad-hoc queue-jumping and put the requirements onto one list: confirmed next-day service jobs, already-promised customer dispatches, and work that could reasonably move.",
+        "Prioritised by customer impact rather than department. Service received what was actually required for confirmed jobs rather than excess technician stock, while Sales shipped what could be fulfilled with a clear balance date.",
+        "Communicated the allocation directly to the Service Coordinator and Sales so the warehouse team was not caught between conflicting instructions."
+      ],
+      "outcomes": [
+        "Critical service jobs were covered and committed customer orders also went out.",
+        "The affected SKUs were then reviewed with the Head of Sales, National Service Manager, and Supply Chain Manager; selected PO quantities were increased by about 5% for spare coverage, with Finance advised of the expected inventory-value impact and reason."
+      ],
+      "boundaries": [],
+      "bridges": [
+        "Demonstrates fact-based influence and negotiation: use transparent customer-impact criteria instead of departmental priority or whoever asks first."
+      ],
+      "priority": 97
+    },
+    {
+      "id": "warehouse.batch-picking",
+      "title": "ODBC / Excel Batch-Picking Process Improvement",
+      "category": "warehouse",
+      "questionTypes": [
+        "behavioural",
+        "personalExperience"
+      ],
+      "topics": [
+        "continuous improvement",
+        "warehouse improvement",
+        "process improvement",
+        "productivity",
+        "batch picking",
+        "picking efficiency",
+        "backlog",
+        "odbc",
+        "excel",
+        "technology",
+        "warehouse flow",
+        "order throughput"
+      ],
+      "aliases": [
+        "improve warehouse productivity",
+        "picking process improvement",
+        "use technology to improve warehouse",
+        "customer order backlog",
+        "batch pick",
+        "reduce warehouse travel",
+        "50 to 80 orders",
+        "warehouse process improvement",
+        "continuous improvement in a warehouse",
+        "technology to improve warehouse performance",
+        "improving productivity"
+      ],
+      "evidence": [
+        "In the NSW warehouse, a customer-order backlog was building and the ERP workload view was mainly organised by customer order, so staff effectively picked one order at a time and repeatedly walked back to the same stock locations.",
+        "Used ODBC to extract open customer orders into Excel and reorganised the view by SKU while retaining the customer-order references, creating a simple batch-picking view.",
+        "On one paper-cups peak, open orders together required about two pallets of the same SKU, so the pallets were moved directly to the packing area and quantities were allocated there rather than repeatedly walking back to the stock location."
+      ],
+      "outcomes": [
+        "Daily order throughput increased from about 50 orders to about 80 orders and the backlog was worked through faster with much less repeated warehouse travel."
+      ],
+      "boundaries": [
+        "This was a practical ODBC/Excel workflow improvement; do not present it as ERP/WMS software configuration, system implementation, or a coded WMS change."
+      ],
+      "bridges": [
+        "Demonstrates observing workflow before blaming people, then choosing a simple technology-enabled process change with a measurable operational result."
+      ],
+      "priority": 96
+    },
+    {
       "id": "automation.bom-kit",
-      "title": "BOM and Kit Python Automation Project",
+      "title": "147 Kit Items / 294 BOM Updates Automation",
       "category": "automation",
       "questionTypes": [
         "personalExperience",
@@ -701,29 +942,39 @@
         "kit",
         "script",
         "master data",
-        "item code"
+        "item code",
+        "browser automation",
+        "pronto bom",
+        "salesforce bom",
+        "controlled change",
+        "data reconciliation"
       ],
       "aliases": [
         "python script",
         "bom automation",
         "kit updates",
-        "mass update"
+        "mass update",
+        "147 kit items",
+        "294 bom updates",
+        "three days manual",
+        "automation efficiency"
       ],
       "evidence": [
-        "Maintained ~150 active manufactured item BOMs and ~2,000 kit configurations aligned with Salesforce.",
-        "Executed a major controlled engineering change requiring 147 item-code changes and 294 BOM updates.",
-        "Developed a custom Python automation script to automate the updates.",
-        "Built and validated the script in approximately one day; executed the 294 BOM updates in roughly 30 minutes versus an estimated full week of manual entry.",
-        "Extracted post-update data to perform reconciliation and verification against source master data."
+        "A component SKU used across kit items had to be replaced by a new factory-produced SKU.",
+        "Pronto and Salesforce BOMs were not synchronised, so the same controlled removal/addition had to be completed in both systems.",
+        "Built a Python browser-automation script to perform the controlled user-interface update steps.",
+        "Independently extracted BOM data from both systems after execution and compared the results for consistency.",
+        "Around 147 kit items required roughly 294 BOM updates across Pronto and Salesforce.",
+        "Work estimated at about three days manually was completed in about 30 minutes after the script was built and validated."
       ],
       "outcomes": [
-        "Saved approximately one week of manual data entry and reduced manual-entry effort and transcription risk across 294 BOMs."
+        "Completed roughly 294 controlled BOM updates in about 30 minutes instead of about three days of manual work, with post-update reconciliation confirming consistency."
       ],
       "boundaries": [
-        "Developed operational automation scripts for Supply Chain data maintenance; not commercial software engineering."
+        "This was a Supply Chain operational automation for controlled user-interface updates and validation, not backend ERP development, database administration, or commercial software engineering."
       ],
       "bridges": [
-        "Combines deep supply-chain domain knowledge with pragmatic programming to solve operational bottlenecks."
+        "Combines supply-chain domain knowledge, pragmatic Python automation, and independent post-change validation to reduce repetitive work without weakening control."
       ],
       "priority": 90
     },
@@ -824,28 +1075,45 @@
         "3pl",
         "carrier",
         "freight analysis",
-        "variance"
+        "variance",
+        "financial control",
+        "budget variance",
+        "corrective action",
+        "courier selection",
+        "shipment consolidation",
+        "wa dispatch"
       ],
       "aliases": [
         "shipping",
         "freight management",
         "transport",
-        "freight reduction"
+        "freight reduction",
+        "freight budget",
+        "freight spend variance",
+        "cost control",
+        "financial corrective action",
+        "financial or performance information to take corrective action",
+        "cost variance investigation",
+        "control warehouse related costs",
+        "financial problem analysis"
       ],
       "evidence": [
         "Coordinated international sea-freight and domestic freight across interstate warehouse networks and 3PL partners.",
-        "Factored pallet cube utilization, container capacities, and transit schedules into overseas PO planning.",
-        "Conducted in-depth freight variance analysis across multiple months of carrier invoices, identifying service-tier discrepancies and shipment fragmentation drivers.",
-        "Reduced emergency air freight shipments from more than 10 per year to approximately 2 to 3 per year through better exception planning."
+        "When FP&A raised that about six months into the year freight spend was already close to the full-year budget, matched freight and forwarder invoices back to shipments and customer orders and analysed carrier, service type, and dispatch pattern.",
+        "Identified two main operational drivers: inappropriate courier/freight-service selection in NSW during the first part of the period, and fragmented WA shipments being sent too frequently rather than consolidated.",
+        "Explained the operational causes to Finance, documented an SOP for courier/service selection, moved WA toward consolidated dispatch cycles, and created a monthly freight-analysis file so unusual movements could be identified earlier.",
+        "Separately, reduced emergency air freight shipments from more than 10 per year to approximately 2 to 3 per year through better exception planning and earlier PO placement."
       ],
       "outcomes": [
-        "Substantially reduced air freight expenditures and identified actionable carrier billing and dispatch optimizations."
+        "Converted a freight budget concern into specific operational controls: service-selection guidance, more consolidated WA dispatch, and recurring monthly variance visibility.",
+        "Reduced emergency air-freight occurrences from more than 10 per year to approximately 2 to 3 per year through proactive planning."
       ],
       "boundaries": [
-        "Do not claim technical ERP-to-3PL EDI or API integration build ownership."
+        "Do not claim technical ERP-to-3PL EDI or API integration build ownership.",
+        "For the freight-budget variance review, do not quote or invent a savings amount because no formally validated saving was calculated for that review."
       ],
       "bridges": [
-        "Practical freight logistics execution combined with analytical spend control."
+        "Shows financial awareness at warehouse level: trace spend back to operational decisions, correct the process, and create ongoing monitoring."
       ],
       "priority": 85
     },
@@ -1073,6 +1341,40 @@
         "Highlight the rare ability to bridge business operations with technical developers through precise defect reproduction, log tracing, and data validation."
       ],
       "priority": 85
+    },
+    {
+      "id": "boundaries.industry-rail",
+      "title": "Rail and Heavy-Industry Experience Boundary",
+      "category": "boundaries",
+      "questionTypes": [
+        "gapBridge"
+      ],
+      "topics": [
+        "rail experience",
+        "rail industry experience",
+        "railway experience",
+        "heavy industry experience",
+        "rolling stock experience",
+        "fleet maintenance experience"
+      ],
+      "aliases": [
+        "worked in rail",
+        "worked in railway",
+        "rail background",
+        "heavy industry background",
+        "rolling stock background"
+      ],
+      "evidence": [
+        "Verified background includes hands-on warehouse management, inventory control, supply planning, stakeholder coordination, systems/UAT, and safety-focused warehouse operations."
+      ],
+      "outcomes": [],
+      "boundaries": [
+        "No direct rail or heavy-industry experience. Do not claim previous work in rail, rolling stock, or fleet maintenance."
+      ],
+      "bridges": [
+        "Bridge honestly to transferable warehouse leadership, material availability, inventory accuracy, traceability, stakeholder coordination, and safety discipline."
+      ],
+      "priority": 95
     }
   ]
 }
