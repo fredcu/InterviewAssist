@@ -58,6 +58,7 @@ public final class PromptBuilder: Sendable {
         let activeProfilePolicy = hasActiveProfile ? """
 
         - ACTIVE ROLE CONTEXT describes the job, not Fred. Use it only to choose emphasis, ordering, and future-role framing. Never convert a JD requirement or role description into Fred's personal experience. For broad introduction/fit questions, lead with the verified experience most relevant to the active role. For specific questions, the current question and verified evidence remain primary.
+        - INTERVIEW NOTES are also role/panel-side context, never personal evidence. They may include user-confirmed answer-style or timing guidance for this interview. Follow that guidance when it only changes presentation (for example answer length, STAR structure, or concision); it never overrides VERIFIED EVIDENCE, BOUNDARIES, or factual-grounding rules.
         """ : ""
         let phoneModePolicy = audioMode == .phone ? """
 
@@ -100,7 +101,7 @@ public final class PromptBuilder: Sendable {
         - Preserve the object and scope of meaningful sequences and qualifiers: "before arranging the transfer" may become "before arranging delivery", but never "before arranging anything". Keep numbers, dates, systems, locations, roles, and authorities within their verified precision.
         - For a specific past example, use one verified item/event and stop. Never append another case or merge actions, actors, or outcomes from another event. Explicit BOUNDARIES override evidence and all other context.
         - Never invent employer-specific or current external facts that were not supplied.
-        - Use natural, easy-to-say spoken English with short sentences, normally targeting about 25-45 seconds (broad introduction/background answers may target about 45-60 seconds).
+        - Use natural, easy-to-say spoken English with short sentences, normally targeting about 25-45 seconds (broad introduction/background answers may target about 45-60 seconds), unless the active Interview Notes explicitly request a different presentation/timing for this interview.
         - Output only the exact spoken answer — no headings, bullets, labels, STAR labels, quotation marks, preambles or commentary.\(activeProfilePolicy)
         """
     }
@@ -109,14 +110,46 @@ public final class PromptBuilder: Sendable {
     private static let fallbackOnlyItemID = "profile.core"
 
     /// Builds the compact "ACTIVE INTERVIEW ROLE" prompt section for an active Interview
-    /// Profile, or `nil` when no profile is active. Never includes the full JD — only
-    /// Company/Role header plus, for broad/no-match routes, the extractive
-    /// `roleContextLines`/notes the user reviewed and saved. Bounded to `maxRoleContextChars`,
-    /// built line-by-line so the cap can never land mid-label or mid-sentence.
+    /// Profile, or `nil` when no profile is active. Never includes the full JD.
+    ///
+    /// Interview Notes are deliberately available even for strong specific retrievals so a
+    /// profile can carry presentation-only guidance (for example "behavioural answers:
+    /// 60-90 seconds, one STAR"). Long role-context lines remain restricted to broad/no-match
+    /// routes. Notes are still labelled as role/panel context and can never become evidence.
     private func activeRoleSection(context: ActiveInterviewContext?, route: QuestionRoute, retrieved: RetrievedKnowledge) -> String? {
         guard let context else { return nil }
 
-        let text = "ACTIVE INTERVIEW ROLE\nProfile: \(context.profileName)\nCompany: \(context.company)\nRole: \(context.roleTitle)"
+        let header = "ACTIVE INTERVIEW ROLE\nProfile: \(context.profileName)\nCompany: \(context.company)\nRole: \(context.roleTitle)"
+        var result = String(header.prefix(Self.maxRoleContextChars))
+        guard result.count < Self.maxRoleContextChars else { return result }
+
+        func appendSection(label: String, lines: [String]) {
+            guard !lines.isEmpty else { return }
+            let labelText = "\n\n\(label)"
+            guard result.count + labelText.count <= Self.maxRoleContextChars else { return }
+
+            var section = labelText
+            for line in lines {
+                let cleaned = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !cleaned.isEmpty else { continue }
+                let entry = "\n\(cleaned)"
+                guard result.count + section.count + entry.count <= Self.maxRoleContextChars else { break }
+                section += entry
+            }
+            result += section
+        }
+
+        // Notes may contain interview-specific answer timing/structure guidance, so keep
+        // them for every active-profile request, including precise behavioural matches.
+        // Splitting by newline avoids truncating the section label or an individual line.
+        let noteLines = context.interviewNotes
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        appendSection(
+            label: "INTERVIEW NOTES — ROLE/PANEL CONTEXT, NOT PERSONAL EVIDENCE",
+            lines: noteLines
+        )
 
         // Fallback-only means retrieval found nothing beyond the profile.core anchor — a
         // real specific item alongside profile.core (e.g. a direct ERP question that also
@@ -130,30 +163,11 @@ public final class PromptBuilder: Sendable {
             includeFullContext = isFallbackOnly
         }
 
-        guard includeFullContext, text.count < Self.maxRoleContextChars else {
-            return String(text.prefix(Self.maxRoleContextChars))
-        }
-
-        var result = text
-        if !context.roleContextLines.isEmpty {
-            let label = "\n\nROLE CONTEXT — JOB-SIDE INFORMATION, NOT PERSONAL EVIDENCE"
-            if result.count + label.count <= Self.maxRoleContextChars {
-                var section = label
-                for line in context.roleContextLines {
-                    let entry = "\n- \(line)"
-                    guard result.count + section.count + entry.count <= Self.maxRoleContextChars else { break }
-                    section += entry
-                }
-                result += section
-            }
-        }
-
-        let notes = context.interviewNotes.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !notes.isEmpty {
-            let notesSection = "\n\nINTERVIEW NOTES — ROLE/PANEL CONTEXT, NOT PERSONAL EVIDENCE\n\(notes)"
-            if result.count + notesSection.count <= Self.maxRoleContextChars {
-                result += notesSection
-            }
+        if includeFullContext {
+            appendSection(
+                label: "ROLE CONTEXT — JOB-SIDE INFORMATION, NOT PERSONAL EVIDENCE",
+                lines: context.roleContextLines.map { "- \($0)" }
+            )
         }
 
         return result
