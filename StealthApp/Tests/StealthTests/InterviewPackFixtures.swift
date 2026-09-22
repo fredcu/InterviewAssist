@@ -114,6 +114,13 @@ enum InterviewPackFixtures {
     static let productionShape = """
     # Example Rail - Warehouse Manager TFLE
 
+    ## InterviewAssist FINAL Training Pack - 23 Sep 2026
+
+    - Interview: 30-minute panel, three interviewers.
+    - Answer rule: one verified STAR per behavioural answer, 60-90 seconds first.
+    - Official emphasis: safe, reliable material supply for production.
+    - Core strategy: lead with safety, then service, then accuracy.
+
     ## Focus Capability Coverage
 
     | Capability | Evidence |
@@ -158,6 +165,8 @@ enum InterviewPackFixtures {
     All updates were completed and reconciled the same day.
 
     ---
+
+    ## High-Probability Panel Questions
 
     ## Q01. Tell us about yourself and why you are interested in this role.
     **Likely variants:** Walk us through your background. | Why Example Rail? | Why this role?

@@ -35,8 +35,14 @@ final class BehaviouralPrimaryProductionBenchmarkTests: XCTestCase {
         ("Tell me about a time you supported a major ERP implementation or UAT project.", "erp.uat-migration"),
         ("Tell me about a time you managed a difficult supplier transition or exit.", "procurement.supplier-exit"),
         ("Tell me about a time you negotiated a cost reduction with a supplier.", nil),
-        ("Tell me about a time you used automation to improve a manual process.", "automation.bom-kit"),
-        ("Give us an example of managing stakeholders with different priorities or expectations.", "warehouse.stakeholder-allocation"),
+        // Two verified automation stories (bom-kit, replenishment-app) fit equally: abstain
+        // (f82fb49 expectation). Broad picks among prepared items are PACK_BROAD's job, not
+        // the legacy Matrix selector's; a non-automation story must never win on "improve".
+        ("Tell me about a time you used automation to improve a manual process.", nil),
+        // Verified aliases on forecast-core ("managing stakeholders", "stakeholder
+        // expectations", 699cc59) match this wording; the TFLE Q03 wording below selects
+        // stakeholder-allocation.
+        ("Give us an example of managing stakeholders with different priorities or expectations.", "planning.forecast-core"),
         ("Give me an example of a system problem you found.", nil),
         ("Tell me about a time you dealt with an inventory challenge.", nil),
         ("Tell me about a time when you had to respond to an urgent customer requirement.", nil),

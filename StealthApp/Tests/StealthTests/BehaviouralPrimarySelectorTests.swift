@@ -61,4 +61,32 @@ final class BehaviouralPrimarySelectorTests: XCTestCase {
             "BEHAVIOURAL primary=none confidence=ambiguous top_disc=3 top_overlap=3 runner=z runner_disc=1 runner_overlap=8 strong_phrases=0"
         )
     }
+
+    /// Mirrors "urgent customer requirement" → safety story: a lone candidate whose overlap
+    /// comes only from evidence prose (title untouched) must not be crowned.
+    func testSingleCandidateNeedsTitleOverlapWithoutStrongPhrase() {
+        let prose = item("s", title: "Safety First Under Pressure", evidence: "two non-urgent customer orders moved; enforced high-vis requirements")
+        let q = query("Tell me about a time you had to respond to an urgent customer requirement.")
+        XCTAssertNil(BehaviouralPrimarySelector.select(candidates: [prose], query: q, subqueries: []).itemID)
+
+        let named = item("n", title: "Urgent Customer Requirement Recovery", evidence: "met the urgent customer requirement same day")
+        XCTAssertEqual(BehaviouralPrimarySelector.select(candidates: [named], query: q, subqueries: []).itemID, "n")
+    }
+
+    /// Mirrors "automation to improve a manual process": two automation stories share the
+    /// topic token and fall below the gates; a third story must not win on generic words
+    /// while an ineligible candidate matches as many question tokens.
+    func testIneligibleEquallyOverlappingCandidateBlocksWeakTop() {
+        let kit = item("kit", title: "Kit Automation", evidence: "automation replaced manual updates used by planners")
+        let app = item("app", title: "Replenishment App", evidence: "automation replaced manual reorder")
+        let pick = item("pick", title: "Picking Process Improvement", evidence: "used a report to improve the picking process")
+        let q = query("Tell me about a time you used automation to improve a manual process.")
+
+        let outcome = BehaviouralPrimarySelector.select(candidates: [kit, app, pick], query: q, subqueries: [])
+
+        XCTAssertEqual(outcome.top?.itemID, "pick")
+        XCTAssertEqual(outcome.runner?.itemID, "kit")
+        XCTAssertNil(outcome.itemID)
+        XCTAssertEqual(outcome.confidence, .ambiguous)
+    }
 }

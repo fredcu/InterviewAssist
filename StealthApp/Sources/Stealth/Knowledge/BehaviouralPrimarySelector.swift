@@ -112,12 +112,16 @@ public enum BehaviouralPrimarySelector {
                 }
             }
 
-            let titleOverlap = Set(tokens(item.title)).intersection(queryTokens).count
             let identityOverlap = !identityTokens(for: item).isDisjoint(with: overlap)
 
+            // With a single candidate every overlapping token is trivially "discriminative",
+            // so the frequency-based gates additionally need the question to name the story's
+            // own title — incidental evidence-prose words alone must not crown it.
+            let titleOverlap = Set(tokens(item.title)).intersection(queryTokens).count
+            let frequencyGatesApply = candidates.count > 1 || titleOverlap > 0
             let gateA = strongPhrases > 0
-            let gateB = overlap.count >= 3 && discriminative.count >= 1
-            let gateC = overlap.count >= 2 && discriminative.count >= 2 && identityOverlap
+            let gateB = frequencyGatesApply && overlap.count >= 3 && discriminative.count >= 1
+            let gateC = frequencyGatesApply && overlap.count >= 2 && discriminative.count >= 2 && identityOverlap
 
             return Candidate(
                 item: item,
@@ -150,6 +154,14 @@ public enum BehaviouralPrimarySelector {
         // The top candidate must clearly beat EVERY other eligible candidate; beating
         // only the second-ranked one is not enough. No fallback to a lower-ranked item.
         for competitor in ranked.dropFirst() where !clearlyBeats(top.signals, competitor.signals) {
+            return Outcome(itemID: nil, confidence: .ambiguous, top: top.signals, runner: competitor.signals, candidates: all)
+        }
+
+        // A top with no strong phrase wins only on shared-token rarity. An ineligible
+        // candidate matching at least as many question tokens is then an equally plausible
+        // story whose tokens merely happened to be shared, so abstain rather than guess.
+        if top.signals.strongPhrases == 0,
+           let competitor = scored.first(where: { !$0.signals.eligible && $0.signals.totalOverlap >= top.signals.totalOverlap }) {
             return Outcome(itemID: nil, confidence: .ambiguous, top: top.signals, runner: competitor.signals, candidates: all)
         }
 

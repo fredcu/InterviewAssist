@@ -93,7 +93,10 @@ public enum InterviewPackParser {
     }
 
     private static let questionLabels = ["likely variants", "panel is listening for", "primary evidence", "backup"]
-    private static let auxiliarySections: Set = ["focus capability coverage", "panel lens", "questions to ask the panel"]
+    /// Valid FINAL-pack `##` sections with no runtime item in Phase 1; skipped without warning.
+    private static let auxiliarySections: Set = ["focus capability coverage", "panel lens", "questions to ask the panel", "high-probability panel questions"]
+    /// Preparation header, e.g. `## InterviewAssist FINAL Training Pack - 23 Sep 2026`.
+    private static let trainingPackHeaderPrefix = "interviewassist final training pack"
     private static let storyReference = try! Regex(#"^(Reserve\s+STAR(?:\s+\d+)?|STAR\s+\d+)\b"#)
     private static let storyHeading = try! Regex(#"^(Reserve\s+STAR(?:\s+\d+)?|STAR\s+\d+)\s*[-–—]\s*(\S.*)$"#)
 
@@ -131,6 +134,8 @@ public enum InterviewPackParser {
             }
             // Without explicit metadata, `# Company - Role` supplies both, but only when the
             // H1 splits on exactly one " - "; anything else (e.g. a "- FINAL" suffix) stays nil.
+            // If either **Company:** or **Role:** is explicit, nothing is inferred: a partial
+            // explicit value may disagree with the H1, so the missing field stays nil.
             if company == nil, roleTitle == nil, let title {
                 let parts = title.components(separatedBy: " - ").map { $0.trimmingCharacters(in: .whitespaces) }
                 if parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty {
@@ -166,7 +171,7 @@ public enum InterviewPackParser {
                     boundaries += bullets(section)
                 } else if key.hasSuffix("interview timing") {
                     timing += bullets(section)
-                } else if InterviewPackParser.auxiliarySections.contains(key) {
+                } else if InterviewPackParser.auxiliarySections.contains(key) || key.hasPrefix(InterviewPackParser.trainingPackHeaderPrefix) {
                     continue // Valid FINAL-pack section with no runtime role yet.
                 } else {
                     report(.unrecognisedSection, line: section.line, "Section `## \(section.heading)` is not part of the pack format and was ignored.")

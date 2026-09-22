@@ -338,6 +338,8 @@ final class InterviewPackParserTests: XCTestCase {
             XCTAssertFalse(text.contains("first 90 days"))
             XCTAssertFalse(text.contains("The panel wants"))
             XCTAssertFalse(text.contains("| Capability |"))
+            XCTAssertFalse(text.contains("Answer rule:"))
+            XCTAssertFalse(text.contains("Core strategy:"))
         }
     }
 
@@ -410,6 +412,44 @@ final class InterviewPackParserTests: XCTestCase {
 
         let unknown = parse("## Q01. Title\n### Spoken answer\nA.\n## Salary Notes\n- Private.")
         XCTAssertEqual(codes(unknown), [.unrecognisedSection])
+    }
+
+    func testFinalPackWrapperSectionsDoNotWarn() throws {
+        let result = parse("""
+        ## InterviewAssist FINAL Training Pack - 23 Sep 2026
+        - Interview: panel.
+        - Answer rule: one STAR.
+        ## High-Probability Panel Questions
+        ## Q01. Title
+        ### Spoken answer
+        A.
+        ## Q02. Second
+        ### Spoken answer
+        B.
+        """)
+        XCTAssertEqual(result.diagnostics, [])
+        XCTAssertEqual(result.pack?.primaryQuestions.map(\.id), ["Q01", "Q02"])
+
+        // Not over-broad: other "Interview..." headings still warn.
+        for heading in ["InterviewAssist Notes", "Interview Pack Notes", "High-Probability Questions"] {
+            let unknown = parse("## \(heading)\n- x\n## Q01. Title\n### Spoken answer\nA.")
+            XCTAssertEqual(codes(unknown), [.unrecognisedSection], heading)
+        }
+    }
+
+    /// Policy: explicit metadata is never overwritten, and with any explicit field present
+    /// nothing is inferred from the H1 — the missing field stays nil.
+    func testPartialExplicitMetadataDoesNotInferFromH1() throws {
+        let pack = try XCTUnwrap(parse("""
+        # Example Rail - Warehouse Manager TFLE
+        **Company:** Example Rail NSW
+        ## Q01. Title
+        ### Spoken answer
+        A.
+        """).pack)
+        XCTAssertEqual(pack.company, "Example Rail NSW")
+        XCTAssertNil(pack.roleTitle)
+        XCTAssertEqual(pack.title, "Example Rail - Warehouse Manager TFLE")
     }
 
     func testCompanyAndRoleFromH1() throws {
