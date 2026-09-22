@@ -334,10 +334,15 @@ final class AppCoordinator: ObservableObject {
 
         for client in [systemRealtime, micRealtime] {
             client.onStateChanged = { [weak self, weak client] in
-                if let client, client.state != .connected {
-                    self?.transcript.clearPartial(client.speaker)
+                guard let self, let client else { return }
+                if client.state != .connected {
+                    self.transcript.clearPartial(client.speaker)
+                } else if client === self.systemRealtime {
+                    // A recovered transport must not leave an old red socket error
+                    // visible in the overlay once the Realtime session is healthy again.
+                    self.suggestion.clearError()
                 }
-                self?.updateListeningStatus()
+                self.updateListeningStatus()
             }
             client.onTranscriptDelta = { [weak self] delta, speaker in
                 self?.transcript.appendDelta(delta, speaker: speaker)
@@ -425,6 +430,9 @@ final class AppCoordinator: ObservableObject {
             sessionStartedAt = Date()
         }
         statusMessage = "Connecting…"
+        // Starting a fresh listening attempt supersedes any stale transport error
+        // from the previous socket/session.
+        suggestion.clearError()
         systemRealtime.setTone(tone)
 
         let plan = StartupAudioPlan.evaluate(mode: audioMode, micEnabled: micEnabled)
