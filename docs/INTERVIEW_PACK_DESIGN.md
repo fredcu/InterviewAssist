@@ -12,9 +12,9 @@ InterviewAssist is a live execution layer over one pre-prepared Markdown intervi
 
 Before an interview, ChatGPT prepares the likely questions, possible phrasings, answers and follow-ups. During the interview, the app should retrieve the prepared block and let the LLM adapt it naturally to the actual wording.
 
-The LLM is an answer adapter, not a story-discovery engine.
+On a prepared Q/B hit, the LLM is an answer adapter, not a story-discovery engine. It must not invent, merge or reassign personal history.
 
-It must not invent, merge or reassign personal history.
+On a true Pack miss, the runtime may ask the LLM to generate a **reference answer** so the user is not left without guidance. If the interviewer asks for past personal experience and no verified matching experience is available, the model may generate a **fictional/hypothetical reference story**, but it must be explicitly marked as unverified reference material rather than Fred's real history.
 
 ---
 
@@ -369,16 +369,70 @@ Instruction to LLM:
 
 ---
 
-## 13. Pack miss fallback
+## 13. Pack miss fallback and generated reference
 
-Only after PACK_MISS:
+A Pack miss is expected and must not leave the user with a blank response.
 
-- behavioural/personal -> VERIFIED Matrix fallback;
-- scenario/hypothetical -> professional reasoning + boundaries;
-- factual/general -> general knowledge where appropriate;
-- named system/gap -> boundary-safe bridge.
+After `PACK_MISS`:
 
-Matrix remains the global verified truth store, not the first search domain.
+```text
+PACK_MISS
+    -> classify the uncovered question
+    -> personal / behavioural past experience
+         -> try VERIFIED Matrix for a relevant real example
+         -> if no suitable verified example exists:
+              generate UNVERIFIED REFERENCE STORY
+    -> scenario / hypothetical
+         -> generate professional reference answer
+    -> factual / general
+         -> generate reference answer from stable model knowledge
+    -> named system / gap
+         -> use boundary-safe bridge / reference answer
+```
+
+### Unverified reference story
+
+For an uncovered question such as `Tell me about a time you...` where no prepared Q/B block and no suitable VERIFIED Matrix event exists, the LLM may create a plausible sample story purely to help the user avoid freezing.
+
+Requirements:
+
+- UI/provenance must label it clearly as `AI REFERENCE — UNVERIFIED` or equivalent;
+- it is guidance, not a claim that the event happened;
+- it must not be inserted into the Matrix, STAR Library or Interview Pack automatically;
+- it must not become evidence for later turns merely because it was generated once;
+- it must not contradict known hard boundaries;
+- avoid unnecessary invented employer names, exact metrics, named systems, authority or ownership;
+- prefer a concise, realistic example structure the user can adapt to facts they actually know;
+- the user decides whether and how to use it.
+
+A generated reference story may be written in a ready-to-speak style because the overlay is private, but its source/provenance must remain visibly unverified.
+
+### Generated reference answer
+
+For scenario, approach, factual or general questions, the LLM may generate a direct professional answer without pretending it is past personal experience.
+
+Examples:
+
+- `What would you do if a supplier failed at the last minute?`
+- `How would you approach a warehouse KPI review?`
+- `What is cycle counting?`
+
+These can be answered from professional reasoning/general knowledge plus applicable boundaries.
+
+### Fallback priority
+
+For personal-history questions:
+
+1. prepared Q/B answer;
+2. relevant VERIFIED Matrix example;
+3. unverified AI reference story.
+
+For non-personal questions:
+
+1. prepared Q/B answer;
+2. generated professional/general reference answer where appropriate.
+
+Matrix remains the global verified truth store, not the first search domain. Generated reference content is a separate provenance class and never silently becomes verified truth.
 
 ---
 
