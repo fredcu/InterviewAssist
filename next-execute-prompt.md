@@ -1,572 +1,382 @@
-# Next Execute Prompt — Interview Pack Core + Deterministic Parser
+# Next Execute Prompt — Interview Pack Phase 1.1 Hardening
 
-Baseline: `6b6f8709825b5154ba93ab10cd04b04a0b8803b9` on `main`.
+Baseline: `9e43734330c95682650f98c02ec010f68d902f92` on `main`.
 
-This is **Phase 1 only** of the approved Interview Pack First refactor.
+This is a **corrective hardening pass** for Phase 1. Do not start Phase 2 retrieval/runtime/UI work yet.
 
-The design authority is:
+Design authority:
 
 1. `docs/INTERVIEW_PACK_DESIGN.md`
 2. `docs/README.md`
-3. `docs/ARCHITECTURE.md` only as the current-code baseline
+3. `docs/ARCHITECTURE.md` as current-code baseline
 
-Do **not** restore or follow the removed legacy design documents:
-`INTERVIEW_PROFILE_DESIGN.md`, `INTERVIEW_ASSIST_DESIGN.md`,
-`IMPLEMENTATION_PLAN.md`, or the old Sydney Trains profile setup document.
-
-The current production app still contains Interview Profiles. That is expected. This pass adds the new Interview Pack foundation **without changing live answer routing yet**.
+Work directly on `main`. Do not create a branch.
 
 ---
 
-## 1. Goal
+## 1. Why this pass exists
 
-Implement the new local Interview Pack core so InterviewAssist can deterministically parse, persist, load, replace, activate and deactivate FINAL interview Markdown files in the existing human-readable format.
+Independent review found that the Phase 1 core is structurally sound and correctly inert, but it is not ready to be the production parser baseline yet.
 
-The accepted source format is the current FINAL Markdown style:
+The main issue is that the representative test fixture does **not fully match the real FINAL interview Markdown style** that the product must support.
+
+The real pack style includes a STAR-specific follow-up block shaped like:
 
 ```markdown
-## Q01. Tell us about yourself...
-**Likely variants:** Walk us through your background. | Why this company?
-**Panel is listening for:** ...
-**Primary evidence:** Opening - no STAR required
-**Backup:** STAR 8
-
-### Spoken answer
-
+### Reserve STAR - 147 Kit Items / 294 BOM Updates
 ...
 
-### Likely follow-ups
+### Likely follow-ups for the Reserve Automation STAR
 
-**Why this company?**
+**Did it change the database directly?**
 ...
 
-**What would you do differently?**
+**How did you manage the risk of the automation making hundreds of wrong changes?**
+...
+
+**Why did you automate it instead of asking staff to do it manually?**
+...
+
+**What was the result?**
 ...
 ```
 
-It also contains:
+Current `parseStories` only recognises nested:
 
 ```markdown
-## Core STAR Library
+#### Likely follow-ups
+```
+
+inside the STAR body.
+
+Therefore the real sibling-`###` form is currently reported as an unrecognised STAR-library section and its prepared answers are dropped.
+
+That must be fixed before retrieval is built on top of this structure.
+
+The real FINAL pack also contains valid non-runtime sections such as:
+
+```markdown
+## Focus Capability Coverage
+## Panel Lens
+## Questions to Ask the Panel
+```
+
+These are part of the accepted source style. They should not be treated as malformed content merely because they are not retrieval candidates.
+
+Finally, the real pack title commonly uses:
+
+```markdown
+# Sydney Trains - Warehouse Manager TFLE
+```
+
+without separate `**Company:**` / `**Role:**` lines. The model already has `company` and `roleTitle`; Phase 1.1 should populate them conservatively from this stable H1 form when explicit metadata is absent.
+
+---
+
+## 2. Preserve everything that is already correct
+
+Do not rewrite the Phase 1 subsystem from scratch.
+
+Keep:
+
+- current InterviewPack models unless a very small additive field is genuinely needed;
+- SHA-256 exact-byte fingerprint;
+- deterministic Q IDs;
+- deterministic follow-up IDs;
+- deterministic quick-answer IDs;
+- fatal/warning diagnostic model;
+- Application Support storage location;
+- managed `source.md` + `pack.json`;
+- active `index.json`;
+- import/replace/activate/deactivate/delete semantics;
+- inert status: no live answer routing yet;
+- no YAML;
+- no LLM parsing;
+- no Matrix/Profile/PromptBuilder/Router/Reatime changes for pack integration.
+
+---
+
+## 3. Fix real-style STAR-specific follow-ups
+
+Update `InterviewPackParser.parseStories`.
+
+It must support BOTH:
+
+### Existing supported nested style
+
+```markdown
 ### STAR 1 - ...
-**Capabilities:** ...
 ...
+#### Likely follow-ups
 
-## Technical Quick Answers
-### ERP / WMS / SAP
-...
-
-## Do Not Overclaim
-- ...
-
-## 30-Minute Interview Timing
-- ...
+**Question?**
+Answer.
 ```
 
-**Do not introduce required YAML/frontmatter.**
-**Do not use an LLM to parse Markdown.**
-
-Explicit `### Likely follow-ups` questions must be compiled as **first-class structured items** in this pass, even though live retrieval will be implemented later.
-
----
-
-## 2. Scope — implement these files/modules
-
-Create a new module under the repository's existing Swift source conventions, preferably:
-
-```text
-StealthApp/Sources/Stealth/InterviewPack/
-    InterviewPack.swift
-    InterviewPackParser.swift
-    InterviewPackPersistence.swift
-    InterviewPackStore.swift
-```
-
-Names may be adjusted only to match established code style.
-
-Also add focused tests under:
-
-```text
-StealthApp/Tests/StealthTests/
-```
-
-Do not add Retriever/UI/runtime integration in this pass unless a tiny supporting type is required for compilation.
-
----
-
-## 3. Required data model
-
-Implement Codable/Sendable models equivalent in semantics to:
-
-```swift
-struct InterviewPack: Codable, Identifiable {
-    let id: UUID
-    var title: String
-    var company: String?
-    var roleTitle: String?
-
-    var primaryQuestions: [InterviewPackQuestion]
-    var quickAnswers: [InterviewPackQuickAnswer]
-    var starStories: [InterviewPackStory]
-
-    var globalBoundaries: [String]
-    var timingGuidance: [String]
-
-    var sourceFileName: String
-    var sourceFingerprint: String
-    var importedAt: Date
-}
-
-struct InterviewPackQuestion: Codable, Identifiable {
-    let id: String                 // Q01...
-    var title: String
-    var likelyVariants: [String]
-    var panelListeningFor: String?
-    var primaryEvidence: String?
-    var backupEvidence: String?
-    var spokenAnswer: String
-    var followUps: [InterviewPackFollowUp]
-}
-
-struct InterviewPackFollowUp: Codable, Identifiable {
-    let id: String                 // Q01.F01...
-    var question: String
-    var spokenAnswer: String
-}
-
-struct InterviewPackQuickAnswer: Codable, Identifiable {
-    let id: String
-    var title: String
-    var spokenAnswer: String
-}
-
-struct InterviewPackStory: Codable, Identifiable {
-    let id: String                 // STAR 1 / Reserve STAR...
-    var title: String
-    var capabilities: [String]
-    var evidenceText: String
-    var followUps: [InterviewPackFollowUp]
-}
-```
-
-Use stable deterministic IDs for compiled child items.
-
-Do not derive random IDs for Q/follow-up/quick-answer/story records each time the same source is parsed.
-
-The pack itself may use UUID identity at import time.
-
----
-
-## 4. Parser contract
-
-Implement a deterministic offline parser.
-
-### 4.1 Primary questions
-
-Recognise headings:
-
-```regex
-^##\s+Q(\d+)\.\s+(.+)$
-```
-
-Normalise Q ID to zero-padded form where appropriate, e.g. `Q01`.
-
-Parse:
-
-- title;
-- `**Likely variants:**` split on `|`;
-- `**Panel is listening for:**`;
-- `**Primary evidence:**`;
-- optional `**Backup:**`.
-
-### 4.2 Spoken answer
-
-Text after:
-
-```text
-### Spoken answer
-```
-
-until:
-
-- `### Likely follow-ups`; or
-- next `##`; or
-- end of current section.
-
-Preserve paragraph boundaries.
-
-Do not include metadata labels in the spoken answer.
-
-### 4.3 Likely follow-ups
-
-After:
-
-```text
-### Likely follow-ups
-```
-
-each bold-only question begins a new follow-up item:
+### Real production sibling style
 
 ```markdown
-**How did you decide what to prioritise?**
-prepared answer...
-```
-
-Collect answer paragraphs until:
-
-- next bold follow-up question;
-- next `###`;
-- next `##`;
-- EOF.
-
-Assign deterministic IDs such as `Q02.F01`, `Q02.F02` in document order.
-
-**This is a hard acceptance requirement.**
-Do not store the whole follow-up subsection as unstructured text.
-
-### 4.4 STAR library
-
-Recognise:
-
-```text
-## Core STAR Library
-### STAR 1 - ...
-### STAR 2 - ...
 ### Reserve STAR - ...
+...
+
+### Likely follow-ups for the Reserve Automation STAR
+
+**Question?**
+Answer.
 ```
 
-Parse:
+The production sibling form must attach to the immediately preceding recognised STAR in the same `## Core STAR Library`.
 
-- story ID;
-- title;
-- optional `**Capabilities:**`;
-- evidence text.
+Do not rely on an LLM or fuzzy semantic mapping of the heading text.
 
-Support explicit STAR-specific follow-up subsections where present.
+Deterministic rule:
 
-### 4.5 Technical Quick Answers
+- inside Core STAR Library, when a `###` heading begins with `Likely follow-ups` or `Follow-ups` (case-insensitive),
+- attach that subsection to the immediately preceding successfully parsed STAR;
+- if there is no preceding STAR, emit a warning and ignore the block;
+- do not create a new STAR;
+- preserve explicit follow-up questions as first-class `InterviewPackFollowUp` items;
+- assign IDs under that STAR, e.g. `Reserve STAR.F01`, `Reserve STAR.F02` in document order;
+- do not renumber already parsed nested follow-ups unpredictably if both forms appear. Define one deterministic sequence over all follow-ups for that STAR in source order.
 
-Under:
+Add tests using the exact sibling-`###` structure above.
+
+Acceptance example:
 
 ```text
-## Technical Quick Answers
+Reserve STAR followUps.count == 4
+Reserve STAR.F01 question == "Did it change the database directly?"
+Reserve STAR.F04 question == "What was the result?"
 ```
-
-each `###` child becomes a first-class quick-answer object.
-
-Use deterministic IDs derived from heading text with collision-safe handling.
-
-### 4.6 Global boundaries
-
-Parse bullet lines under:
-
-```text
-## Do Not Overclaim
-```
-
-into `globalBoundaries`.
-
-Do not reinterpret or rewrite them.
-
-### 4.7 Timing
-
-Parse bullet lines under:
-
-```text
-## 30-Minute Interview Timing
-```
-
-into `timingGuidance`.
-
-### 4.8 Top-level metadata
-
-Derive title/company/role conservatively from top headings only when supported by source text.
-
-Do not invent missing company/role metadata.
-
-Optional values may remain nil.
 
 ---
 
-## 5. Parser diagnostics
+## 4. Recognise known auxiliary FINAL-pack sections
 
-Do not silently discard structural problems.
-
-Return a parse result that can carry warnings/errors, for example:
-
-- duplicate Q ID;
-- Q section missing Spoken answer;
-- empty follow-up answer;
-- duplicate quick-answer ID after normalisation;
-- malformed known metadata line.
-
-Missing optional fields such as Backup or Likely follow-ups are **not** errors.
-
-Define which conditions are fatal versus warnings.
-
-Fatal parse failure must not create/activate a corrupted pack.
-
----
-
-## 6. Source fingerprint
-
-Compute a deterministic fingerprint of the exact imported Markdown bytes.
-
-Use a stable local hash available in the project/platform (SHA-256 preferred).
-
-Store the fingerprint in the compiled pack.
-
-Parsing the same bytes repeatedly must produce the same fingerprint and the same structured child IDs.
-
----
-
-## 7. Persistence contract
-
-Store imported packs under Application Support without modifying the signed bundle.
-
-Target shape:
+The following valid sections are intentionally non-runtime for now:
 
 ```text
-~/Library/Application Support/InterviewAssist/
-    InterviewPacks/
-        <UUID>/
-            source.md
-            pack.json
-        index.json   // or equivalent store metadata if needed
+## Focus Capability Coverage
+## Panel Lens
+## Questions to Ask the Panel
 ```
 
-Exact metadata layout may follow existing project persistence conventions.
+They are not primary retrieval candidates and do not need new runtime models in this pass.
+
+However, parsing a valid FINAL pack containing them should **not** emit `unrecognisedSection` warnings.
+
+Implement an explicit known-auxiliary-section rule.
 
 Requirements:
 
-- copy imported Markdown into managed storage;
-- write compiled JSON atomically;
-- never depend permanently on original external URL;
-- never edit user's original source file;
-- malformed persisted metadata must fail safely and not prevent app launch;
-- file I/O should follow existing atomic-write / error-handling conventions.
+- skip them deterministically;
+- do not turn their contents into personal evidence;
+- do not put them into spoken answers;
+- do not warn merely because they are present;
+- continue warning for truly unknown `##` sections.
 
-Do not touch the Matrix/Knowledge files.
+Add tests proving:
+- known auxiliary sections produce no warning;
+- an actually unknown section still produces `.unrecognisedSection`.
 
 ---
 
-## 8. InterviewPackStore contract
+## 5. Derive company/role from the normal H1 form
 
-Implement a store with semantics equivalent to:
+Current production-style source commonly uses:
 
-```swift
-importMarkdown(url:)
-replace(packID: with:)
-activate(packID:)
-deactivate()
-delete(packID:)
-activePack()
-recentPacks()
+```markdown
+# Company Name - Role Title
 ```
 
-Requirements:
+with no explicit `**Company:**` / `**Role:**`.
 
-- imported pack becomes available immediately in memory;
-- activation is persisted;
-- active pack survives store reconstruction/restart;
-- replacing a pack preserves pack identity unless the design has a strong reason not to;
-- replace recompiles source/fingerprint/JSON;
-- replacing the active pack refreshes the in-memory active pack;
-- deleting the active pack safely deactivates it;
-- deleting a non-active pack does not disturb active selection;
-- missing pack directory or malformed pack file is handled safely;
-- deterministic ordering for `recentPacks()` (e.g. imported/updated date with a stable tie-break).
+When explicit metadata is absent, derive conservatively from the H1.
 
-Use `@MainActor ObservableObject` only if that matches existing stores and is genuinely useful. Keep parser/persistence pure/testable where possible.
+Required rule:
 
----
+1. explicit `**Company:**` and `**Role:**` still win;
+2. otherwise, if H1 contains a clear `" - "` separator with non-empty text on both sides:
+   - left side -> company
+   - right side -> roleTitle
+3. do not guess when the H1 cannot be split unambiguously;
+4. do not alter `title`; keep the full H1 as title.
 
-## 9. No production routing changes in this pass
+Support at minimum:
 
-Do **not** change the live answer path yet.
+```text
+# Sydney Trains - Warehouse Manager TFLE
+company = Sydney Trains
+roleTitle = Warehouse Manager TFLE
+```
 
-Specifically, do not modify behaviour in:
+For titles containing additional suffixes such as ` - FINAL Interview Pack`, be conservative. Do not create a brittle general-purpose title parser just for tests.
 
-- `KnowledgeRetriever`;
-- `BehaviouralPrimarySelector`;
-- `QuestionRouter`;
-- `PromptBuilder`;
-- `AppCoordinator.requestSuggestion`;
-- Interview Profile Focus/Support ranking;
-- Unverified Reference flow.
-
-Do not delete InterviewProfile code.
-
-Do not change current menu UI in this pass.
-
-The purpose of Phase 1 is to land a tested foundation that is inert until later integration.
-
-If project generation requires new source discovery, use the existing XcodeGen conventions rather than hand-editing generated Xcode project files.
+Add tests for:
+- production one-separator H1;
+- explicit metadata overriding H1 inference;
+- unsplittable H1 -> nil company/role.
 
 ---
 
-## 10. Tests — required
+## 6. Strengthen source-of-truth integrity on load
 
-Create focused tests using representative Markdown fixtures matching the approved FINAL format.
+`source.md` is the authoring/source-of-truth file and `pack.json` is compiled runtime data.
 
-Do not use YAML.
+Current `InterviewPackPersistence.load()` accepts `pack.json` if it decodes and its ID matches the directory, without verifying that the managed `source.md` still exists and matches `sourceFingerprint`.
 
-At minimum test:
+Harden this.
 
-### Model/parser
+For every persisted pack loaded:
 
-1. Q01/Q02 primary headings parse with stable IDs.
-2. Likely variants split correctly on `|`.
-3. Panel-is-listening-for parsed.
-4. Primary evidence parsed exactly.
-5. Backup parsed when present.
-6. Missing Backup is allowed.
-7. Spoken answer preserves multiple paragraphs.
-8. Metadata is excluded from spoken answer.
-9. Multiple explicit follow-ups become separate `InterviewPackFollowUp` objects.
-10. Follow-up answer can contain multiple paragraphs.
-11. STAR 1 / normal STAR parses.
-12. Reserve STAR parses.
-13. Capabilities split/represented deterministically.
-14. Technical Quick Answers become separate first-class items.
-15. Do Not Overclaim bullets are preserved exactly.
-16. Timing bullets are preserved.
-17. Duplicate Q ID produces deterministic fatal diagnostic.
-18. Missing Spoken answer produces the chosen documented diagnostic severity.
-19. Empty follow-up answer produces warning/error as designed.
-20. Same bytes -> same fingerprint and same child IDs.
+1. require `source.md` to exist and be readable;
+2. compute SHA-256 from the exact source bytes;
+3. require it to equal `pack.sourceFingerprint`;
+4. if missing/mismatched:
+   - skip the pack;
+   - add a nonfatal load warning;
+   - never make it active;
+   - do not silently trust stale `pack.json`.
 
-### Persistence/store
+Do not auto-recompile on load in this pass. Recompile belongs to explicit import/replace flow.
 
-21. import copies source into managed directory.
-22. compiled JSON is readable after import.
-23. active selection persists across store reconstruction.
-24. deactivate persists.
-25. replace updates source/fingerprint/content.
-26. replace active pack refreshes active value.
-27. delete active pack deactivates safely.
-28. delete inactive pack keeps active pack.
-29. malformed persisted pack/index does not crash app startup.
-30. recent ordering is deterministic.
-
-Use temporary directories. Never write test data to Fred's real Application Support folder.
+Add tests:
+- missing source.md -> pack skipped with warning;
+- source.md modified after import -> pack skipped with warning;
+- unchanged source+pack -> loads normally;
+- active index pointing to an integrity-failed pack -> active cleared.
 
 ---
 
-## 11. Real-format fixture requirement
+## 7. Add a production-shape parser fixture
 
-Tests must include at least one representative fixture with:
+Keep the compact fictional fixture if useful, but add a second fixture that mirrors the **structure** of the actual FINAL interview pack more closely.
 
-- one opening Q;
-- one behavioural Q;
-- 3 likely variants;
-- Primary evidence + Backup;
-- a multi-paragraph Spoken answer;
-- at least 3 explicit Likely follow-ups;
+It does not need Fred's real personal content.
+
+It must contain:
+
+- H1 `# Example Rail - Warehouse Manager TFLE` with no Company/Role metadata;
+- `## Focus Capability Coverage`;
 - Core STAR Library;
-- Technical Quick Answers;
-- Do Not Overclaim;
-- 30-Minute Interview Timing.
+- Reserve STAR followed by sibling `### Likely follow-ups for the Reserve Automation STAR`;
+- at least Q01 and Q02;
+- `### Likely follow-ups` under Q sections;
+- `## Technical Quick Answers`;
+- `## Panel Lens`;
+- `## Questions to Ask the Panel`;
+- `## Do Not Overclaim`;
+- `## 30-Minute Interview Timing`.
 
-The fixture must match the **existing FINAL Markdown style exactly**.
+Assert that this production-shape fixture parses with:
+- no fatal diagnostics;
+- no warnings for the known auxiliary sections;
+- Reserve STAR follow-ups preserved;
+- company/role derived from H1;
+- normal Q follow-ups preserved;
+- quick answers/boundaries/timing preserved.
 
-Do not create a second invented schema.
-
-If the full Sydney Trains FINAL pack is not available in the repository, use a compact representative fixture and explicitly state that full production-pack acceptance is deferred to the later retrieval/integration phase. Do not claim the full Q01-Q12 pack was tested unless it actually was.
-
----
-
-## 12. Documentation
-
-Update `docs/ARCHITECTURE.md` only enough to add the new **inert InterviewPack subsystem** to the module map/current baseline after implementation.
-
-Do not rewrite the architecture as if Pack First routing is already live.
-
-Update `docs/INTERVIEW_PACK_DESIGN.md` only if implementation reveals a necessary clarification. Do not silently change product direction.
-
-Do not recreate deleted legacy design docs.
+Do not add YAML/frontmatter.
 
 ---
 
-## 13. Stop conditions
+## 8. Full Sydney Trains pack acceptance status
 
-Stop and report without committing implementation if:
+If the actual full Sydney Trains FINAL Markdown is available locally to the implementation session, run a read-only parser probe against it using the production parser.
 
-- the existing FINAL Markdown style cannot be parsed deterministically without changing the source format;
-- implementation would require YAML/frontmatter;
-- persistence would overwrite Matrix/Knowledge/Profile files;
-- production live routing must be changed to make Phase 1 compile;
-- tests reveal ambiguous parser boundaries that need a product decision;
-- full Debug tests fail for reasons caused by this change;
-- Release build fails for reasons caused by this change.
+Do not commit the personal interview pack into the repository unless explicitly authorised.
 
-Do not paper over a parser ambiguity with an LLM call.
+Report:
+- primary question count;
+- total explicit Q follow-up count;
+- STAR count;
+- Reserve STAR follow-up count;
+- quick-answer count;
+- boundary count;
+- warnings/errors.
 
----
-
-## 14. Build/test gates
-
-From `StealthApp`, use the repository's real XcodeGen/test conventions.
-
-At minimum:
-
-```sh
-xcodegen generate
-
-rm -rf /tmp/InterviewAssist-pack-core-tests /tmp/InterviewAssist-pack-core-tests.xcresult
-xcodebuild -project Stealth.xcodeproj -scheme Stealth -destination 'platform=macOS' \
-  -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-pack-core-tests \
-  -resultBundlePath /tmp/InterviewAssist-pack-core-tests.xcresult \
-  CODE_SIGNING_ALLOWED=NO test
-
-rm -rf /tmp/InterviewAssist-pack-core-release
-xcodebuild -project Stealth.xcodeproj -scheme Stealth \
-  -configuration Release \
-  -derivedDataPath /tmp/InterviewAssist-pack-core-release \
-  CODE_SIGNING_ALLOWED=NO build
-
-git diff --check
-```
-
-If the repository currently requires an equivalent command adjustment, document the exact command used and why.
-
-Do not claim a gate passed unless its command actually exited 0.
+If the real file is not available, report `NOT EXECUTED`. Do not fabricate the result.
 
 ---
 
-## 15. Diff discipline
+## 9. Resolve the red Debug-suite baseline before Phase 2
 
-Expected implementation diff is primarily:
+The Phase 1 implementation reported:
+
+- focused Interview Pack tests: 44 passed;
+- Release build: exit 0;
+- `git diff --check`: clean;
+- full Debug suite: 544 tests, 23 failures;
+- baseline `a84be51`: 500 tests, same 23 failures.
+
+So Phase 1 itself did not add new Debug failures, but the repository is still red.
+
+Do not proceed to Phase 2 with a permanently red full suite.
+
+First rerun the full Debug suite from current `main` and capture the **exact failing test names and assertion messages**.
+
+Known reported areas include:
+
+- `BehaviouralPrimaryProductionBenchmarkTests`;
+- `UATTruthRegressionTests`;
+- `KnowledgeStoreTests.testBundledP0TruthPreservesOwnership`;
+- `KnowledgeRetrieverTests.testAbstractPersonalExperienceRetrievesBoundedCandidates`;
+- `InterviewProfileRetrievalTests.testBehaviouralNoMatchDoesNotForceNonBehaviouralRoleItems`.
+
+Important:
+
+- These failures pre-date InterviewPack Phase 1.
+- Do not change InterviewPack code merely to make unrelated legacy tests green.
+- Do not blindly edit assertions to match current output.
+- For each failure, determine whether:
+  1. the test is stale after verified truth/retrieval changes, or
+  2. production behaviour is genuinely wrong.
+- Truth/boundary documents and current verified knowledge remain authoritative.
+- If a failure requires a product/truth decision rather than an obvious stale-test correction, STOP and report it instead of guessing.
+
+For stale tests:
+- update only the stale expectation;
+- preserve the test's original safety/truth intent.
+
+For genuine production regressions:
+- make the smallest correction consistent with the current approved architecture.
+- Do not expand legacy Interview Profile functionality; it is migration code.
+
+The target gate for this pass is **0 Debug test failures**.
+
+---
+
+## 10. Scope discipline
+
+Expected primary changes:
 
 ```text
-StealthApp/Sources/Stealth/InterviewPack/**
-StealthApp/Tests/StealthTests/InterviewPack*Tests.swift
-StealthApp/Tests/... fixtures if needed
-docs/ARCHITECTURE.md
-docs/INTERVIEW_PACK_DESIGN.md only if clarification is necessary
+StealthApp/Sources/Stealth/InterviewPack/InterviewPackParser.swift
+StealthApp/Sources/Stealth/InterviewPack/InterviewPackPersistence.swift
+StealthApp/Tests/StealthTests/InterviewPackFixtures.swift
+StealthApp/Tests/StealthTests/InterviewPackParserTests.swift
+StealthApp/Tests/StealthTests/InterviewPackStoreTests.swift
 ```
 
-Do not modify:
+Plus only the minimum unrelated test/production files needed to restore the pre-existing full-suite failures after diagnosis.
 
-- bundled or live Matrix facts;
-- Sydney Trains verified story truth;
-- PromptBuilder answer policy;
-- Retriever ranking;
-- Router;
-- Realtime transport/audio;
-- Reference promotion rules;
-- generated Xcode project unless repository convention commits it (verify first).
+Do not implement:
+- InterviewPackRetriever;
+- follow-up runtime state;
+- Active Interview UI;
+- AppCoordinator Pack First routing;
+- PromptBuilder pack path;
+- Matrix fallback changes for the new architecture.
 
-Do not stage unrelated build-stamp or local build artifacts.
+Those are Phase 2+.
+
+Do not modify Fred's verified personal facts merely to satisfy tests.
 
 ---
 
-## 16. Commit/push rule
+## 11. Gates
 
-Work **directly on `main`**. Do not create a feature branch for this refactor phase.
-
-Before editing, verify all of the following:
+Before editing:
 
 ```sh
 git checkout main
@@ -575,56 +385,102 @@ git status --short
 git rev-parse HEAD
 ```
 
-Required starting state:
+Expected starting HEAD:
+`9e43734330c95682650f98c02ec010f68d902f92`
 
-- current branch is `main`;
-- HEAD is exactly `6b6f8709825b5154ba93ab10cd04b04a0b8803b9`, unless `origin/main` has intentionally advanced after this prompt was written;
-- local `main` is up to date with `origin/main`;
-- working tree is clean.
+If `origin/main` advanced, inspect the intervening commits and use the actual clean current main. Never reset newer main work.
 
-If `origin/main` has advanced, inspect the intervening commits before continuing. Do not reset or discard newer main work merely to force the old baseline SHA.
+After focused fixes:
 
-Do **not** create or push any temporary/refactor branch.
+```sh
+cd StealthApp
+xcodegen generate
+```
 
-Only commit to `main` after focused tests + full Debug tests + Release build + `git diff --check` pass.
+Run focused InterviewPack parser/store tests first.
+
+Then run the full Debug test gate:
+
+```sh
+rm -rf /tmp/InterviewAssist-pack-hardening-tests /tmp/InterviewAssist-pack-hardening-tests.xcresult
+xcodebuild -project Stealth.xcodeproj -scheme Stealth -destination 'platform=macOS' \
+  -configuration Debug \
+  -derivedDataPath /tmp/InterviewAssist-pack-hardening-tests \
+  -resultBundlePath /tmp/InterviewAssist-pack-hardening-tests.xcresult \
+  CODE_SIGNING_ALLOWED=NO test
+```
+
+Required: exit 0, 0 failures.
+
+Then Release:
+
+```sh
+rm -rf /tmp/InterviewAssist-pack-hardening-release
+xcodebuild -project Stealth.xcodeproj -scheme Stealth \
+  -configuration Release \
+  -derivedDataPath /tmp/InterviewAssist-pack-hardening-release \
+  CODE_SIGNING_ALLOWED=NO build
+```
+
+Required: exit 0.
+
+Then:
+
+```sh
+git diff --check
+git status --short
+```
+
+Do not stage build stamps, generated local artifacts, or unrelated files.
+
+---
+
+## 12. Commit/push rule
+
+Work directly on `main`.
+
+Do not create any feature/refactor branch.
+
+Only commit and push when:
+- focused InterviewPack tests pass;
+- production-shape fixture tests pass;
+- full Debug suite has 0 failures;
+- Release build exits 0;
+- `git diff --check` is clean.
 
 Suggested commit:
 
 ```text
-Add Interview Pack parser and persistence core
+Harden Interview Pack parser against production Markdown
 ```
 
-After the commit, push:
+Then:
 
 ```sh
 git push origin main
 ```
 
-Do not push if any required gate failed.
-
-Stop after this Phase 1 implementation. Do **not** continue into retrieval/runtime/UI in the same coding pass.
-
-The next pass will be independently reviewed before a new prompt authorises Phase 2.
+If the full Debug suite cannot be made green without an unresolved truth/product decision, do not commit/push partial fixes. Stop and report the blocker.
 
 ---
 
-## 17. Final evidence report
+## 13. Final report
 
-Report:
+Report evidence, not checkmarks:
 
-1. starting baseline SHA and final commit SHA;
-2. confirmation that implementation ran directly on `main` and no feature branch was created;
-3. changed files;
-4. final model/parser/persistence structure;
-5. parser diagnostics policy;
-6. exact fixture structure used;
-7. focused test names/count and result;
-8. full Debug test count/failures and xcresult path;
-9. Release build exit result;
-10. `git diff --check` result;
-11. confirmation that live routing/Profile/Matrix/PromptBuilder/Router were not changed;
-12. confirmation that no real Application Support user data was written;
-13. any deferred issues for Phase 2;
-14. full Sydney Trains FINAL pack acceptance status — say **NOT EXECUTED** unless the actual full pack was tested.
+1. starting/final SHA;
+2. changed files;
+3. exact STAR sibling-follow-up parsing rule;
+4. production-shape fixture result;
+5. H1 company/role rule;
+6. source-integrity load rule;
+7. focused InterviewPack test count/result;
+8. full Sydney Trains parser probe result or `NOT EXECUTED`;
+9. full Debug test count and 0-failure result;
+10. exact list of the former 23 baseline failures and how each category was resolved (stale test vs production fix);
+11. Release build result;
+12. `git diff --check`;
+13. confirmation no new branch was created;
+14. confirmation Phase 2 runtime/UI work was not started.
 
-Stop after the report.
+Stop after this hardening pass.
