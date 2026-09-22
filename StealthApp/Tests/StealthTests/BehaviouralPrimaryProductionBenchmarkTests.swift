@@ -102,6 +102,55 @@ final class BehaviouralPrimaryProductionBenchmarkTests: XCTestCase {
         XCTAssertFalse(request.inputText.contains("ROLE CONTEXT — JOB-SIDE INFORMATION"), "Strong specific story should not carry the longer role context")
     }
 
+    func testTFLEPanelNonBehaviouralQuestionsUseProfileContextAndRelevantEvidence() {
+        let q01 = run("Tell us about yourself and why are you interested in the Warehouse Manager TFLE role?")
+        XCTAssertEqual(q01.0.primary, .openEnded)
+        XCTAssertTrue(q01.2.itemIDs.contains("profile.core"))
+        XCTAssertTrue(q01.2.itemIDs.contains("warehouse.safety-priorities"))
+        let q01Prompt = PromptBuilder().buildRequest(
+            question: q01.1,
+            route: q01.0,
+            retrieved: q01.2,
+            interviewContext: Self.sydneyTrains
+        ).inputText
+        XCTAssertTrue(q01Prompt.contains("ROLE CONTEXT — JOB-SIDE INFORMATION, NOT PERSONAL EVIDENCE"))
+        XCTAssertTrue(q01Prompt.contains("KPI memory: Safety -> Service -> Accuracy -> Productivity -> Cost"))
+
+        let q10 = run("What KPIs would you use to manage warehouse performance?")
+        XCTAssertEqual(q10.0.primary, .factualBackground)
+        let q10Prompt = PromptBuilder().buildRequest(
+            question: q10.1,
+            route: q10.0,
+            retrieved: q10.2,
+            interviewContext: Self.sydneyTrains
+        ).inputText
+        XCTAssertTrue(q10Prompt.contains("KPI memory: Safety -> Service -> Accuracy -> Productivity -> Cost"))
+        XCTAssertTrue(q10Prompt.contains("TFLE top three: Material availability -> Inventory accuracy -> Safety"))
+
+        let q11 = run("What would you do if a critical material was not available when production needed it?")
+        XCTAssertEqual(q11.0.primary, .scenario)
+        XCTAssertTrue(q11.2.itemIDs.contains("warehouse.stakeholder-allocation"))
+        let q11Prompt = PromptBuilder().buildRequest(
+            question: q11.1,
+            route: q11.0,
+            retrieved: q11.2,
+            interviewContext: Self.sydneyTrains
+        ).inputText
+        XCTAssertTrue(q11Prompt.contains("ROLE CONTEXT — JOB-SIDE INFORMATION, NOT PERSONAL EVIDENCE"))
+
+        let q12 = run("What would you do if production pressure conflicted with a safety requirement?")
+        XCTAssertEqual(q12.0.primary, .scenario)
+        XCTAssertTrue(q12.2.itemIDs.contains("warehouse.safety-priorities"))
+        let q12Prompt = PromptBuilder().buildRequest(
+            question: q12.1,
+            route: q12.0,
+            retrieved: q12.2,
+            interviewContext: Self.sydneyTrains
+        ).inputText
+        XCTAssertTrue(q12Prompt.contains("Fred stopped the conflicting aisle"))
+        XCTAssertTrue(q12Prompt.contains("Do not claim direct SAP or rail/heavy-industry experience"))
+    }
+
     func testBundledP0BeatsSerialAndIsolatesPrompt() {
         let (route, question, result) = run(Self.benchmark[0].question)
 
