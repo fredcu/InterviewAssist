@@ -29,6 +29,7 @@ final class BehaviouralPrimaryProductionBenchmarkTests: XCTestCase {
         ("Tell me about a time you managed a difficult supplier transition or exit.", "procurement.supplier-exit"),
         ("Tell me about a time you negotiated a cost reduction with a supplier.", nil),
         ("Tell me about a time you used automation to improve a manual process.", nil),
+        ("Give us an example of managing stakeholders with different priorities or expectations.", "planning.forecast-core"),
         ("Give me an example of a system problem you found.", nil),
         ("Tell me about a time you dealt with an inventory challenge.", nil),
         ("Tell me about a time when you had to respond to an urgent customer requirement.", nil)
