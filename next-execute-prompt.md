@@ -1,322 +1,266 @@
-# Next Execute Prompt — Interview Pack Phase 2.1: Two-Section Retrieval Contract
+# Next Execute Prompt — Interview Pack Phase 2.2: Retrieval Invariant Hardening
 
 Baseline: latest clean origin/main.
 
-This pass replaces the current cross-domain broad/STAR retrieval assumptions with the newly approved Markdown contract.
+Phase 2.1 successfully migrated Interview Pack to the two-section contract, but independent review found three correctness gaps that must be closed before Phase 3 live integration.
 
 Read first:
 - docs/INTERVIEW_PACK_DESIGN.md
 - docs/INTERVIEW_PACK_AUTHORING_TEMPLATE.md
 - docs/ARCHITECTURE.md
-- current InterviewPack parser/models/retriever/state/tests
+- InterviewPack.swift
+- InterviewPackParser.swift
+- InterviewPackRetriever.swift
+- InterviewPackRuntimeState.swift
+- InterviewPack parser/retriever/store tests
 
 Work directly on main. Do not create a branch.
 
-## 1. Target answer domains
+## 1. Preserve the accepted Phase 2.1 architecture
 
-The only searchable prepared-answer sections are:
+Keep:
+- exactly two searchable prepared-answer domains: Questions and Broad Questions;
+- Qxx / Bxx families only;
+- parent-scoped follow-ups only;
+- STAR Library as supporting evidence only;
+- PACK_EXACT / PACK_FOLLOWUP / PACK_MISS;
+- no global follow-up search;
+- no direct STAR selection;
+- no PACK_BROAD candidate pool;
+- no Matrix/network/LLM in Phase 2.x;
+- no AppCoordinator/PromptBuilder/Realtime/UI wiring yet.
 
+Do not revert to the earlier cross-Q / cross-STAR design.
+
+## 2. Normative Possible phrasings must be required
+
+Current gap:
+- the authoring contract says every Q/B block has Possible phrasings;
+- current parser still allows a normative two-section Q/B block with zero possible phrasings;
+- an existing parser test explicitly treats missing phrasings as optional.
+
+Change the normative two-section parser contract:
+
+Every Qxx/Bxx block under:
 - ## Questions
 - ## Broad Questions
 
-Supporting STAR Library remains parsed but is not a primary search domain.
+must contain a non-empty:
 
-Remove the target/runtime concept of:
-- Technical Quick Answers as a separate search domain;
-- direct STAR selection as a normal Pack retrieval source;
-- PACK_BROAD cross-Q/STAR candidate selection;
-- global follow-up search across unrelated parent questions.
+**Possible phrasings:** ...
 
-Do not wire live runtime yet.
+Requirements:
+- one or more non-empty pipe-separated values;
+- empty/missing field is a fatal parse error for normative two-section blocks;
+- legacy-format migration may continue to produce entries with no possible phrasings when the old source genuinely has none;
+- do not invent phrasings during migration.
 
-## 2. New block format
+Add a dedicated diagnostic such as missingPossiblePhrasings rather than overloading missingAnswer.
 
-Support the normative structure:
+Tests:
+- Q block missing Possible phrasings -> no pack + fatal diagnostic;
+- B block missing Possible phrasings -> no pack + fatal diagnostic;
+- blank Possible phrasings -> fatal;
+- valid one-phrasing block -> accepted;
+- legacy Technical Quick Answer migration with no phrasings -> still accepted under legacyFormat warning.
 
-## Questions
+Update/remove the old test that says missing Possible phrasings is allowed for normative blocks.
 
-### Q01. Canonical question
-**Possible phrasings:** phrasing 1 | phrasing 2 | phrasing 3
-**Panel is listening for:** optional
-**Primary evidence:** optional
-**Backup:** optional
+## 3. Search wording must have one owner across the whole pack
 
-#### Answer
+Current gap:
+- duplicate canonical/possible wording is checked only inside each section;
+- the parser currently allows the same normalized wording in a Q block and a B block;
+- retriever domain(for:) checks authored Broad wording before authored Questions wording, so a cross-section duplicate silently prefers Broad Questions.
 
-prepared answer
-
-#### Follow-ups
-
-##### Q01.F01. follow-up question
-prepared answer
-
-##### Q01.F02. follow-up question
-prepared answer
-
-## Broad Questions
-
-### B01. Canonical broad question
-**Possible phrasings:** phrasing 1 | phrasing 2
-**Broad type:** Past example | Approach
-**Primary evidence:** optional
-
-#### Answer
-
-prepared answer
-
-#### Follow-ups
-
-##### B01.F01. follow-up question
-prepared answer
-
-The parser may preserve backward compatibility with the existing old FINAL format during migration, but all new fixtures and authoring tests must prefer this format.
-
-## 3. Model changes
-
-Compile Questions and Broad Questions separately.
-
-Preferred shape:
-- questions: [InterviewPackQuestion]
-- broadQuestions: [InterviewPackQuestion]
-
-Question IDs:
-- Q01...QNN only in Questions
-- B01...BNN only in Broad Questions
-
-Follow-up IDs must use the parent namespace:
-- Q02.F01
-- B03.F02
-
-Rename likelyVariants to possiblePhrasings in the target model if practical. If backward Codable compatibility matters, add an explicit migration/compatibility strategy rather than silently breaking stored packs.
-
-STAR remains supporting evidence referenced by Primary evidence / Backup.
-
-Remove STAR as a runtime family in the target state.
-
-Family should be:
-- question(Qxx)
-- broad(Bxx)
-
-## 4. Follow-up ownership
-
-Follow-ups are strictly parent-scoped.
+That is ambiguous and violates the deterministic two-section contract.
 
 Required:
-- current Q06 -> search Q06 follow-ups only;
-- current B02 -> search B02 follow-ups only;
-- generic contextual probe remains inside current parent;
-- no global follow-up competition;
-- no family + "Why?" -> PACK_MISS;
-- no family + "What was the result?" -> PACK_MISS unless it is itself a full Q/B canonical/possible phrasing;
-- clearly new full question can break continuity and run normal classification/search.
+- canonical title + Possible phrasings form the searchable wording set;
+- after TextNormalizer normalization, every non-empty searchable wording may belong to exactly one Q/B parent across the entire pack;
+- repetition within the same parent is harmless but may be de-duplicated;
+- ownership by two different parents is fatal, including:
+  - Q vs Q;
+  - B vs B;
+  - Q vs B;
+  - one block's canonical title vs another block's possible phrasing.
 
-Delete or rewrite tests that require globally searchable follow-ups.
+Prefer a dedicated fatal diagnostic such as ambiguousSearchWording.
 
-## 5. Specific vs broad classification
+Do not rely on Broad-first ordering or document order.
 
-Before new-question retrieval, deterministically classify the turn as specific or broad.
+Tests:
+- same phrasing Q01/Q02 -> fatal;
+- same phrasing B01/B02 -> fatal;
+- same phrasing Q01/B01 -> fatal;
+- Q01 canonical title == B01 possible phrasing -> fatal;
+- same normalized wording repeated inside Q01 itself -> accepted / de-duplicated;
+- casing/punctuation-only differences count as the same normalized wording.
 
-Specific -> search Questions only.
-Broad -> search Broad Questions only.
+## 4. Do not let stale parent overlap swallow an unprepared new question
 
-Broad examples:
-- Tell me about a challenge you faced.
-- Describe a difficult situation.
-- How do you manage priorities?
-- How do you work under pressure?
-- How do you manage stakeholders?
-- How do you solve problems?
+This is the most important runtime issue.
 
-Specific examples:
-- What ERP systems have you used? What about SAP?
-- Tell me about a time you protected inventory accuracy during stocktake.
-- What would you do if a critical material was unavailable?
-- Which KPIs would you use to manage warehouse performance?
+Current retriever behavior contains a general fallback:
 
-Classification must not depend on candidate scores from both sections; choose the domain first.
+current parent
+-> no strong prepared new block
+-> if query overlaps enough words with parentText
+-> contextual follow-up
 
-Use conservative deterministic rules and tests.
+That can misclassify a self-contained, genuinely new but unprepared question as a continuation merely because it mentions inventory, safety, stakeholders, etc.
 
-## 6. Search inside one section
+This would prevent PACK_MISS and therefore block the Phase 3 Matrix / AI-reference fallback that exists specifically for unprepared questions.
 
-Within the selected section:
-1. exact canonical question;
-2. exact Possible phrasing;
-3. strong phrase/paraphrase;
-4. weighted token match with named thresholds;
-5. adequate top-vs-second margin;
-6. otherwise PACK_MISS.
+Required behavior:
 
-No document-order winner on ambiguity.
+A. Parent-scoped explicit follow-up remains first-class.
 
-Possible phrasings are the primary paraphrase index.
+B. Genuine contextual probes remain in the current parent. Examples:
+- Why?
+- What happened next?
+- What did you personally do?
+- What was your role?
+- What was the result?
+- What did you learn?
+- Can you explain that?
+- Can you give me more detail?
+- What did you personally do about the negative stock?
+- Why did you take that approach?
 
-## 7. Outcomes
+C. A self-contained new full question must be treated as a new question, even if it shares vocabulary with the current parent.
 
-Target outcomes:
-- PACK_EXACT
-- PACK_FOLLOWUP
-- PACK_MISS
+Examples that must NOT be swallowed by parent continuity when unprepared:
+- current Q06 -> "How would you handle inaccurate inventory records across several warehouses?"
+- current Q02 -> "Tell me about a time you dealt with a supplier safety incident."
+- current B02 -> "Tell me about a time you automated a repetitive manual process."
+- current Q03 -> "How would you manage a supplier that repeatedly missed delivery dates?"
 
-Retire PACK_BROAD as a cross-candidate mode.
+If no Q/B block matches strongly enough:
+-> PACK_MISS
+-> clear stale family according to the existing miss contract.
 
-A broad question that matches B02 is PACK_EXACT on B02.
-A broad question with no Broad Questions match is PACK_MISS.
+Implementation guidance:
+- prefer explicit contextual-probe cues/patterns over a broad lexical-overlap fallback;
+- remove or sharply constrain the generic parentText coverage fallback if it can turn full new questions into contextual follow-ups;
+- do not require perfect linguistic classification; optimize for safety: an uncertain self-contained question should miss rather than silently reuse the wrong prepared parent;
+- a wrong inherited answer is worse than PACK_MISS because Phase 3 has a safe generated-reference path.
 
-PACK_MISS is a valid first-class outcome. Do not over-expand matching or fixtures just to eliminate misses. In Phase 3, a miss will hand off to either VERIFIED Matrix evidence or an LLM-generated reference answer/story. Do not implement that LLM fallback in this Phase 2.1 pass.
+Keep positive continuity controls:
+- current Q06 + "What did you personally do about the negative stock?" -> contextual Q06;
+- current Q03 + "Why?" -> contextual Q03;
+- current B02 + "Can you explain that?" -> contextual B02.
 
-## 8. Technical questions
+## 5. Specific vs broad domain classification regression
 
-Do not keep a separate Technical Quick Answers search domain in new fixtures.
+Keep domain-first search.
 
-Represent them as normal Q blocks, for example:
-- Q13 ERP / SAP
-- Q14 Forecasting / Reporting
-- Q15 Inventory Accuracy
-- Q16 First 90 Days
+Add tests proving:
+- exact authored wording always routes to its unique owner/domain;
+- a broad Possible phrasing routes Broad Questions;
+- a specific Possible phrasing routes Questions;
+- an unprepared broad question routes Broad Questions then misses;
+- an unprepared specific question routes Questions then misses;
+- no cross-domain fallback occurs after miss.
 
-Short phrasings such as "SAP?" belong in that Q's Possible phrasings.
+Do not expand broadStems merely to make every sentence classify as broad. Possible phrasings are the primary authoring tool.
 
-## 9. Broad questions
+## 6. PACK_MISS remains intentional
 
-Create explicit B blocks in the fixture, for example:
-- B01 Challenge / difficult situation — Past example
-- B02 Prioritisation / pressure — Approach
-- B03 Stakeholder management — Approach
-- B04 Problem solving — Approach
+Do not reduce misses by loosening thresholds.
 
-Each B block has its own answer and optional follow-ups.
+The approved Phase 3 fallback is:
+- prepared Q/B;
+- on personal-history miss: relevant VERIFIED Matrix if available;
+- otherwise AI REFERENCE — UNVERIFIED;
+- on scenario/general miss: generated professional reference answer.
 
-Broad search must never inspect Q answers, Q variants or STAR evidence to choose a B result.
+Phase 2.2 must only preserve a correct PACK_MISS handoff. Do not implement the LLM/Matrix fallback yet.
 
-## 10. STAR support
+## 7. Legacy compatibility
 
-STAR Library remains parsed and stored.
+Keep source-Markdown compatibility for the pre-two-section FINAL format.
 
-After selecting Q/B, linked Primary evidence may be attached later in Phase 3.
+Legacy rules may remain:
+- old Q sections -> questions;
+- old Technical Quick Answers -> generated Q blocks;
+- no Broad Questions inferred;
+- one legacyFormat warning.
 
-Phase 2 retriever must not directly select STAR 1 / Reserve STAR as the answer source.
+Old compiled pack.json incompatibility may remain documented because Interview Pack is still inert and old source.md can be re-imported.
 
-Automation questions therefore need an explicit Q or B block in the prepared Markdown if they should be Pack-covered.
+Do not force new Possible phrasings requirements onto migrated legacy blocks that never had them.
 
-## 11. Parser diagnostics
+## 8. Tests and fixture
 
-Add tests/diagnostics for:
-- duplicate Q/B ID;
-- Q ID under Broad Questions;
-- B ID under Questions;
-- missing Answer;
-- malformed follow-up ID that does not belong to parent;
-- duplicate Possible phrasing inside the same search section;
-- unknown section handling.
+Update the normative synthetic fixture only as needed.
 
-Keep old-format compatibility tests separately labelled as migration compatibility tests if retained.
+Required focused regressions include all cases above plus:
+- parent-scoped duplicate follow-up text remains safe;
+- no-parent generic follow-up still misses;
+- current parent -> prepared full new question switches family;
+- current parent -> unprepared full new question misses;
+- Q/B state remains the only runtime family type;
+- STAR never appears as a selected retrieval item.
 
-## 12. Acceptance tests
+## 9. Documentation
 
-At minimum:
+Update docs/ARCHITECTURE.md only if the implemented behavior materially changes its current Phase 2.1 description.
 
-Questions:
-- Q01..QNN exact canonical titles.
-- representative Possible phrasings.
-- "SAP?" -> ERP Q.
-- exact technical/scenario/behavioural questions search Questions only.
+Do not rewrite the target design documents unless implementation uncovers a contradiction requiring a product decision. If so, stop and report rather than silently changing the design.
 
-Broad Questions:
-- "Tell me about a challenge you faced." -> B01.
-- "Describe a difficult situation." -> B01 via Possible phrasings.
-- "How do you manage priorities?" -> B02.
-- "How do you work under pressure?" -> B02 via Possible phrasings.
-- broad query cannot select Q02/Q06/STAR directly.
-- unmapped broad wording -> PACK_MISS.
+## 10. Gates
 
-Follow-ups:
-- current Q08 + "How much did you save?" -> Q08.Fxx.
-- current B01 + "What did you learn?" -> B01.Fxx if present.
-- current Q06 + generic "Why?" -> contextual Q06.
-- current B02 + generic "Can you explain that?" -> contextual B02.
-- no family + "Why?" -> miss.
-- no family + "What was the result?" -> miss.
-- duplicate same follow-up text under Q02/Q06 does not matter because only current parent's children are searched.
+Before editing:
 
-Topic change:
-- current Q06 + "SAP?" -> ERP Q and switch family.
-- current B02 + a specific inventory-accuracy question -> Questions section Qxx.
-- current Q03 + broad "How do you manage priorities?" -> Broad B02 and switch family.
+git checkout main
+git pull --ff-only origin main
+git status --short
+git rev-parse HEAD
 
-State:
-- question family stores Qxx;
-- broad family stores Bxx;
-- no story family in target path;
-- miss clears stale family for a new unrelated full question.
+Use the actual latest clean origin/main.
 
-## 13. Fixture
-
-Replace/add a synthetic fixture in the new template shape.
-
-Do not copy Fred's full private answers.
-
-Include enough Q and B entries to prove:
-- specific/broad separation;
-- possible phrasings;
-- parent-scoped follow-ups;
-- technical questions as Q blocks;
-- supporting STAR references;
-- boundaries/timing.
-
-## 14. Backward compatibility
-
-Because existing saved/imported packs may use the old structure, choose an explicit strategy:
-
-Preferred:
-- parser accepts old format and compiles/migrates it into the new internal model where safely possible;
-- old Technical Quick Answers can migrate to generated Q entries or remain compatibility-only with clear diagnostics;
-- do not silently infer broad entries from old Q/STAR content.
-
-If a safe automatic migration is not possible, preserve read compatibility but require re-generation/re-import for the new two-section behaviour.
-
-Document the choice.
-
-## 15. Gates
-
-Run focused parser/store/retriever/state tests.
+Run focused Interview Pack parser/store/retriever/state tests.
 
 Then:
+- cd StealthApp
 - xcodegen generate
 - full Debug xcodebuild test with fresh DerivedData/result bundle: exit 0, 0 failures
 - Release build with CODE_SIGNING_ALLOWED=NO: exit 0
 - git diff --check
 
-Do not stage build stamps/local artifacts.
+Do not stage build stamps or local artifacts.
 
-## 16. Commit/push
+## 11. Commit/push
 
 Work directly on main.
-No branch.
-Only commit/push after all gates pass.
+Do not create a branch.
+
+Only commit/push if all gates pass.
 
 Suggested commit:
-Adopt two-section Interview Pack retrieval contract
+Harden two-section Interview Pack retrieval invariants
 
-Stop after Phase 2.1. Do not start AppCoordinator/PromptBuilder/Realtime/UI integration.
+Stop after Phase 2.2. Do not start live Phase 3 integration.
 
-## 17. Final report
+## 12. Final report
 
 Report:
 1. starting/final SHA;
 2. changed files;
-3. exact parser format;
-4. Questions vs Broad Questions classification rule;
-5. possible-phrasing search rule;
-6. follow-up parent scoping;
-7. removal/retirement of global follow-up search;
-8. removal/retirement of direct STAR selection;
-9. technical-question migration;
-10. PACK_BROAD retirement;
-11. backward-compatibility strategy;
-12. focused test count/result;
-13. full Debug total/failures;
-14. Release result;
-15. git diff --check;
-16. confirmation no branch;
-17. confirmation live Phase 3 integration not started.
+3. Possible phrasings required-field behavior;
+4. global Q/B wording ownership rule;
+5. cross-section duplicate regression result;
+6. contextual-probe detection rule;
+7. stale-parent overlap fix;
+8. prepared new-topic switch result;
+9. unprepared new full question -> PACK_MISS result;
+10. legacy compatibility result;
+11. focused test count/result;
+12. full Debug total/failures;
+13. Release result;
+14. git diff --check;
+15. confirmation no branch;
+16. confirmation Phase 3 live integration was not started.
+
+Stop after the report.
