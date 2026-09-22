@@ -199,4 +199,21 @@ final class RealtimeClientLifecycleTests: XCTestCase {
         client.disconnect()
         XCTAssertEqual(client.state, .disconnected)
     }
+
+    func testLowLevelSocketFailureUsesFriendlyReconnectMessage() {
+        XCTAssertEqual(
+            RealtimeClient.userFacingConnectionMessage(
+                "The operation couldn’t be completed. Socket is not connected",
+                willRetry: true
+            ),
+            "Connection lost. Reconnecting; press Reply again when connected."
+        )
+        XCTAssertEqual(
+            RealtimeClient.userFacingConnectionMessage(
+                "The operation couldn’t be completed. Socket is not connected",
+                willRetry: false
+            ),
+            "Connection lost. Press Reply to reconnect."
+        )
+    }
 }
