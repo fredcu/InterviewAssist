@@ -34,14 +34,15 @@ public struct InterviewPackDiagnostic: Sendable, Equatable {
         case unresolvedEvidenceLink
         case unrecognisedContent
         case unrecognisedSection
-        /// The file uses the pre-two-section FINAL format; it was migrated, re-generate it.
-        case legacyFormat
+        /// Structurally recognisable pre-two-section FINAL Markdown (retired in Phase 6B).
+        /// Fatal: the pack is not produced, so no cascading confusing diagnostics follow.
+        case unsupportedLegacyFormat
 
         public var severity: Severity {
             switch self {
             case .invalidEncoding, .noQuestions, .malformedQuestionHeading, .duplicateQuestionID,
                  .wrongSectionID, .missingAnswer, .missingPossiblePhrasings, .ambiguousSearchWording,
-                 .malformedFollowUpID, .duplicateStoryID:
+                 .malformedFollowUpID, .duplicateStoryID, .unsupportedLegacyFormat:
                 return .error
             default:
                 return .warning
@@ -84,10 +85,9 @@ public struct InterviewPackParseResult: Sendable {
 /// Capability Coverage, Panel Lens, Questions to Ask the Panel, High-Probability Panel
 /// Questions). The preamble supplies the `#` title and optional `**Company:**` / `**Role:**`.
 ///
-/// Migration compatibility: the older format (`## Q01.` sections with `**Likely variants:**`,
-/// `### Spoken answer`, bold-line `### Likely follow-ups`, and `## Technical Quick Answers`)
-/// still parses into `questions`, each Quick Answer becoming a generated Q numbered after the
-/// last Q. It is flagged once with `legacyFormat`; broad entries are never inferred from it.
+/// The pre-two-section FINAL format (`## Q01.` sections, `**Likely variants:**`,
+/// `### Spoken answer`, `## Technical Quick Answers`) is retired: recognisable old syntax is
+/// rejected up front with one `unsupportedLegacyFormat` fatal diagnostic instead of parsing.
 /// Thematic breaks (`---`) are separators, never answer text.
 public enum InterviewPackParser {
     public static func fingerprint(of data: Data) -> String {
@@ -125,8 +125,8 @@ public enum InterviewPackParser {
         var name: String { self == .questions ? "Questions" : "Broad Questions" }
     }
 
-    /// Metadata labels on a Q/B block; `likely variants` is the legacy name of `possible phrasings`.
-    private static let questionLabels = ["possible phrasings", "likely variants", "panel is listening for", "primary evidence", "backup", "broad type"]
+    /// Metadata labels on a Q/B block.
+    private static let questionLabels = ["possible phrasings", "panel is listening for", "primary evidence", "backup", "broad type"]
     /// Valid FINAL-pack `##` sections with no runtime item; skipped without warning.
     private static let auxiliarySections: Set = ["focus capability coverage", "panel lens", "questions to ask the panel", "high-probability panel questions"]
     /// Preparation header, e.g. `## InterviewAssist FINAL Training Pack - 23 Sep 2026`.
@@ -137,7 +137,6 @@ public enum InterviewPackParser {
     private struct Run {
         var diagnostics: [InterviewPackDiagnostic] = []
         var usedIDs = Set<String>()
-        var usedLegacyFormat = false
 
         mutating func report(_ code: InterviewPackDiagnostic.Code, line: Int?, _ message: String) {
             diagnostics.append(InterviewPackDiagnostic(code: code, line: line, message: message))
@@ -151,6 +150,11 @@ public enum InterviewPackParser {
             if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
             text = text.replacingOccurrences(of: "\r\n", with: "\n")
             let lines = text.components(separatedBy: "\n").enumerated().map { Line(number: $0.offset + 1, text: $0.element) }
+
+            if let line = InterviewPackParser.detectLegacyFormat(lines) {
+                report(.unsupportedLegacyFormat, line: line, "This interview pack uses the retired legacy Markdown format. Re-generate it using the current template with ## Questions and ## Broad Questions, then import it again.")
+                return nil
+            }
 
             let (preamble, sections) = split(lines, level: 2)
 
@@ -182,7 +186,6 @@ public enum InterviewPackParser {
 
             var questions: [InterviewPackQuestion] = []
             var broadQuestions: [InterviewPackQuestion] = []
-            var legacyQuickAnswers: [Block] = []
             var stories: [InterviewPackStory] = []
             var boundaries: [String] = []
             var timing: [String] = []
@@ -193,18 +196,8 @@ public enum InterviewPackParser {
                     questions += parseSection(section, .questions)
                 } else if key == "broad questions" {
                     broadQuestions += parseSection(section, .broad)
-                } else if let (id, questionTitle) = blockHeading(section.heading, prefix: "Q") {
-                    usedLegacyFormat = true
-                    if claim(id, line: section.line), let question = parseLegacyQuestion(id: id, title: questionTitle, section) {
-                        questions.append(question)
-                    }
-                } else if isQuestionLike(section.heading) {
-                    report(.malformedQuestionHeading, line: section.line, "Question heading must look like `### Q01. Title` under `## Questions`: \(section.heading)")
                 } else if key == "core star library" {
                     parseStories(section, into: &stories)
-                } else if key == "technical quick answers" {
-                    usedLegacyFormat = true
-                    legacyQuickAnswers += split(section.body, level: 3).blocks
                 } else if key == "do not overclaim" {
                     boundaries += bullets(section)
                 } else if key.hasSuffix("interview timing") {
@@ -214,29 +207,6 @@ public enum InterviewPackParser {
                 } else {
                     report(.unrecognisedSection, line: section.line, "Section `## \(section.heading)` is not part of the pack format and was ignored.")
                 }
-            }
-
-            // Legacy Quick Answers become ordinary Q blocks numbered after the last Q.
-            var nextNumber = questions.compactMap { Int($0.id.dropFirst()) }.max() ?? 0
-            var migrated: [String] = []
-            for block in legacyQuickAnswers {
-                nextNumber += 1
-                let id = String(format: "Q%02d", nextNumber)
-                let answer = paragraphs(block.body)
-                guard !answer.isEmpty else {
-                    report(.unrecognisedContent, line: block.line, "Technical Quick Answer `\(block.heading)` has no text and was skipped.")
-                    continue
-                }
-                guard claim(id, line: block.line) else { continue }
-                questions.append(InterviewPackQuestion(
-                    id: id, title: block.heading, possiblePhrasings: [], panelListeningFor: nil,
-                    primaryEvidence: nil, backupEvidence: nil, broadType: nil, answer: answer, followUps: []
-                ))
-                migrated.append("\(block.heading) → \(id)")
-            }
-            if usedLegacyFormat {
-                let note = migrated.isEmpty ? "" : " Technical Quick Answers were migrated to Q blocks: \(migrated.joined(separator: "; "))."
-                report(.legacyFormat, line: nil, "Older FINAL format: parsed for compatibility; re-generate it with the two-section template (`## Questions` / `## Broad Questions`).\(note)")
             }
 
             if questions.isEmpty, broadQuestions.isEmpty, !diagnostics.contains(where: { $0.severity == .error }) {
@@ -270,7 +240,7 @@ public enum InterviewPackParser {
                 sourceFileName: sourceFileName,
                 sourceFingerprint: InterviewPackParser.fingerprint(of: data),
                 importedAt: importedAt,
-                sourceFormat: usedLegacyFormat ? .legacy : .twoSection,
+                sourceFormat: .twoSection,
                 importWarnings: diagnostics.filter { $0.severity == .warning }.map(\.message)
             )
         }
@@ -434,43 +404,7 @@ public enum InterviewPackParser {
             return (values, lines, phrasings)
         }
 
-        // MARK: Legacy format (migration compatibility)
-
-        mutating func parseLegacyQuestion(id: String, title: String, _ section: Block) -> InterviewPackQuestion? {
-            let (header, subsections) = split(section.body, level: 3)
-            let fields = parseMetadata(header, id: id, before: "`### Spoken answer`")
-            if fields.values["broad type"] != nil {
-                report(.malformedMetadata, line: fields.lines["broad type"], "\(id): **Broad type:** only applies under `## Broad Questions`; ignored.")
-            }
-
-            var answer: String?
-            var followUps: [InterviewPackFollowUp]?
-            for subsection in subsections {
-                switch subsection.heading.lowercased() {
-                case "spoken answer" where answer == nil:
-                    answer = paragraphs(subsection.body)
-                case "likely follow-ups" where followUps == nil:
-                    var slot = 0
-                    followUps = parseFollowUps(subsection.body, parentID: id, slot: &slot)
-                default:
-                    report(.unrecognisedSection, line: subsection.line, "\(id): `### \(subsection.heading)` is not part of a question and was ignored.")
-                }
-            }
-
-            guard let answer, !answer.isEmpty else {
-                report(.missingAnswer, line: section.line, "\(id) has no `### Spoken answer` text.")
-                return nil
-            }
-            return InterviewPackQuestion(
-                id: id, title: title, possiblePhrasings: fields.phrasings,
-                panelListeningFor: fields.values["panel is listening for"],
-                primaryEvidence: fields.values["primary evidence"],
-                backupEvidence: fields.values["backup"],
-                broadType: nil, answer: answer, followUps: followUps ?? []
-            )
-        }
-
-        /// Legacy and STAR follow-ups: every bold-only line (`**Question?**`) starts one; its
+        /// STAR follow-ups: every bold-only line (`**Question?**`) starts one; its
         /// answer runs to the next bold-only line or the end of `lines`. A bold-only line
         /// ending in `:` is a label inside an answer. Empty answers are dropped with a warning
         /// but still consume their `F<nn>` slot. `slot` is the last number already used under
@@ -641,8 +575,21 @@ public enum InterviewPackParser {
         return question.isEmpty ? nil : ("\(prefix)" + String(format: "%02d", parentNumber), number, question)
     }
 
-    private static func isQuestionLike(_ heading: String) -> Bool {
-        heading.first == "Q" && heading.dropFirst().first.map { $0.isASCII && $0.isNumber } == true
+    /// Structural markers unique to the retired pre-two-section FINAL format: a top-level
+    /// `## Q01.` question section, a `## Technical Quick Answers` section, a `**Likely
+    /// variants:**` metadata line, or a `### Spoken answer` subsection. Deliberately narrow —
+    /// the still-supported STAR-library sibling follow-up heading (`### Likely follow-ups...`)
+    /// is not treated as a marker, so it is never mistaken for the retired format.
+    private static func detectLegacyFormat(_ lines: [Line]) -> Int? {
+        for line in lines {
+            if let heading = headingText(line.text, level: 2) {
+                if blockHeading(heading, prefix: "Q") != nil { return line.number }
+                if heading.lowercased() == "technical quick answers" { return line.number }
+            }
+            if let (label, _) = metadataLine(line.text), label.lowercased() == "likely variants" { return line.number }
+            if let heading = headingText(line.text, level: 3), heading.lowercased() == "spoken answer" { return line.number }
+        }
+        return nil
     }
 
     /// `**Label:** value` or `**Label**: value` → (label, value).

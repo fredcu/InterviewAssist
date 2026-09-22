@@ -222,7 +222,7 @@ This prevents a generic probe from jumping to the wrong story and prevents an un
 
 Every normative Q/B block must contain a non-empty `**Possible phrasings:**`.
 
-This field is the main deterministic paraphrase index. It is required because runtime intentionally avoids open-ended semantic story selection. A newly generated Q/B block without possible phrasings is an authoring error, not merely an optional omission. Legacy-format migration may preserve old entries that lack this field, but newly generated two-section packs must not.
+This field is the main deterministic paraphrase index. It is required because runtime intentionally avoids open-ended semantic story selection. A Q/B block without possible phrasings is an authoring error, not merely an optional omission — the parser rejects it fatally (`missingPossiblePhrasings`). There is no legacy-format exception; the pre-two-section FINAL format is retired (Phase 6B) and is rejected up front with one `unsupportedLegacyFormat` diagnostic.
 
 It should include realistic variants:
 - formal panel wording;
@@ -515,7 +515,7 @@ Import/Replace/Deactivate/Recent Packs remain as previously designed.
 ## 16. Migration phases
 
 ### Phase 1
-Parser/persistence/store — completed for legacy format baseline.
+Parser/persistence/store — completed.
 
 ### Phase 2
 Retriever/state — current implementation exists but must be hardened/migrated to this two-section contract before live integration.
@@ -530,7 +530,7 @@ Active Interview UI.
 History/diagnostics.
 
 ### Phase 6
-Remove legacy Interview Profile/JD analyzer/Profile-only tests and obsolete pack compatibility code after regression coverage exists.
+Remove legacy Interview Profile/JD analyzer/Profile-only tests (Phase 6A, completed) and retire pre-two-section FINAL Markdown pack compatibility (Phase 6B, completed) after regression coverage exists.
 
 ---
 

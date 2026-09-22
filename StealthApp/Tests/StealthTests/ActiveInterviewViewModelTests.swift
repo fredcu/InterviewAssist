@@ -54,18 +54,22 @@ final class ActiveInterviewViewModelTests: XCTestCase {
         XCTAssertEqual(reloaded.activePack()?.sourceFormat, .twoSection)
     }
 
-    func testLegacyImportActivatesWithPersistedWarningStatus() throws {
+    func testImportingLegacyFormatFailsAndPreservesActivePack() throws {
         let store = makeStore()
         let model = makeModel(store)
-        XCTAssertTrue(model.importMarkdown(try write("Legacy-FINAL.md", InterviewPackFixtures.final)))
+        XCTAssertTrue(model.importMarkdown(try write("a.md", InterviewPackRetrievalFixture.markdown)))
+        let activeID = try XCTUnwrap(store.activePackID)
 
-        let summary = try XCTUnwrap(model.activeSummary)
-        XCTAssertEqual(summary.status, .legacy)
-        XCTAssertGreaterThanOrEqual(summary.warningCount, 1)
+        XCTAssertFalse(model.importMarkdown(try write("Legacy-FINAL.md", InterviewPackFixtures.final)))
+        XCTAssertEqual(store.activePackID, activeID, "Pack A remains active and unchanged")
+        XCTAssertEqual(store.recentPacks().map(\.id), [activeID])
+        XCTAssertFalse(model.importErrors.isEmpty)
+        XCTAssertTrue(model.importErrors.contains { $0.contains("Questions") && $0.contains("Broad Questions") },
+                       "error must tell the user to regenerate with the current template: \(model.importErrors)")
+    }
 
-        let reloaded = makeStore()
-        XCTAssertEqual(reloaded.activePack()?.sourceFormat, .legacy)
-        XCTAssertTrue(reloaded.activePack()?.importWarnings.contains { $0.contains("Older FINAL format") } ?? false)
+    func testNoLegacyReadyStatusExists() {
+        XCTAssertNil(ActiveInterviewSummary.Status(rawValue: "Ready — Legacy Format"))
     }
 
     func testInvalidImportPreservesCurrentActivePack() throws {
@@ -156,26 +160,54 @@ final class ActiveInterviewViewModelTests: XCTestCase {
         XCTAssertEqual(decoded.questions, pack.questions)
     }
 
-    func testOlderSavedPacksRecoverFormatFromMarkdownWithoutRewritingFiles() throws {
-        for markdown in [InterviewPackRetrievalFixture.markdown, InterviewPackFixtures.final] {
-            let store = makeStore()
-            let model = makeModel(store)
-            XCTAssertTrue(model.importMarkdown(try write("pack.md", markdown)))
-            let pack = try XCTUnwrap(store.activePack())
-            let saved = packsDirectory.appendingPathComponent(pack.id.uuidString).appendingPathComponent("pack.json")
-            var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: saved)) as? [String: Any])
-            json.removeValue(forKey: "sourceFormat")
-            json.removeValue(forKey: "importWarnings")
-            let oldData = try JSONSerialization.data(withJSONObject: json)
-            try oldData.write(to: saved)
+    func testOlderTwoSectionPackMissingSourceFormatRecoversAndLoads() throws {
+        let store = makeStore()
+        let model = makeModel(store)
+        XCTAssertTrue(model.importMarkdown(try write("pack.md", InterviewPackRetrievalFixture.markdown)))
+        let pack = try XCTUnwrap(store.activePack())
+        let saved = packsDirectory.appendingPathComponent(pack.id.uuidString).appendingPathComponent("pack.json")
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: saved)) as? [String: Any])
+        json.removeValue(forKey: "sourceFormat")
+        json.removeValue(forKey: "importWarnings")
+        let oldData = try JSONSerialization.data(withJSONObject: json)
+        try oldData.write(to: saved)
 
-            let reloaded = makeStore()
-            XCTAssertEqual(reloaded.activePackID, pack.id)
-            XCTAssertEqual(reloaded.activePack()?.sourceFormat, pack.sourceFormat)
-            XCTAssertEqual(reloaded.activePack()?.importWarnings, pack.importWarnings)
-            XCTAssertEqual(reloaded.activePack()?.questions, pack.questions)
-            XCTAssertEqual(try Data(contentsOf: saved), oldData)
-        }
+        let reloaded = makeStore()
+        XCTAssertEqual(reloaded.activePackID, pack.id)
+        XCTAssertEqual(reloaded.activePack()?.sourceFormat, .twoSection)
+        XCTAssertEqual(reloaded.activePack()?.importWarnings, pack.importWarnings)
+        XCTAssertEqual(reloaded.activePack()?.questions, pack.questions)
+        XCTAssertEqual(try Data(contentsOf: saved), oldData, "recovery must not rewrite the persisted file")
+    }
+
+    /// A pack persisted before Phase-4 `sourceFormat` metadata existed, whose Markdown is
+    /// actually the retired legacy format, cannot arise from `importMarkdown` any more (import
+    /// now fails outright). It can still exist on disk from a pre-Phase-6B install; simulate
+    /// that directly and confirm the strict-reparse-fails path skips it exactly like an
+    /// explicit `.legacy` value (Part B §5/§6).
+    func testOlderLegacyPackMissingSourceFormatIsSkippedOnReload() throws {
+        let id = UUID()
+        let source = Data(InterviewPackFixtures.final.utf8)
+        let pack = InterviewPack(
+            id: id, title: "Old Pack", company: nil, roleTitle: nil,
+            questions: [], broadQuestions: [], starStories: [],
+            globalBoundaries: [], timingGuidance: [],
+            sourceFileName: "old.md", sourceFingerprint: InterviewPackParser.fingerprint(of: source),
+            importedAt: Date(), sourceFormat: nil, importWarnings: []
+        )
+        let dir = packsDirectory.appendingPathComponent(id.uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try source.write(to: dir.appendingPathComponent("source.md"))
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(pack)) as? [String: Any])
+        json.removeValue(forKey: "sourceFormat")
+        try JSONSerialization.data(withJSONObject: json).write(to: dir.appendingPathComponent("pack.json"))
+
+        let reloaded = makeStore()
+        XCTAssertTrue(reloaded.recentPacks().isEmpty)
+        XCTAssertTrue(reloaded.loadWarnings.contains { $0.contains("retired") })
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("source.md").path))
     }
 
     func testUnreadablePackWarningDoesNotExposeInternalIDOrFormat() throws {

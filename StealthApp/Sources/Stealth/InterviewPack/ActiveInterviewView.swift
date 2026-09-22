@@ -6,7 +6,6 @@ struct ActiveInterviewSummary: Equatable {
     enum Status: String {
         case none = "No Active Interview"
         case ready = "Ready"
-        case legacy = "Ready — Legacy Format"
     }
 
     let company: String
@@ -22,7 +21,7 @@ struct ActiveInterviewSummary: Equatable {
         company = pack.company ?? "Company not specified"
         roleTitle = pack.roleTitle ?? pack.title
         sourceFileName = pack.sourceFileName
-        status = pack.sourceFormat == .legacy ? .legacy : .ready
+        status = .ready
         questionCount = pack.questions.count
         broadQuestionCount = pack.broadQuestions.count
         followUpCount = (pack.questions + pack.broadQuestions).reduce(0) { $0 + $1.followUps.count }
@@ -163,7 +162,7 @@ struct ActiveInterviewView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Label(ActiveInterviewSummary.Status.none.rawValue, systemImage: "circle")
                             .font(.headline)
-                        Text("Replies will use fallback knowledge and legacy runtime behavior.")
+                        Text("Replies will use global verified Matrix fallback.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }

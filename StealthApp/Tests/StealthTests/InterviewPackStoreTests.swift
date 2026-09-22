@@ -75,7 +75,7 @@ final class InterviewPackStoreTests: XCTestCase {
 
     func testFatalParseCreatesNothing() throws {
         let store = makeStore()
-        let bad = try writeExternal("bad.md", "## Q01. Title\nNo spoken answer.\n")
+        let bad = try writeExternal("bad.md", "## Questions\n### Q01. Title\n**Possible phrasings:** X\n")
         XCTAssertThrowsError(try store.importMarkdown(url: bad)) { error in
             guard case InterviewPackStoreError.parseFailed(let diagnostics) = error else { return XCTFail("\(error)") }
             XCTAssertTrue(diagnostics.contains { $0.code == .missingAnswer })
@@ -83,6 +83,70 @@ final class InterviewPackStoreTests: XCTestCase {
         XCTAssertTrue(store.recentPacks().isEmpty)
         let entries = (try? FileManager.default.contentsOfDirectory(atPath: packsDir.path)) ?? []
         XCTAssertEqual(entries, [])
+    }
+
+    func testRetiredLegacyFormatImportCreatesNothing() throws {
+        let store = makeStore()
+        let bad = try writeExternal("bad-legacy.md", InterviewPackFixtures.final)
+        XCTAssertThrowsError(try store.importMarkdown(url: bad)) { error in
+            guard case InterviewPackStoreError.parseFailed(let diagnostics) = error else { return XCTFail("\(error)") }
+            XCTAssertTrue(diagnostics.contains { $0.code == .unsupportedLegacyFormat })
+        }
+        XCTAssertTrue(store.recentPacks().isEmpty)
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: packsDir.path)) ?? []
+        XCTAssertEqual(entries, [])
+    }
+
+    func testFailedLegacyFormatReplaceKeepsExistingPack() throws {
+        let store = makeStore()
+        let original = try importPack(store, "a.md")
+        XCTAssertThrowsError(try store.replace(packID: original.id, with: writeExternal("bad-legacy.md", InterviewPackFixtures.final))) { error in
+            guard case InterviewPackStoreError.parseFailed(let diagnostics) = error else { return XCTFail("\(error)") }
+            XCTAssertTrue(diagnostics.contains { $0.code == .unsupportedLegacyFormat })
+        }
+        XCTAssertEqual(store.recentPacks(), [original])
+        XCTAssertEqual(makeStore().recentPacks(), [original])
+    }
+
+    // MARK: - Persisted legacy Pack upgrade (Phase 6B)
+
+    private func writePersistedLegacyPack(active: Bool) throws -> InterviewPack {
+        let id = UUID()
+        let source = Data(InterviewPackFixtures.final.utf8)
+        let pack = InterviewPack(
+            id: id, title: "Old Pack", company: "Example Transport", roleTitle: "Warehouse Manager",
+            questions: [], broadQuestions: [], starStories: [],
+            globalBoundaries: [], timingGuidance: [],
+            sourceFileName: "old.md", sourceFingerprint: InterviewPackParser.fingerprint(of: source),
+            importedAt: clock, sourceFormat: .legacy, importWarnings: []
+        )
+        let dir = packsDir.appendingPathComponent(id.uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try source.write(to: dir.appendingPathComponent("source.md"))
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(pack).write(to: dir.appendingPathComponent("pack.json"))
+        if active {
+            try encoder.encode(InterviewPackIndex(activePackID: id)).write(to: packsDir.appendingPathComponent("index.json"))
+        }
+        return pack
+    }
+
+    func testPersistedLegacyPackIsSkippedOnReloadWithWarning() throws {
+        let pack = try writePersistedLegacyPack(active: false)
+        let reloaded = makeStore()
+        XCTAssertTrue(reloaded.recentPacks().isEmpty)
+        XCTAssertTrue(reloaded.loadWarnings.contains { $0.contains("retired") || $0.contains("Re-generate") })
+        XCTAssertTrue(FileManager.default.fileExists(atPath: packsDir.appendingPathComponent(pack.id.uuidString).appendingPathComponent("source.md").path), "skipping must not delete the pack's files")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: packsDir.appendingPathComponent(pack.id.uuidString).appendingPathComponent("pack.json").path))
+    }
+
+    func testActivePersistedLegacyPackIsNotRestoredActive() throws {
+        _ = try writePersistedLegacyPack(active: true)
+        let reloaded = makeStore()
+        XCTAssertNil(reloaded.activePackID)
+        XCTAssertNil(reloaded.activePack())
+        XCTAssertGreaterThanOrEqual(reloaded.loadWarnings.count, 1)
     }
 
     func testActiveSelectionPersistsAcrossReconstruction() throws {

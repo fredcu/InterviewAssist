@@ -114,8 +114,42 @@ final class InterviewPackParserTests: XCTestCase {
         XCTAssertEqual(codes(onlySeparators), [.missingPossiblePhrasings])
     }
 
-    func testTwoSectionFormatIsNotFlaggedLegacy() {
-        XCTAssertFalse(codes(parse(InterviewPackRetrievalFixture.markdown)).contains(.legacyFormat))
+    func testTwoSectionFormatSourceFormatIsTwoSection() throws {
+        XCTAssertEqual(try fixture().sourceFormat, .twoSection)
+    }
+
+    // MARK: - Retired legacy Markdown format (Phase 6B)
+
+    func testTopLevelLegacyQuestionSectionIsRejected() {
+        let result = parse(InterviewPackFixtures.final)
+        XCTAssertNil(result.pack)
+        XCTAssertEqual(codes(result), [.unsupportedLegacyFormat])
+    }
+
+    func testTechnicalQuickAnswersSectionIsRejected() {
+        let result = parse("## Questions\n" + block("Q01") + "## Technical Quick Answers\n### ERP\nSome answer.\n")
+        XCTAssertNil(result.pack)
+        XCTAssertEqual(codes(result), [.unsupportedLegacyFormat])
+    }
+
+    func testLikelyVariantsIsNotAcceptedAsPossiblePhrasings() {
+        let result = parse("## Questions\n" + block("Q01", phrasings: nil, extra: "**Likely variants:** A | B"))
+        XCTAssertNil(result.pack)
+        XCTAssertEqual(codes(result), [.unsupportedLegacyFormat])
+    }
+
+    func testSpokenAnswerSubsectionIsRejected() {
+        let result = parse("## Questions\n### Q01. Title\n**Possible phrasings:** A\n### Spoken answer\nAnswer.\n")
+        XCTAssertNil(result.pack)
+        XCTAssertEqual(codes(result), [.unsupportedLegacyFormat])
+    }
+
+    func testRetiredFormatDiagnosticIsFatalAndSingular() {
+        // Several retired-format markers in one file still produce exactly one diagnostic.
+        let result = parse(InterviewPackFixtures.productionShape)
+        XCTAssertNil(result.pack)
+        XCTAssertEqual(codes(result), [.unsupportedLegacyFormat])
+        XCTAssertTrue(result.errors[0].message.contains("Questions") && result.errors[0].message.contains("Broad Questions"))
     }
 
     func testSameBytesProduceSameIDs() throws {

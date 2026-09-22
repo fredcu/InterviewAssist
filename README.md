@@ -150,9 +150,11 @@ entirely inside the app.
 
 **Active Interview…** imports `.md` / `.markdown` packs, shows Company, Role, source file and
 Q/B/follow-up counts, and keeps recent packs for quick activation. Pack changes are locked
-while listening. Invalid imports preserve the current active pack. Older FINAL Markdown stays
-usable and is labelled **Ready — Legacy Format**. With no active pack, Reply falls back to
-plain global verified-Matrix retrieval — there is no separate Interview Profile/JD setup step.
+while listening. Invalid imports preserve the current active pack. Active Interview accepts
+only the current two-section template (`## Questions` / `## Broad Questions`); the older
+pre-two-section FINAL Markdown format is retired and rejected with a clear error asking you to
+regenerate the pack. With no active pack, Reply falls back to plain global verified-Matrix
+retrieval — there is no separate Interview Profile/JD setup step.
 
 - The editable source lives at `~/Library/Application Support/InterviewAssist/Knowledge/matrix.json`.
 - **Generate JSON** deterministically compiles it (native Swift, no LLM, no network call) into

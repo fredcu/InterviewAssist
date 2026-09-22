@@ -30,7 +30,7 @@ No Active Interview Pack
 
 The Active Interview Markdown Pack is the only interview-specific setup; there is no separate profile/JD configuration step. Interview Profile / JD Analyzer has been retired from production (Phase 6A) — old references to it describe removed, historical behavior only. STAR Library is supporting evidence only, not a direct search domain, and there is no separate Technical Quick Answers search domain.
 
-The imported Markdown style already used by FINAL interview packs is the source-format contract. **Do not introduce a required YAML/frontmatter schema.** Normative new packs use exactly `## Questions` and `## Broad Questions`, per `INTERVIEW_PACK_AUTHORING_TEMPLATE.md`. Old Markdown legacy-format compatibility still exists temporarily and is deferred to Phase 6B cleanup.
+The imported Markdown style already used by FINAL interview packs is the source-format contract. **Do not introduce a required YAML/frontmatter schema.** Normative packs use exactly `## Questions` and `## Broad Questions`, per `INTERVIEW_PACK_AUTHORING_TEMPLATE.md`. The pre-two-section FINAL Markdown format is retired (Phase 6B): Active Interview rejects it with a clear error instead of importing it.
 
 Explicit follow-ups remain parent-scoped: they are first-class searchable answer items within their parent question, and a clear new topic triggers a fresh whole-pack search rather than continuing the follow-up chain.
 

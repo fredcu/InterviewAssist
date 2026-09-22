@@ -11,6 +11,10 @@ import Foundation
 /// Q/B block may link through Primary evidence / Backup; it is never searched directly.
 public enum InterviewPackSourceFormat: String, Codable, Sendable, Equatable {
     case twoSection
+    /// Decode-only tombstone: `pack.json` written before Phase 6B could carry this value.
+    /// `InterviewPackParser` never produces it any more — a persisted Pack decoded with this
+    /// value is retired-format and is skipped on load (see `InterviewPackPersistence.load`),
+    /// never published to `recentPacks`/activated, and never deleted automatically.
     case legacy
 }
 

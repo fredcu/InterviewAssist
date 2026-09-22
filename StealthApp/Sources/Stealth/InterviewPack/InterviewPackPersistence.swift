@@ -80,12 +80,21 @@ public final class InterviewPackPersistence: Sendable {
                 warnings.append("Interview pack \"\(pack.title)\" could not be loaded because its saved Markdown is missing or changed. Re-import it.")
                 continue
             }
+            // A persisted `.legacy` pack, or one whose format was never recorded and can no
+            // longer be reparsed by the current strict parser, uses the retired pre-two-section
+            // format: skip it (never Ready, never active) without touching its files on disk.
+            if pack.sourceFormat == .legacy {
+                DebugLog.log("PACK legacy_retired id=\(dirID.uuidString)")
+                warnings.append("Interview pack \"\(pack.title)\" uses the retired legacy Markdown format. Re-generate it with the current template (`## Questions` / `## Broad Questions`) and re-import it.")
+                continue
+            }
             if pack.sourceFormat == nil {
                 guard let parsed = InterviewPackParser.parse(
                     source, sourceFileName: pack.sourceFileName,
                     packID: pack.id, importedAt: pack.importedAt
                 ).pack else {
-                    warnings.append("Interview pack \"\(pack.title)\" needs to be imported again to check its format.")
+                    DebugLog.log("PACK legacy_retired id=\(dirID.uuidString)")
+                    warnings.append("Interview pack \"\(pack.title)\" uses the retired legacy Markdown format. Re-generate it with the current template (`## Questions` / `## Broad Questions`) and re-import it.")
                     continue
                 }
                 pack.sourceFormat = parsed.sourceFormat
