@@ -267,6 +267,7 @@
       "category": "planning",
       "questionTypes": [
         "personalExperience",
+        "behavioural",
         "hypothetical"
       ],
       "topics": [
@@ -276,14 +277,21 @@
         "forecast accuracy",
         "sku",
         "sales review",
-        "head of sales"
+        "head of sales",
+        "stakeholder management",
+        "stakeholder priorities",
+        "cross functional planning"
       ],
       "aliases": [
         "demand plan",
         "demand model",
         "sales forecast",
         "12 month forecast",
-        "rolling forecast"
+        "rolling forecast",
+        "managing stakeholders",
+        "different stakeholder priorities",
+        "stakeholder expectations",
+        "cross functional stakeholders"
       ],
       "evidence": [
         "Maintained a rolling 12-month finished-goods planning and forecasting model covering 60+ finished-goods SKUs.",
