@@ -35,6 +35,31 @@ final class QuestionRouterTests: XCTestCase {
         XCTAssertEqual(route.primary, .behavioural)
     }
 
+    func testBehaviouralPeriodParaphrasesAndNegatives() {
+        let behaviouralCases = [
+            "Tell us about a high-pressure period when several things needed your attention at the same time.",
+            "Tell us about a busy period when you had competing priorities.",
+            "Describe a period when you were under significant pressure."
+        ]
+
+        for prompt in behaviouralCases {
+            XCTAssertEqual(
+                router.classify(prompt).primary,
+                .behavioural,
+                "Behavioural period prompt '\(prompt)' must route to behavioural"
+            )
+        }
+
+        XCTAssertEqual(
+            router.classify("How do you normally manage a busy period?").primary,
+            .personalExperience
+        )
+        XCTAssertEqual(
+            router.classify("What is a high-pressure work environment?").primary,
+            .factualBackground
+        )
+    }
+
     func testHypotheticalRoute() {
         let text = "What would you do if a key supplier delayed an important shipment?"
         let route = router.classify(text)
