@@ -108,6 +108,25 @@ Timing:
 
 Markdown is the user-facing source of truth. InterviewAssist may compile it to internal Codable/JSON for fast deterministic runtime lookup.
 
+### Broad-question authoring policy
+
+Do **not** create a second duplicated answer library just for generic/broad questions.
+
+Prepare broad questions through the existing source format:
+
+1. **Broad past-example wording** belongs in `**Likely variants:**` of exactly one deliberately chosen primary Q whenever the preparation model can decide the best default story in advance.
+   - Example: `Tell me about a challenge you faced.` may be added to the Likely variants of the one Q/story selected as the best general challenge example for that role.
+   - The same generic variant must not be copied into several Q sections; that would manufacture ambiguity.
+2. **Broad approach/method questions** belong under `## Technical Quick Answers` as short method-first prepared answers.
+   - Examples: `Prioritisation Approach`, `Stakeholder Management Approach`, `Problem-Solving Approach`, `People Leadership Approach`.
+   - These should answer the method directly in roughly 30–45 seconds and may briefly reference one verified example only if useful.
+3. `PACK_BROAD` is the runtime fallback for broad wording that was **not** deliberately mapped during preparation or remains genuinely ambiguous.
+4. On unresolved `PACK_BROAD`, the LLM may choose exactly one from at most three bounded prepared candidates in Phase 3. It must not synthesize a new personal event or blend stories.
+
+This keeps interview strategy in the prepared Markdown while avoiding duplicated STAR answers and unnecessary live model discretion.
+
+The normative generation skeleton is `INTERVIEW_PACK_AUTHORING_TEMPLATE.md`. Future ChatGPT-generated interview packs should follow that template unless a role genuinely requires an additional section supported by the parser.
+
 ---
 
 ## 3. Storage
