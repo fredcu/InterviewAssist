@@ -149,12 +149,30 @@ final class RealtimeClient: NSObject, ObservableObject {
         onError?(message)
     }
 
+    private func userFacingConnectionMessage(_ message: String, willRetry: Bool) -> String {
+        let lower = message.lowercased()
+        let isLowLevelTransportFailure =
+            lower.contains("socket is not connected") ||
+            lower.contains("network connection was lost") ||
+            lower.contains("connection reset") ||
+            lower.contains("software caused connection abort")
+
+        guard isLowLevelTransportFailure else { return message }
+        return willRetry
+            ? "Connection lost. Reconnecting; press Reply again when connected."
+            : "Connection lost. Press Reply to reconnect."
+    }
+
     private func failConnection(_ message: String, retry: Bool = true) {
         reconnectTask?.cancel()
         reconnectTask = nil
+        let willRetry = wantsConnection && retry && reconnectAttempts < 5
+        DebugLog.log(
+            "[\(speaker.rawValue)] connection failure retry=\(willRetry) wants=\(wantsConnection) attempts=\(reconnectAttempts) message=\(message)"
+        )
         closeTransport()
-        failSuggestion(message)
-        guard wantsConnection, retry, reconnectAttempts < 5 else {
+        failSuggestion(userFacingConnectionMessage(message, willRetry: willRetry))
+        guard willRetry else {
             state = .failed(message)
             return
         }
