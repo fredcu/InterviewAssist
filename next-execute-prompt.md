@@ -163,6 +163,8 @@ Retire PACK_BROAD as a cross-candidate mode.
 A broad question that matches B02 is PACK_EXACT on B02.
 A broad question with no Broad Questions match is PACK_MISS.
 
+PACK_MISS is a valid first-class outcome. Do not over-expand matching or fixtures just to eliminate misses. In Phase 3, a miss will hand off to either VERIFIED Matrix evidence or an LLM-generated reference answer/story. Do not implement that LLM fallback in this Phase 2.1 pass.
+
 ## 8. Technical questions
 
 Do not keep a separate Technical Quick Answers search domain in new fixtures.
