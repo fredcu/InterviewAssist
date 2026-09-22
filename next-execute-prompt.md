@@ -1,6 +1,6 @@
 # Next Execute Prompt — Interview Pack Core + Deterministic Parser
 
-Baseline: `d3da84f569fd3122a08503b2cf9e527eaca463bf` on branch `refactor/interview-pack-first-docs`.
+Baseline: `6b6f8709825b5154ba93ab10cd04b04a0b8803b9` on `main`.
 
 This is **Phase 1 only** of the approved Interview Pack First refactor.
 
@@ -564,21 +564,43 @@ Do not stage unrelated build-stamp or local build artifacts.
 
 ## 16. Commit/push rule
 
-Work on a new implementation branch created from baseline `d3da84f569fd3122a08503b2cf9e527eaca463bf`, for example:
+Work **directly on `main`**. Do not create a feature branch for this refactor phase.
 
-```text
-refactor/interview-pack-core
+Before editing, verify all of the following:
+
+```sh
+git checkout main
+git pull --ff-only origin main
+git status --short
+git rev-parse HEAD
 ```
 
-Do not push directly to `main`.
+Required starting state:
 
-Only commit after focused tests + full Debug tests + Release build + `git diff --check` pass.
+- current branch is `main`;
+- HEAD is exactly `6b6f8709825b5154ba93ab10cd04b04a0b8803b9`, unless `origin/main` has intentionally advanced after this prompt was written;
+- local `main` is up to date with `origin/main`;
+- working tree is clean.
+
+If `origin/main` has advanced, inspect the intervening commits before continuing. Do not reset or discard newer main work merely to force the old baseline SHA.
+
+Do **not** create or push any temporary/refactor branch.
+
+Only commit to `main` after focused tests + full Debug tests + Release build + `git diff --check` pass.
 
 Suggested commit:
 
 ```text
 Add Interview Pack parser and persistence core
 ```
+
+After the commit, push:
+
+```sh
+git push origin main
+```
+
+Do not push if any required gate failed.
 
 Stop after this Phase 1 implementation. Do **not** continue into retrieval/runtime/UI in the same coding pass.
 
@@ -591,7 +613,7 @@ The next pass will be independently reviewed before a new prompt authorises Phas
 Report:
 
 1. starting baseline SHA and final commit SHA;
-2. branch name;
+2. confirmation that implementation ran directly on `main` and no feature branch was created;
 3. changed files;
 4. final model/parser/persistence structure;
 5. parser diagnostics policy;
