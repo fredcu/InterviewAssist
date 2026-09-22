@@ -23,18 +23,18 @@ final class InterviewPackStoreTests: XCTestCase {
         InterviewPackStore(persistence: InterviewPackPersistence(baseDirectory: packsDir), now: { [unowned self] in clock })
     }
 
-    private func writeExternal(_ name: String, _ markdown: String = InterviewPackFixtures.final) throws -> URL {
+    private func writeExternal(_ name: String, _ markdown: String = InterviewPackRetrievalFixture.markdown) throws -> URL {
         let url = externalDir.appendingPathComponent(name)
         try Data(markdown.utf8).write(to: url)
         return url
     }
 
-    private func importPack(_ store: InterviewPackStore, _ name: String, _ markdown: String = InterviewPackFixtures.final) throws -> InterviewPack {
+    private func importPack(_ store: InterviewPackStore, _ name: String, _ markdown: String = InterviewPackRetrievalFixture.markdown) throws -> InterviewPack {
         try store.importMarkdown(url: writeExternal(name, markdown))
         return try XCTUnwrap(store.packs.first { $0.sourceFileName == name })
     }
 
-    private static let minimal = "## Q01. Replacement question\n### Spoken answer\nNew answer.\n"
+    private static let minimal = "## Questions\n\n### Q01. Replacement question\n\n#### Answer\n\nNew answer.\n"
 
     func testPersistenceDefaultsToApplicationSupport() {
         // Guard: tests must never use this path; the store under test always gets a temp dir.
@@ -50,8 +50,8 @@ final class InterviewPackStoreTests: XCTestCase {
         let pack = try XCTUnwrap(result.pack)
 
         let managed = packsDir.appendingPathComponent(pack.id.uuidString).appendingPathComponent("source.md")
-        XCTAssertEqual(try Data(contentsOf: managed), InterviewPackFixtures.finalData)
-        XCTAssertEqual(try Data(contentsOf: external), InterviewPackFixtures.finalData, "original untouched")
+        XCTAssertEqual(try Data(contentsOf: managed), Data(InterviewPackRetrievalFixture.markdown.utf8))
+        XCTAssertEqual(try Data(contentsOf: external), Data(InterviewPackRetrievalFixture.markdown.utf8), "original untouched")
         XCTAssertEqual(store.recentPacks().map(\.id), [pack.id], "available immediately")
         XCTAssertNil(store.activePack(), "import does not activate")
 
@@ -69,7 +69,8 @@ final class InterviewPackStoreTests: XCTestCase {
         decoder.dateDecodingStrategy = .iso8601
         let decoded = try decoder.decode(InterviewPack.self, from: Data(contentsOf: json))
         XCTAssertEqual(decoded, pack)
-        XCTAssertEqual(decoded.primaryQuestions.first { $0.id == "Q02" }?.followUps.count, 3)
+        XCTAssertEqual(decoded.questions.first { $0.id == "Q02" }?.followUps.map(\.id), ["Q02.F01", "Q02.F02"])
+        XCTAssertEqual(decoded.broadQuestions.first?.broadType, .pastExample)
     }
 
     func testFatalParseCreatesNothing() throws {
@@ -77,7 +78,7 @@ final class InterviewPackStoreTests: XCTestCase {
         let bad = try writeExternal("bad.md", "## Q01. Title\nNo spoken answer.\n")
         XCTAssertThrowsError(try store.importMarkdown(url: bad)) { error in
             guard case InterviewPackStoreError.parseFailed(let diagnostics) = error else { return XCTFail("\(error)") }
-            XCTAssertTrue(diagnostics.contains { $0.code == .missingSpokenAnswer })
+            XCTAssertTrue(diagnostics.contains { $0.code == .missingAnswer })
         }
         XCTAssertTrue(store.recentPacks().isEmpty)
         let entries = (try? FileManager.default.contentsOfDirectory(atPath: packsDir.path)) ?? []
@@ -120,7 +121,7 @@ final class InterviewPackStoreTests: XCTestCase {
         XCTAssertEqual(replaced.id, original.id, "identity preserved")
         XCTAssertNotEqual(replaced.sourceFingerprint, original.sourceFingerprint)
         XCTAssertEqual(replaced.sourceFileName, "b.md")
-        XCTAssertEqual(replaced.primaryQuestions.map(\.title), ["Replacement question"])
+        XCTAssertEqual(replaced.questions.map(\.title), ["Replacement question"])
         XCTAssertGreaterThan(replaced.importedAt, original.importedAt)
 
         let dir = packsDir.appendingPathComponent(original.id.uuidString)
@@ -145,8 +146,8 @@ final class InterviewPackStoreTests: XCTestCase {
         try store.replace(packID: original.id, with: writeExternal("b.md", Self.minimal))
 
         XCTAssertEqual(store.activePack()?.id, original.id)
-        XCTAssertEqual(store.activePack()?.primaryQuestions.map(\.title), ["Replacement question"])
-        XCTAssertEqual(makeStore().activePack()?.primaryQuestions.map(\.title), ["Replacement question"])
+        XCTAssertEqual(store.activePack()?.questions.map(\.title), ["Replacement question"])
+        XCTAssertEqual(makeStore().activePack()?.questions.map(\.title), ["Replacement question"])
     }
 
     func testDeleteActivePackDeactivatesSafely() throws {
@@ -229,7 +230,7 @@ final class InterviewPackStoreTests: XCTestCase {
 
     func testModifiedSourceSkipsPackWithWarning() throws {
         let pack = try importPack(makeStore(), "a.md")
-        try Data((InterviewPackFixtures.final + "\nEdited by hand.\n").utf8).write(to: sourceURL(pack))
+        try Data((InterviewPackRetrievalFixture.markdown + "\nEdited by hand.\n").utf8).write(to: sourceURL(pack))
 
         let reloaded = makeStore()
         XCTAssertTrue(reloaded.recentPacks().isEmpty, "stale pack.json must not be trusted")

@@ -1,21 +1,21 @@
 import Foundation
 
-/// The prepared "family" a live conversation is currently inside. Continuity is tracked per
-/// family rather than per primary question, because a STAR can be answered directly (e.g. the
-/// Reserve automation STAR) and has its own prepared follow-ups.
+/// The prepared parent block a live conversation is currently inside. STAR is never a family:
+/// STARs are supporting evidence and are not selected on their own.
 public enum InterviewPackFamilyRef: Codable, Sendable, Equatable, Hashable {
     case question(String)   // Q01...
-    case story(String)      // STAR 1 / Reserve STAR...
+    case broad(String)      // B01...
 }
 
 public enum InterviewPackMatchKind: String, Codable, Sendable, Equatable {
-    case primaryQuestion
-    case questionFollowUp
-    case quickAnswer
-    case story
-    case storyFollowUp
+    /// A Q block under `## Questions`.
+    case question
+    /// A B block under `## Broad Questions`.
+    case broadQuestion
+    /// An explicit follow-up of the current parent block.
+    case followUp
+    /// A generic probe ("Why?") answered from the current parent block.
     case contextualFollowUp
-    case broad
 }
 
 /// Conversational pack state carried between interviewer turns. Pure value; the retriever
@@ -44,26 +44,18 @@ public struct InterviewPackRuntimeState: Codable, Sendable, Equatable {
         packID == activePackID ? self : InterviewPackRuntimeState(activePackID: packID)
     }
 
-    /// State after answering from `candidate`. Also the helper Phase 3 uses to adopt the one
-    /// candidate chosen from an unresolved PACK_BROAD set.
+    /// State after answering from `candidate`: its parent becomes (or stays) the family.
     public func applying(_ candidate: InterviewPackCandidate) -> InterviewPackRuntimeState {
-        var next = self
-        next.lastMatchedItemID = candidate.itemID
-        next.lastMatchKind = candidate.kind
-        switch candidate.kind {
-        case .quickAnswer:
-            next.currentFamily = nil
-        case .contextualFollowUp:
-            break // family unchanged
-        case .primaryQuestion, .questionFollowUp, .story, .storyFollowUp, .broad:
-            next.currentFamily = candidate.family
-        }
-        return next
+        InterviewPackRuntimeState(
+            activePackID: activePackID,
+            currentFamily: candidate.family,
+            lastMatchedItemID: candidate.itemID,
+            lastMatchKind: candidate.kind
+        )
     }
 
-    /// State after a turn that resolved to no prepared item (miss or unresolved broad): the
-    /// old family is not reused as answer context for an unrelated new topic.
-    public func cleared(kind: InterviewPackMatchKind?) -> InterviewPackRuntimeState {
-        InterviewPackRuntimeState(activePackID: activePackID, currentFamily: nil, lastMatchedItemID: nil, lastMatchKind: kind)
+    /// State after a miss: an old family is not reused as context for an unrelated turn.
+    public func cleared() -> InterviewPackRuntimeState {
+        InterviewPackRuntimeState(activePackID: activePackID)
     }
 }

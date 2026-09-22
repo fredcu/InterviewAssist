@@ -62,7 +62,7 @@ public final class InterviewPackStore: ObservableObject {
         let (result, pack, source) = try compile(url: url, packID: UUID())
         try persistence.write(pack, source: source)
         publish(pack)
-        DebugLog.log("PACK imported id=\(pack.id.uuidString) questions=\(pack.primaryQuestions.count) warnings=\(result.warnings.count)")
+        DebugLog.log("PACK imported id=\(pack.id.uuidString) questions=\(pack.questions.count) broad=\(pack.broadQuestions.count) warnings=\(result.warnings.count)")
         return result
     }
 
@@ -73,7 +73,7 @@ public final class InterviewPackStore: ObservableObject {
         let (result, pack, source) = try compile(url: url, packID: packID)
         try persistence.write(pack, source: source)
         publish(pack)
-        DebugLog.log("PACK replaced id=\(pack.id.uuidString) questions=\(pack.primaryQuestions.count) warnings=\(result.warnings.count)")
+        DebugLog.log("PACK replaced id=\(pack.id.uuidString) questions=\(pack.questions.count) broad=\(pack.broadQuestions.count) warnings=\(result.warnings.count)")
         return result
     }
 

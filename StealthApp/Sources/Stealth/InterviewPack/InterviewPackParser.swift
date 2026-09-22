@@ -14,25 +14,30 @@ public struct InterviewPackDiagnostic: Sendable, Equatable {
     public enum Code: String, Sendable {
         // Fatal: the pack would be missing or mislabel prepared content.
         case invalidEncoding
-        case noPrimaryQuestions
+        case noQuestions
         case malformedQuestionHeading
         case duplicateQuestionID
-        case missingSpokenAnswer
+        /// A `B..` block under `## Questions` or a `Q..` block under `## Broad Questions`.
+        case wrongSectionID
+        case missingAnswer
+        /// A follow-up heading that is not `<parent>.Fnn. Question`, names another parent, or repeats an ID.
+        case malformedFollowUpID
         case duplicateStoryID
         // Warnings: the rest of the pack is still trustworthy.
         case emptyFollowUpAnswer
-        case emptyQuickAnswer
         case emptyStoryEvidence
-        case duplicateQuickAnswerID
         case malformedMetadata
+        case duplicatePossiblePhrasing
         case unresolvedEvidenceLink
         case unrecognisedContent
         case unrecognisedSection
+        /// The file uses the pre-two-section FINAL format; it was migrated, re-generate it.
+        case legacyFormat
 
         public var severity: Severity {
             switch self {
-            case .invalidEncoding, .noPrimaryQuestions, .malformedQuestionHeading,
-                 .duplicateQuestionID, .missingSpokenAnswer, .duplicateStoryID:
+            case .invalidEncoding, .noQuestions, .malformedQuestionHeading, .duplicateQuestionID,
+                 .wrongSectionID, .missingAnswer, .malformedFollowUpID, .duplicateStoryID:
                 return .error
             default:
                 return .warning
@@ -57,12 +62,29 @@ public struct InterviewPackParseResult: Sendable {
     public var warnings: [InterviewPackDiagnostic] { diagnostics.filter { $0.severity == .warning } }
 }
 
-/// Deterministic, offline parser for the existing FINAL interview Markdown style. No YAML,
-/// no LLM, no network. Recognised `##` sections: `Q<n>. <title>`, `Core STAR Library`,
-/// `Technical Quick Answers`, `Do Not Overclaim`, `<n>-Minute Interview Timing`. The
-/// preamble (before the first `##`) supplies the `#` title and optional `**Company:**` /
-/// `**Role:**` lines; nothing else is inferred. Thematic breaks (`---`) are separators,
-/// never answer text.
+/// Deterministic, offline parser for FINAL interview Markdown. No YAML, no LLM, no network.
+///
+/// Normative (two-section) format, see `docs/INTERVIEW_PACK_AUTHORING_TEMPLATE.md`:
+///
+///     ## Questions                 ## Broad Questions
+///     ### Q01. Canonical question  ### B01. Canonical broad question
+///     **Possible phrasings:** a | b
+///     **Panel is listening for:** / **Primary evidence:** / **Backup:** (optional)
+///     **Broad type:** Past example | Approach   (B blocks only)
+///     #### Answer
+///     #### Follow-ups
+///     ##### Q01.F01. Follow-up question
+///
+/// Other recognised `##` sections: `Core STAR Library`, `Do Not Overclaim`,
+/// `<n>-Minute Interview Timing`, plus non-runtime wrappers (training-pack header, Focus
+/// Capability Coverage, Panel Lens, Questions to Ask the Panel, High-Probability Panel
+/// Questions). The preamble supplies the `#` title and optional `**Company:**` / `**Role:**`.
+///
+/// Migration compatibility: the older format (`## Q01.` sections with `**Likely variants:**`,
+/// `### Spoken answer`, bold-line `### Likely follow-ups`, and `## Technical Quick Answers`)
+/// still parses into `questions`, each Quick Answer becoming a generated Q numbered after the
+/// last Q. It is flagged once with `legacyFormat`; broad entries are never inferred from it.
+/// Thematic breaks (`---`) are separators, never answer text.
 public enum InterviewPackParser {
     public static func fingerprint(of data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
@@ -92,8 +114,16 @@ public enum InterviewPackParser {
         let body: [Line]
     }
 
-    private static let questionLabels = ["likely variants", "panel is listening for", "primary evidence", "backup"]
-    /// Valid FINAL-pack `##` sections with no runtime item in Phase 1; skipped without warning.
+    private enum SearchSection {
+        case questions, broad
+
+        var prefix: Character { self == .questions ? "Q" : "B" }
+        var name: String { self == .questions ? "Questions" : "Broad Questions" }
+    }
+
+    /// Metadata labels on a Q/B block; `likely variants` is the legacy name of `possible phrasings`.
+    private static let questionLabels = ["possible phrasings", "likely variants", "panel is listening for", "primary evidence", "backup", "broad type"]
+    /// Valid FINAL-pack `##` sections with no runtime item; skipped without warning.
     private static let auxiliarySections: Set = ["focus capability coverage", "panel lens", "questions to ask the panel", "high-probability panel questions"]
     /// Preparation header, e.g. `## InterviewAssist FINAL Training Pack - 23 Sep 2026`.
     private static let trainingPackHeaderPrefix = "interviewassist final training pack"
@@ -102,6 +132,8 @@ public enum InterviewPackParser {
 
     private struct Run {
         var diagnostics: [InterviewPackDiagnostic] = []
+        var usedIDs = Set<String>()
+        var usedLegacyFormat = false
 
         mutating func report(_ code: InterviewPackDiagnostic.Code, line: Int?, _ message: String) {
             diagnostics.append(InterviewPackDiagnostic(code: code, line: line, message: message))
@@ -145,45 +177,73 @@ public enum InterviewPackParser {
             }
 
             var questions: [InterviewPackQuestion] = []
-            var quickAnswers: [InterviewPackQuickAnswer] = []
-            var usedQuickAnswerIDs = Set<String>()
+            var broadQuestions: [InterviewPackQuestion] = []
+            var legacyQuickAnswers: [Block] = []
             var stories: [InterviewPackStory] = []
             var boundaries: [String] = []
             var timing: [String] = []
 
             for section in sections {
                 let key = section.heading.lowercased()
-                if let (id, questionTitle) = questionHeading(section.heading) {
-                    if questions.contains(where: { $0.id == id }) {
-                        report(.duplicateQuestionID, line: section.line, "Duplicate question ID \(id).")
-                        continue
-                    }
-                    if let question = parseQuestion(id: id, title: questionTitle, section) {
+                if key == "questions" {
+                    questions += parseSection(section, .questions)
+                } else if key == "broad questions" {
+                    broadQuestions += parseSection(section, .broad)
+                } else if let (id, questionTitle) = blockHeading(section.heading, prefix: "Q") {
+                    usedLegacyFormat = true
+                    if claim(id, line: section.line), let question = parseLegacyQuestion(id: id, title: questionTitle, section) {
                         questions.append(question)
                     }
                 } else if isQuestionLike(section.heading) {
-                    report(.malformedQuestionHeading, line: section.line, "Question heading must look like `## Q01. Title`: \(section.heading)")
+                    report(.malformedQuestionHeading, line: section.line, "Question heading must look like `### Q01. Title` under `## Questions`: \(section.heading)")
                 } else if key == "core star library" {
                     parseStories(section, into: &stories)
                 } else if key == "technical quick answers" {
-                    parseQuickAnswers(section, into: &quickAnswers, used: &usedQuickAnswerIDs)
+                    usedLegacyFormat = true
+                    legacyQuickAnswers += split(section.body, level: 3).blocks
                 } else if key == "do not overclaim" {
                     boundaries += bullets(section)
                 } else if key.hasSuffix("interview timing") {
                     timing += bullets(section)
                 } else if InterviewPackParser.auxiliarySections.contains(key) || key.hasPrefix(InterviewPackParser.trainingPackHeaderPrefix) {
-                    continue // Valid FINAL-pack section with no runtime role yet.
+                    continue // Valid FINAL-pack section with no runtime role.
                 } else {
                     report(.unrecognisedSection, line: section.line, "Section `## \(section.heading)` is not part of the pack format and was ignored.")
                 }
             }
 
-            if questions.isEmpty, !diagnostics.contains(where: { $0.severity == .error }) {
-                report(.noPrimaryQuestions, line: nil, "No `## Q01. ...` questions found.")
+            // Legacy Quick Answers become ordinary Q blocks numbered after the last Q.
+            var nextNumber = questions.compactMap { Int($0.id.dropFirst()) }.max() ?? 0
+            var migrated: [String] = []
+            for block in legacyQuickAnswers {
+                nextNumber += 1
+                let id = String(format: "Q%02d", nextNumber)
+                let answer = paragraphs(block.body)
+                guard !answer.isEmpty else {
+                    report(.unrecognisedContent, line: block.line, "Technical Quick Answer `\(block.heading)` has no text and was skipped.")
+                    continue
+                }
+                guard claim(id, line: block.line) else { continue }
+                questions.append(InterviewPackQuestion(
+                    id: id, title: block.heading, possiblePhrasings: [], panelListeningFor: nil,
+                    primaryEvidence: nil, backupEvidence: nil, broadType: nil, answer: answer, followUps: []
+                ))
+                migrated.append("\(block.heading) → \(id)")
+            }
+            if usedLegacyFormat {
+                let note = migrated.isEmpty ? "" : " Technical Quick Answers were migrated to Q blocks: \(migrated.joined(separator: "; "))."
+                report(.legacyFormat, line: nil, "Older FINAL format: parsed for compatibility; re-generate it with the two-section template (`## Questions` / `## Broad Questions`).\(note)")
             }
 
+            if questions.isEmpty, broadQuestions.isEmpty, !diagnostics.contains(where: { $0.severity == .error }) {
+                report(.noQuestions, line: nil, "No `## Questions` or `## Broad Questions` blocks found.")
+            }
+
+            reportDuplicatePhrasings(questions, .questions)
+            reportDuplicatePhrasings(broadQuestions, .broad)
+
             let storyIDs = Set(stories.map(\.id))
-            for question in questions {
+            for question in questions + broadQuestions {
                 for (label, value) in [("Primary evidence", question.primaryEvidence), ("Backup", question.backupEvidence)] {
                     guard let value, let match = try? InterviewPackParser.storyReference.prefixMatch(in: value),
                           let reference = match.output[1].substring.map({ collapseWhitespace(String($0)) }),
@@ -199,8 +259,8 @@ public enum InterviewPackParser {
                 title: title ?? (sourceFileName as NSString).deletingPathExtension,
                 company: company,
                 roleTitle: roleTitle,
-                primaryQuestions: questions,
-                quickAnswers: quickAnswers,
+                questions: questions,
+                broadQuestions: broadQuestions,
                 starStories: stories,
                 globalBoundaries: boundaries,
                 timingGuidance: timing,
@@ -210,37 +270,174 @@ public enum InterviewPackParser {
             )
         }
 
-        // MARK: Sections
+        /// Records `id` as used; a repeat (across both sections) is fatal.
+        mutating func claim(_ id: String, line: Int) -> Bool {
+            guard usedIDs.insert(id).inserted else {
+                report(.duplicateQuestionID, line: line, "Duplicate question ID \(id).")
+                return false
+            }
+            return true
+        }
 
-        mutating func parseQuestion(id: String, title: String, _ section: Block) -> InterviewPackQuestion? {
-            let (header, subsections) = split(section.body, level: 3)
+        // MARK: Two-section format
 
-            var fields: [String: String] = [:]
+        mutating func parseSection(_ section: Block, _ kind: SearchSection) -> [InterviewPackQuestion] {
+            let (intro, blocks) = split(section.body, level: 3)
+            for line in intro where !isBlank(line.text) && headingText(line.text, level: 4) != nil {
+                report(.unrecognisedContent, line: line.number, "`## \(kind.name)`: heading outside a block was ignored.")
+            }
+            var result: [InterviewPackQuestion] = []
+            for block in blocks {
+                let other: Character = kind == .questions ? "B" : "Q"
+                if blockHeading(block.heading, prefix: other) != nil {
+                    report(.wrongSectionID, line: block.line, "`### \(block.heading)` uses a \(other) ID under `## \(kind.name)`.")
+                    continue
+                }
+                guard let (id, title) = blockHeading(block.heading, prefix: kind.prefix) else {
+                    report(.malformedQuestionHeading, line: block.line, "Heading under `## \(kind.name)` must look like `### \(kind.prefix)01. Question`: \(block.heading)")
+                    continue
+                }
+                guard claim(id, line: block.line) else { continue }
+                if let question = parseBlock(id: id, title: title, block, kind) { result.append(question) }
+            }
+            return result
+        }
+
+        mutating func parseBlock(id: String, title: String, _ block: Block, _ kind: SearchSection) -> InterviewPackQuestion? {
+            let (header, subsections) = split(block.body, level: 4)
+            let fields = parseMetadata(header, id: id, before: "`#### Answer`")
+
+            var broadType: InterviewPackBroadType?
+            if let value = fields.values["broad type"] {
+                switch (kind, value.lowercased()) {
+                case (.broad, "past example"): broadType = .pastExample
+                case (.broad, "approach"): broadType = .approach
+                case (.broad, _):
+                    report(.malformedMetadata, line: fields.lines["broad type"], "\(id): **Broad type:** must be `Past example` or `Approach`.")
+                case (.questions, _):
+                    report(.malformedMetadata, line: fields.lines["broad type"], "\(id): **Broad type:** only applies under `## Broad Questions`; ignored.")
+                }
+            }
+
+            var answer: String?
+            var followUps: [InterviewPackFollowUp]?
+            for subsection in subsections {
+                switch subsection.heading.lowercased() {
+                case "answer" where answer == nil:
+                    answer = paragraphs(subsection.body)
+                case "follow-ups" where followUps == nil:
+                    followUps = parseHeadedFollowUps(subsection.body, parentID: id)
+                default:
+                    report(.unrecognisedSection, line: subsection.line, "\(id): `#### \(subsection.heading)` is not part of a question block and was ignored.")
+                }
+            }
+
+            guard let answer, !answer.isEmpty else {
+                report(.missingAnswer, line: block.line, "\(id) has no `#### Answer` text.")
+                return nil
+            }
+            return InterviewPackQuestion(
+                id: id, title: title, possiblePhrasings: fields.phrasings,
+                panelListeningFor: fields.values["panel is listening for"],
+                primaryEvidence: fields.values["primary evidence"],
+                backupEvidence: fields.values["backup"],
+                broadType: broadType, answer: answer, followUps: followUps ?? []
+            )
+        }
+
+        /// `##### Q01.F01. Question` headings, each followed by its answer. The prefix must name
+        /// this parent; IDs keep the author's numbers (zero-padded) and must be unique.
+        mutating func parseHeadedFollowUps(_ lines: [Line], parentID: String) -> [InterviewPackFollowUp] {
+            let (intro, blocks) = split(lines, level: 5)
+            for line in intro where !isBlank(line.text) {
+                report(.unrecognisedContent, line: line.number, "\(parentID): follow-up text before the first `##### \(parentID).F01.` heading was ignored.")
+                break
+            }
+            var result: [InterviewPackFollowUp] = []
+            var seen = Set<String>()
+            for block in blocks {
+                guard let (parent, number, question) = followUpHeading(block.heading) else {
+                    report(.malformedFollowUpID, line: block.line, "\(parentID): follow-up heading must look like `##### \(parentID).F01. Question`: \(block.heading)")
+                    continue
+                }
+                guard parent == parentID else {
+                    report(.malformedFollowUpID, line: block.line, "`##### \(block.heading)` is under \(parentID) but names parent \(parent).")
+                    continue
+                }
+                let id = "\(parentID).F" + String(format: "%02d", number)
+                guard seen.insert(id).inserted else {
+                    report(.malformedFollowUpID, line: block.line, "Duplicate follow-up ID \(id).")
+                    continue
+                }
+                let answer = paragraphs(block.body)
+                if answer.isEmpty {
+                    report(.emptyFollowUpAnswer, line: block.line, "\(id) \"\(question)\" has no answer and was skipped.")
+                    continue
+                }
+                result.append(InterviewPackFollowUp(id: id, question: question, answer: answer))
+            }
+            return result
+        }
+
+        /// Warns when two blocks of one section share a normalised title/phrasing: a turn with
+        /// that wording could not be routed deterministically.
+        mutating func reportDuplicatePhrasings(_ blocks: [InterviewPackQuestion], _ kind: SearchSection) {
+            var owner: [String: String] = [:]
+            for block in blocks {
+                for text in Set(([block.title] + block.possiblePhrasings).map(TextNormalizer.normalize)) where !text.isEmpty {
+                    if let first = owner[text], first != block.id {
+                        report(.duplicatePossiblePhrasing, line: nil, "`## \(kind.name)`: \(first) and \(block.id) share the phrasing \"\(text)\".")
+                    } else {
+                        owner[text] = block.id
+                    }
+                }
+            }
+        }
+
+        /// Reads `**Label:** value` lines before the first subsection heading.
+        mutating func parseMetadata(_ header: [Line], id: String, before subsection: String) -> (values: [String: String], lines: [String: Int], phrasings: [String]) {
+            var values: [String: String] = [:]
+            var lines: [String: Int] = [:]
             for line in header {
                 let text = line.text.trimmingCharacters(in: .whitespaces)
                 if isBlank(text) { continue }
                 if let (label, value) = metadataLine(text), InterviewPackParser.questionLabels.contains(label.lowercased()) {
-                    let key = label.lowercased()
-                    if fields[key] != nil {
+                    let key = label.lowercased() == "likely variants" ? "possible phrasings" : label.lowercased()
+                    if values[key] != nil {
                         report(.malformedMetadata, line: line.number, "\(id): duplicate **\(label):** line ignored; the first one is kept.")
                     } else if value.isEmpty {
                         report(.malformedMetadata, line: line.number, "\(id): **\(label):** has no value.")
                     } else {
-                        fields[key] = value
+                        values[key] = value
+                        lines[key] = line.number
                     }
                 } else if InterviewPackParser.questionLabels.contains(where: { text.lowercased().hasPrefix("**" + $0) }) {
                     report(.malformedMetadata, line: line.number, "\(id): metadata line must look like `**Label:** value`: \(text)")
                 } else {
-                    report(.unrecognisedContent, line: line.number, "\(id): text before `### Spoken answer` is not a known metadata line and was ignored.")
+                    report(.unrecognisedContent, line: line.number, "\(id): text before \(subsection) is not a known metadata line and was ignored.")
                 }
             }
+            let phrasings = values["possible phrasings"].map {
+                $0.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            } ?? []
+            return (values, lines, phrasings)
+        }
 
-            var spokenAnswer: String?
+        // MARK: Legacy format (migration compatibility)
+
+        mutating func parseLegacyQuestion(id: String, title: String, _ section: Block) -> InterviewPackQuestion? {
+            let (header, subsections) = split(section.body, level: 3)
+            let fields = parseMetadata(header, id: id, before: "`### Spoken answer`")
+            if fields.values["broad type"] != nil {
+                report(.malformedMetadata, line: fields.lines["broad type"], "\(id): **Broad type:** only applies under `## Broad Questions`; ignored.")
+            }
+
+            var answer: String?
             var followUps: [InterviewPackFollowUp]?
             for subsection in subsections {
                 switch subsection.heading.lowercased() {
-                case "spoken answer" where spokenAnswer == nil:
-                    spokenAnswer = paragraphs(subsection.body)
+                case "spoken answer" where answer == nil:
+                    answer = paragraphs(subsection.body)
                 case "likely follow-ups" where followUps == nil:
                     var slot = 0
                     followUps = parseFollowUps(subsection.body, parentID: id, slot: &slot)
@@ -249,33 +446,24 @@ public enum InterviewPackParser {
                 }
             }
 
-            guard let spokenAnswer, !spokenAnswer.isEmpty else {
-                report(.missingSpokenAnswer, line: section.line, "\(id) has no `### Spoken answer` text.")
+            guard let answer, !answer.isEmpty else {
+                report(.missingAnswer, line: section.line, "\(id) has no `### Spoken answer` text.")
                 return nil
             }
-
-            let variants = fields["likely variants"].map {
-                $0.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            } ?? []
-
             return InterviewPackQuestion(
-                id: id,
-                title: title,
-                likelyVariants: variants,
-                panelListeningFor: fields["panel is listening for"],
-                primaryEvidence: fields["primary evidence"],
-                backupEvidence: fields["backup"],
-                spokenAnswer: spokenAnswer,
-                followUps: followUps ?? []
+                id: id, title: title, possiblePhrasings: fields.phrasings,
+                panelListeningFor: fields.values["panel is listening for"],
+                primaryEvidence: fields.values["primary evidence"],
+                backupEvidence: fields.values["backup"],
+                broadType: nil, answer: answer, followUps: followUps ?? []
             )
         }
 
-        /// Every bold-only line (`**Question?**`) starts a follow-up; its answer runs to the
-        /// next bold-only line or the end of `lines` (the caller already cut at the next
-        /// heading). A bold-only line ending in `:` is a label inside an answer, not a
-        /// question. Empty answers are dropped with a warning but still consume their
-        /// `F<nn>` slot, so fixing one never renumbers its siblings. `slot` is the last
-        /// number already used under `parentID`, so several blocks share one sequence.
+        /// Legacy and STAR follow-ups: every bold-only line (`**Question?**`) starts one; its
+        /// answer runs to the next bold-only line or the end of `lines`. A bold-only line
+        /// ending in `:` is a label inside an answer. Empty answers are dropped with a warning
+        /// but still consume their `F<nn>` slot. `slot` is the last number already used under
+        /// `parentID`, so several blocks share one sequence.
         mutating func parseFollowUps(_ lines: [Line], parentID: String, slot index: inout Int) -> [InterviewPackFollowUp] {
             var result: [InterviewPackFollowUp] = []
             var current: (question: String, line: Int, body: [Line])?
@@ -287,7 +475,7 @@ public enum InterviewPackParser {
                 if answer.isEmpty {
                     run.report(.emptyFollowUpAnswer, line: item.line, "\(id) \"\(item.question)\" has no answer and was skipped.")
                 } else {
-                    result.append(InterviewPackFollowUp(id: id, question: item.question, spokenAnswer: answer))
+                    result.append(InterviewPackFollowUp(id: id, question: item.question, answer: answer))
                 }
                 current = nil
             }
@@ -370,28 +558,6 @@ public enum InterviewPackParser {
             }
         }
 
-        mutating func parseQuickAnswers(_ section: Block, into answers: inout [InterviewPackQuickAnswer], used: inout Set<String>) {
-            for subsection in split(section.body, level: 3).blocks {
-                let base = "QA." + slug(subsection.heading)
-                var id = base
-                var suffix = 2
-                while used.contains(id) {
-                    id = "\(base)-\(suffix)"
-                    suffix += 1
-                }
-                used.insert(id)
-                if id != base {
-                    report(.duplicateQuickAnswerID, line: subsection.line, "Quick answer `\(subsection.heading)` collides with \(base); stored as \(id).")
-                }
-                let answer = paragraphs(subsection.body)
-                guard !answer.isEmpty else {
-                    report(.emptyQuickAnswer, line: subsection.line, "Quick answer `\(subsection.heading)` has no text and was skipped.")
-                    continue
-                }
-                answers.append(InterviewPackQuickAnswer(id: id, title: subsection.heading, spokenAnswer: answer))
-            }
-        }
-
         /// `- item` / `* item` / `+ item` lines, text kept verbatim after the marker.
         mutating func bullets(_ section: Block) -> [String] {
             var items: [String] = []
@@ -437,15 +603,31 @@ public enum InterviewPackParser {
         return heading.isEmpty ? nil : heading
     }
 
-    /// `Q3. Title` → (`Q03`, `Title`).
-    private static func questionHeading(_ heading: String) -> (id: String, title: String)? {
-        guard heading.first == "Q" else { return nil }
+    /// `Q3. Title` → (`Q03`, `Title`) for `prefix` Q (or B).
+    private static func blockHeading(_ heading: String, prefix: Character) -> (id: String, title: String)? {
+        guard heading.first == prefix else { return nil }
         let digits = heading.dropFirst().prefix { $0.isASCII && $0.isNumber }
         guard let number = Int(digits) else { return nil }
         let rest = heading.dropFirst(1 + digits.count)
         guard rest.first == ".", rest.dropFirst().first?.isWhitespace == true else { return nil }
         let title = rest.dropFirst().trimmingCharacters(in: .whitespaces)
-        return title.isEmpty ? nil : (String(format: "Q%02d", number), title)
+        return title.isEmpty ? nil : ("\(prefix)" + String(format: "%02d", number), title)
+    }
+
+    /// `Q01.F02. Question` → (`Q01`, 2, `Question`); parent Q or B, zero-padding normalised.
+    private static func followUpHeading(_ heading: String) -> (parent: String, number: Int, question: String)? {
+        guard let prefix = heading.first, prefix == "Q" || prefix == "B" else { return nil }
+        let parentDigits = heading.dropFirst().prefix { $0.isASCII && $0.isNumber }
+        guard let parentNumber = Int(parentDigits) else { return nil }
+        var rest = heading.dropFirst(1 + parentDigits.count)
+        guard rest.hasPrefix(".F") else { return nil }
+        rest = rest.dropFirst(2)
+        let digits = rest.prefix { $0.isASCII && $0.isNumber }
+        guard let number = Int(digits) else { return nil }
+        rest = rest.dropFirst(digits.count)
+        guard rest.first == ".", rest.dropFirst().first?.isWhitespace == true else { return nil }
+        let question = rest.dropFirst().trimmingCharacters(in: .whitespaces)
+        return question.isEmpty ? nil : ("\(prefix)" + String(format: "%02d", parentNumber), number, question)
     }
 
     private static func isQuestionLike(_ heading: String) -> Bool {
@@ -522,11 +704,6 @@ public enum InterviewPackParser {
         }
         items.append(current)
         return items.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-    }
-
-    private static func slug(_ heading: String) -> String {
-        let words = heading.lowercased().split { !($0.isLetter || $0.isNumber) }
-        return words.isEmpty ? "item" : words.joined(separator: "-")
     }
 
     private static func collapseWhitespace(_ text: String) -> String {

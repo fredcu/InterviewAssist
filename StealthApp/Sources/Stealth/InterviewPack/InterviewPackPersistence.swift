@@ -70,7 +70,7 @@ public final class InterviewPackPersistence: Sendable {
                   let pack = try? Self.decoder.decode(InterviewPack.self, from: data),
                   pack.id == dirID else {
                 DebugLog.log("PACK load_failed id=\(dirID.uuidString)")
-                warnings.append("Interview pack \(dirID.uuidString) could not be loaded and was skipped.")
+                warnings.append("Interview pack \(dirID.uuidString) could not be loaded (unreadable or an older compiled format) and was skipped. Re-import its Markdown.")
                 continue
             }
             // pack.json is only trusted while it was compiled from the managed source.md as it is now.
