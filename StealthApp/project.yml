@@ -27,6 +27,14 @@ targets:
         buildPhase: none
       - path: Resources/Knowledge/knowledge.json
         buildPhase: resources
+    preBuildScripts:
+      - name: Hide build products from Spotlight
+        script: |
+          # Direct Xcode builds normally land under ~/Library/Developer/Xcode/DerivedData.
+          # Mark the product tree as non-indexable before InterviewAssist.app is created so
+          # Spotlight/LaunchServices does not surface a second copy beside /Applications.
+          mkdir -p "$BUILD_DIR"
+          touch "$BUILD_DIR/.metadata_never_index"
     settings:
       base:
         PRODUCT_NAME: InterviewAssist
