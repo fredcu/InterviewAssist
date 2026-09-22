@@ -47,7 +47,11 @@ These are role-side requirements, not personal evidence. Keep them concise in th
 
 Suggested Profile notes:
 
-> 30-minute Microsoft Teams panel. Official assessment emphasis is technical requirements plus the NSW focus capabilities. For behavioural questions, use one verified STAR only and target an initial 60–90 second answer, then let the panel probe. Keep answers factual, concise and easy to say. Use "I" for Fred's own actions and "we" only for team outcomes. Warehouse KPI memory order: Safety -> Service -> Accuracy -> Productivity -> Cost. For TFLE, if asked for the three most important, lead with Material availability -> Inventory accuracy -> Safety. Do not claim direct SAP experience, direct rail/heavy-industry experience, formal MAPE/WAPE/Bias methodology, quantified savings from the freight-variance review, or technical ownership of ERP/backend fixes.
+> Behavioural answers: use one verified STAR only; target an initial 60–90 seconds, then let the panel probe. Keep answers factual, concise and easy to say.
+>
+> KPI memory: Safety -> Service -> Accuracy -> Productivity -> Cost. TFLE top three: Material availability -> Inventory accuracy -> Safety.
+>
+> Use "I" for Fred's own actions and "we" only for team outcomes. Do not claim direct SAP experience, direct rail/heavy-industry experience, formal MAPE/WAPE/Bias methodology, quantified savings from the freight-variance review, or technical ownership of ERP/backend fixes.
 
 ## Capability-to-story map
 
