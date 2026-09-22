@@ -7,24 +7,19 @@ public struct AnswerRequest: Sendable {
     public let question: AssembledQuestion
     public let route: QuestionRoute
     public let retrievedItemIDs: [String]
-    /// Character count of the Active Interview Role section actually included in
-    /// `inputText` (0 when no profile is active). Diagnostics only.
-    public let roleContextChars: Int
 
     public init(
         instructions: String,
         inputText: String,
         question: AssembledQuestion,
         route: QuestionRoute,
-        retrievedItemIDs: [String],
-        roleContextChars: Int = 0
+        retrievedItemIDs: [String]
     ) {
         self.instructions = instructions
         self.inputText = inputText
         self.question = question
         self.route = route
         self.retrievedItemIDs = retrievedItemIDs
-        self.roleContextChars = roleContextChars
     }
 }
 
@@ -35,9 +30,6 @@ public final class PromptBuilder: Sendable {
     public static let maxBridgeLines = 4
     public static let maxRecentContextChars = 1500
     public static let maxPreviousAnswerChars = 600
-    /// Runtime cap for the whole Active Interview Role section (header + role context +
-    /// notes). Keeps profile-aware prompt growth bounded regardless of profile content.
-    public static let maxRoleContextChars = 1200
 
     public init() {}
 
@@ -45,7 +37,6 @@ public final class PromptBuilder: Sendable {
     func buildInstructions(
         tone: ReplyTone,
         isSafeMode: Bool = false,
-        hasActiveProfile: Bool = false,
         audioMode: InterviewAudioMode = .standard
     ) -> String {
         let safeModeWarning = isSafeMode ? """
@@ -55,18 +46,13 @@ public final class PromptBuilder: Sendable {
         If the answer requires personal evidence, give a brief honest gap-safe response rather than guessing.
         """ : ""
 
-        let activeProfilePolicy = hasActiveProfile ? """
-
-        - ACTIVE ROLE CONTEXT describes the job, not Fred. Use it only to choose emphasis, ordering, and future-role framing. Never convert a JD requirement or role description into Fred's personal experience. For broad introduction/fit questions, lead with the verified experience most relevant to the active role. For specific questions, the current question and verified evidence remain primary.
-        - INTERVIEW NOTES are also role/panel-side context, never personal evidence. They may include user-confirmed answer-style or timing guidance for this interview. Follow that guidance when it only changes presentation (for example answer length, STAR structure, or concision); it never overrides VERIFIED EVIDENCE, BOUNDARIES, or factual-grounding rules.
-        """ : ""
         let phoneModePolicy = audioMode == .phone ? """
 
         PHONE INTERVIEW MODE:
         - The recent transcript comes from one shared room microphone and may contain both the interviewer and Fred.
         - The routing hint is only a local relevance hint from the latest captured mic chunk. It is not a guaranteed speaker label and is never as verified biographical evidence.
         - Use the RECENT PHONE / MIXED CONVERSATION to identify the most recent interviewer question, request, or prompt. Answer that interviewer prompt.
-        - VERIFIED EVIDENCE and BOUNDARIES remain authoritative for Fred's personal facts; ACTIVE ROLE CONTEXT affects relevance and emphasis only.
+        - VERIFIED EVIDENCE and BOUNDARIES remain authoritative for Fred's personal facts.
         - If the latest prompt is ambiguous, answer the most recent clearly identifiable interview question without inventing missing context.
         """ : ""
 
@@ -101,76 +87,9 @@ public final class PromptBuilder: Sendable {
         - Preserve the object and scope of meaningful sequences and qualifiers: "before arranging the transfer" may become "before arranging delivery", but never "before arranging anything". Keep numbers, dates, systems, locations, roles, and authorities within their verified precision.
         - For a specific past example, use one verified item/event and stop. Never append another case or merge actions, actors, or outcomes from another event. Explicit BOUNDARIES override evidence and all other context.
         - Never invent employer-specific or current external facts that were not supplied.
-        - Use natural, easy-to-say spoken English with short sentences, normally targeting about 25-45 seconds (broad introduction/background answers may target about 45-60 seconds), unless the active Interview Notes explicitly request a different presentation/timing for this interview.
-        - Output only the exact spoken answer — no headings, bullets, labels, STAR labels, quotation marks, preambles or commentary.\(activeProfilePolicy)
+        - Use natural, easy-to-say spoken English with short sentences, normally targeting about 25-45 seconds (broad introduction/background answers may target about 45-60 seconds).
+        - Output only the exact spoken answer — no headings, bullets, labels, STAR labels, quotation marks, preambles or commentary.
         """
-    }
-
-    /// The only item ID that means "no substantive match" — see `isFallbackOnly` below.
-    private static let fallbackOnlyItemID = "profile.core"
-
-    /// Builds the compact "ACTIVE INTERVIEW ROLE" prompt section for an active Interview
-    /// Profile, or `nil` when no profile is active. Never includes the full JD.
-    ///
-    /// Interview Notes are deliberately available even for strong specific retrievals so a
-    /// profile can carry presentation-only guidance (for example "behavioural answers:
-    /// 60-90 seconds, one STAR"). Long role-context lines remain restricted to broad/no-match
-    /// routes. Notes are still labelled as role/panel context and can never become evidence.
-    private func activeRoleSection(context: ActiveInterviewContext?, route: QuestionRoute, retrieved: RetrievedKnowledge) -> String? {
-        guard let context else { return nil }
-
-        let header = "ACTIVE INTERVIEW ROLE\nProfile: \(context.profileName)\nCompany: \(context.company)\nRole: \(context.roleTitle)"
-        var result = String(header.prefix(Self.maxRoleContextChars))
-        guard result.count < Self.maxRoleContextChars else { return result }
-
-        func appendSection(label: String, lines: [String]) {
-            guard !lines.isEmpty else { return }
-            let labelText = "\n\n\(label)"
-            guard result.count + labelText.count <= Self.maxRoleContextChars else { return }
-
-            var section = labelText
-            for line in lines {
-                let cleaned = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !cleaned.isEmpty else { continue }
-                let entry = "\n\(cleaned)"
-                guard result.count + section.count + entry.count <= Self.maxRoleContextChars else { break }
-                section += entry
-            }
-            result += section
-        }
-
-        // Notes may contain interview-specific answer timing/structure guidance, so keep
-        // them for every active-profile request, including precise behavioural matches.
-        // Splitting by newline avoids truncating the section label or an individual line.
-        let noteLines = context.interviewNotes
-            .components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        appendSection(
-            label: "INTERVIEW NOTES — ROLE/PANEL CONTEXT, NOT PERSONAL EVIDENCE",
-            lines: noteLines
-        )
-
-        // Fallback-only means retrieval found nothing beyond the profile.core anchor — a
-        // real specific item alongside profile.core (e.g. a direct ERP question that also
-        // carries the anchor) is a strong/specific match, not a fallback.
-        let isFallbackOnly = !retrieved.itemIDs.contains { $0 != Self.fallbackOnlyItemID }
-        let includeFullContext: Bool
-        switch route.primary {
-        case .openEnded, .hypothetical, .scenario:
-            includeFullContext = true
-        default:
-            includeFullContext = isFallbackOnly
-        }
-
-        if includeFullContext {
-            appendSection(
-                label: "ROLE CONTEXT — JOB-SIDE INFORMATION, NOT PERSONAL EVIDENCE",
-                lines: context.roleContextLines.map { "- \($0)" }
-            )
-        }
-
-        return result
     }
 
     /// Builds the structured user input text from assembled turn, route, retrieved evidence, and conversation context.
@@ -179,7 +98,6 @@ public final class PromptBuilder: Sendable {
         route: QuestionRoute,
         retrieved: RetrievedKnowledge,
         recentContext: String = "",
-        interviewContext: ActiveInterviewContext? = nil,
         audioMode: InterviewAudioMode = .standard,
         phoneMixedConversation: String? = nil
     ) -> String {
@@ -219,11 +137,6 @@ public final class PromptBuilder: Sendable {
         primary: \(route.primary.rawValue)
         secondary: \(secondaryString)
         """)
-
-        // 2b. Active Interview Role (only when a profile is active; never the full JD)
-        if let roleSection = activeRoleSection(context: interviewContext, route: route, retrieved: retrieved) {
-            sections.append(roleSection)
-        }
 
         let precisePrimary = retrieved.primaryBehaviouralItemID.flatMap { primaryID in
             retrieved.selectedItems.first { $0.itemID == primaryID }
@@ -425,14 +338,12 @@ public final class PromptBuilder: Sendable {
         recentContext: String = "",
         tone: ReplyTone = .professional,
         isSafeMode: Bool = false,
-        interviewContext: ActiveInterviewContext? = nil,
         audioMode: InterviewAudioMode = .standard,
         phoneMixedConversation: String? = nil
     ) -> AnswerRequest {
         let instructions = buildInstructions(
             tone: tone,
             isSafeMode: isSafeMode,
-            hasActiveProfile: interviewContext != nil,
             audioMode: audioMode
         )
         let inputText = buildInputText(
@@ -440,18 +351,15 @@ public final class PromptBuilder: Sendable {
             route: route,
             retrieved: retrieved,
             recentContext: recentContext,
-            interviewContext: interviewContext,
             audioMode: audioMode,
             phoneMixedConversation: phoneMixedConversation
         )
-        let roleContextChars = activeRoleSection(context: interviewContext, route: route, retrieved: retrieved)?.count ?? 0
         return AnswerRequest(
             instructions: instructions,
             inputText: inputText,
             question: question,
             route: route,
-            retrievedItemIDs: retrieved.itemIDs,
-            roleContextChars: roleContextChars
+            retrievedItemIDs: retrieved.itemIDs
         )
     }
 

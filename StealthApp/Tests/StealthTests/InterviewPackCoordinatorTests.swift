@@ -6,7 +6,6 @@ import XCTest
 final class InterviewPackCoordinatorTests: XCTestCase {
     private var directory: URL!
     private var knowledge: KnowledgeStore!
-    private var profiles: InterviewProfileStore!
     private var references: ReferenceStore!
     private var packs: InterviewPackStore!
     private var generator: FakeReferenceGenerator!
@@ -18,7 +17,6 @@ final class InterviewPackCoordinatorTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let appDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         knowledge = KnowledgeStore(jsonData: try Data(contentsOf: appDir.appendingPathComponent("Resources/Knowledge/knowledge.json")))
-        profiles = InterviewProfileStore(persistence: InterviewProfilePersistence(baseDirectory: directory.appendingPathComponent("profiles")))
         references = ReferenceStore(persistence: InMemoryReferencePersistence(), preload: false)
         packs = InterviewPackStore(persistence: InterviewPackPersistence(baseDirectory: directory.appendingPathComponent("packs")))
         generator = FakeReferenceGenerator()
@@ -34,7 +32,7 @@ final class InterviewPackCoordinatorTests: XCTestCase {
     private func makeCoordinator(packs: InterviewPackStore) -> AppCoordinator {
         // Isolated from the real ~/Library/Application Support/Stealth/sessions/ History path.
         let sessionStore = SessionStore(baseDirectory: directory.appendingPathComponent("sessions-\(UUID().uuidString)"))
-        let coordinator = AppCoordinator(knowledgeStore: knowledge, profileStore: profiles, referenceStore: references,
+        let coordinator = AppCoordinator(knowledgeStore: knowledge, referenceStore: references,
                                          referenceGenerator: generator, interviewPackStore: packs, sessionStore: sessionStore)
         coordinator.isRunning = true
         coordinator.debugDisableRealtimeSend = true
@@ -88,10 +86,6 @@ final class InterviewPackCoordinatorTests: XCTestCase {
     // MARK: - Pack exact
 
     func testQuestionHitAnswersFromPreparedBlockOnly() throws {
-        var profile = InterviewProfile(name: "Profile", company: "Profile Co", roleTitle: "Profile Role")
-        profile.focusItemIDs = ["warehouse.safety-priorities", "erp.systems.core"]
-        XCTAssertTrue(profiles.saveAndActivate(profile))
-
         let request = try XCTUnwrap(ask("What ERP systems have you used? What about SAP?"))
         let input = request.inputText
 
@@ -100,7 +94,7 @@ final class InterviewPackCoordinatorTests: XCTestCase {
         XCTAssertTrue(input.contains("- Do not claim direct SAP experience."), "pack Do Not Overclaim")
         XCTAssertTrue(input.contains("- No hands-on SAP experience."), "VERIFIED no-direct-SAP hard boundary")
         XCTAssertEqual(request.retrievedItemIDs, [])
-        for section in ["VERIFIED EVIDENCE", "PRIMARY VERIFIED EXAMPLE", "CANDIDATE", "ACTIVE INTERVIEW ROLE", "Profile Co"] {
+        for section in ["VERIFIED EVIDENCE", "PRIMARY VERIFIED EXAMPLE", "CANDIDATE", "ACTIVE INTERVIEW ROLE"] {
             XCTAssertFalse(input.contains(section), section)
         }
         for line in matrixEvidence("erp.systems.core") + matrixEvidence("warehouse.safety-priorities") {
@@ -190,32 +184,19 @@ final class InterviewPackCoordinatorTests: XCTestCase {
         XCTAssertFalse(input.contains("PREPARED ANSWER"))
     }
 
-    func testActivePackMissIgnoresLegacyProfileButKeepsGlobalMatrix() throws {
-        var profile = InterviewProfile(name: "Legacy Profile", company: "PROFILE_SENTINEL", roleTitle: "Legacy Role")
-        profile.focusItemIDs = ["automation.bom-kit"]
-        XCTAssertTrue(profiles.saveAndActivate(profile))
-
-        let request = try XCTUnwrap(ask("Tell me about a time when you had to deal with a critical system issue that affected inventory operations."))
-        XCTAssertEqual(coordinator.suggestion.source, .matrixFallback)
-        XCTAssertTrue(request.inputText.contains("PRIMARY VERIFIED EXAMPLE\nID: erp.stocktake-p0"), "global Matrix remains available")
-        XCTAssertFalse(request.inputText.contains("PROFILE_SENTINEL"))
-        XCTAssertFalse(request.retrievedItemIDs.contains("automation.bom-kit"), "legacy Focus is not injected")
-    }
-
-    func testNoPackStillUsesLegacyProfileContext() throws {
-        var profile = InterviewProfile(name: "Legacy Profile", company: "PROFILE_SENTINEL", roleTitle: "Legacy Role")
-        profile.focusItemIDs = ["automation.bom-kit"]
-        profile.supportingItemIDs = ["automation.replenishment-app"]
-        XCTAssertTrue(profiles.saveAndActivate(profile))
+    /// Phase 6A: no Interview Profile relevance layer exists anymore — a no-Pack open-ended
+    /// question gets only the global `profile.core` Matrix anchor, with no role/company section.
+    func testNoPackOpenEndedFallbackHasNoRoleSectionAndUsesGeneralAnchorOnly() throws {
         try packs.deactivate()
 
         let request = try XCTUnwrap(ask("Tell me about yourself."))
-        XCTAssertTrue(request.inputText.contains("PROFILE_SENTINEL"))
-        XCTAssertTrue(request.retrievedItemIDs.contains("automation.bom-kit"))
-        XCTAssertTrue(request.retrievedItemIDs.contains("automation.replenishment-app"))
+        for section in ["ACTIVE INTERVIEW ROLE", "INTERVIEW NOTES", "ROLE CONTEXT"] {
+            XCTAssertFalse(request.inputText.contains(section), section)
+        }
+        XCTAssertEqual(request.retrievedItemIDs, ["profile.core"])
     }
 
-    func testPackMissDoesNotAugmentBroadQuestionWithProfileFocusOrSupport() throws {
+    func testPackMissOpenEndedFallbackUsesGeneralAnchorOnlyNoRoleSection() throws {
         let narrowPack = try importPack("""
         # Example - Warehouse Manager
         ## Questions
@@ -225,16 +206,12 @@ final class InterviewPackCoordinatorTests: XCTestCase {
         I have used Pronto.
         """, name: "narrow.md")
         try packs.activate(packID: narrowPack.id)
-        var profile = InterviewProfile(name: "Legacy", company: "PROFILE_SENTINEL", roleTitle: "Legacy Role")
-        profile.focusItemIDs = ["automation.bom-kit"]
-        profile.supportingItemIDs = ["automation.replenishment-app"]
-        XCTAssertTrue(profiles.saveAndActivate(profile))
 
         let request = try XCTUnwrap(ask("Tell me about yourself."))
         XCTAssertEqual(coordinator.suggestion.source, .matrixFallback)
-        XCTAssertFalse(request.inputText.contains("PROFILE_SENTINEL"))
-        XCTAssertFalse(request.retrievedItemIDs.contains("automation.bom-kit"))
-        XCTAssertFalse(request.retrievedItemIDs.contains("automation.replenishment-app"))
+        for section in ["ACTIVE INTERVIEW ROLE", "INTERVIEW NOTES", "ROLE CONTEXT"] {
+            XCTAssertFalse(request.inputText.contains(section), section)
+        }
         XCTAssertTrue(request.retrievedItemIDs.contains("profile.core"))
     }
 
@@ -250,17 +227,11 @@ final class InterviewPackCoordinatorTests: XCTestCase {
         XCTAssertFalse(coordinator.debugHasPendingReferenceContext, "no post-success Reference generation for an AI reference")
     }
 
-    func testAIReferenceRoleContextComesFromPackNotLegacyProfile() throws {
-        var profile = InterviewProfile(name: "Legacy Profile", company: "PROFILE_SENTINEL", roleTitle: "Legacy Role")
-        profile.focusItemIDs = ["automation.bom-kit"]
-        XCTAssertTrue(profiles.saveAndActivate(profile))
-
+    func testAIReferenceRoleContextComesFromPack() throws {
         let request = try XCTUnwrap(ask("Tell me about a time you painted a fence purple during an unexpected hailstorm."))
         XCTAssertEqual(coordinator.suggestion.source, .aiReferenceUnverified)
         XCTAssertTrue(request.inputText.contains("Company: Example Rail"), "role context comes from the active Pack")
         XCTAssertTrue(request.inputText.contains("Role: Warehouse Manager TFLE"), "role context comes from the active Pack")
-        XCTAssertFalse(request.inputText.contains("PROFILE_SENTINEL"), "legacy Profile company must not leak into an active-Pack AI reference")
-        XCTAssertFalse(request.inputText.contains("Legacy Role"), "legacy Profile role must not leak into an active-Pack AI reference")
     }
 
     func testScenarioMissUsesProfessionalAnswerNotFictionalStory() throws {

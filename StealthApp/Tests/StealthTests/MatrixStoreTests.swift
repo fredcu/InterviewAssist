@@ -408,15 +408,15 @@ final class MatrixStoreTests: XCTestCase {
         XCTAssertEqual(disk.facts, beforeFacts)
     }
 
-    func testProfileSelectorMetadataRefreshKeepsExistingIDs() throws {
+    func testRuntimeItemMetadataRefreshKeepsExistingIDs() throws {
         let (store, _, _) = try makeSeededStore()
-        let before = InterviewProfileManagerView.profileItems(from: store.runtimeItems)
+        let before = Set(store.runtimeItems.map(\.id))
         fillNewRuntimeItem(store)
         store.saveRuntimeItemAndGenerate()
-        let after = InterviewProfileManagerView.profileItems(from: store.runtimeItems)
-        XCTAssertTrue(after.contains { $0.id == "service.customer" })
-        XCTAssertTrue(after.contains { $0.id == "planning.forecast-core" })
-        XCTAssertEqual(before.first { $0.id == "planning.forecast-core" }?.id, after.first { $0.id == "planning.forecast-core" }?.id)
+        let after = Set(store.runtimeItems.map(\.id))
+        XCTAssertTrue(after.contains("service.customer"))
+        XCTAssertTrue(after.contains("planning.forecast-core"))
+        XCTAssertTrue(before.contains("planning.forecast-core"), "existing IDs must survive a runtime item add")
     }
 
     func testFailedRuntimeItemPrevalidationAndPersistenceLeaveActiveKnowledgeUnchanged() throws {

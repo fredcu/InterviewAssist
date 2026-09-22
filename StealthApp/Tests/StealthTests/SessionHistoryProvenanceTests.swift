@@ -119,7 +119,6 @@ final class SessionStoreProvenanceTests: XCTestCase {
 final class AppCoordinatorSessionProvenanceTests: XCTestCase {
     private var directory: URL!
     private var knowledge: KnowledgeStore!
-    private var profiles: InterviewProfileStore!
     private var references: ReferenceStore!
     private var packs: InterviewPackStore!
     private var generator: FakeReferenceGenerator!
@@ -131,7 +130,6 @@ final class AppCoordinatorSessionProvenanceTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let appDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         knowledge = KnowledgeStore(jsonData: try Data(contentsOf: appDir.appendingPathComponent("Resources/Knowledge/knowledge.json")))
-        profiles = InterviewProfileStore(persistence: InterviewProfilePersistence(baseDirectory: directory.appendingPathComponent("profiles")))
         references = ReferenceStore(persistence: InMemoryReferencePersistence(), preload: false)
         packs = InterviewPackStore(persistence: InterviewPackPersistence(baseDirectory: directory.appendingPathComponent("packs")))
         generator = FakeReferenceGenerator()
@@ -143,7 +141,7 @@ final class AppCoordinatorSessionProvenanceTests: XCTestCase {
 
         // Isolated from the real ~/Library/Application Support/Stealth/sessions/ History path.
         let sessionStore = SessionStore(baseDirectory: directory.appendingPathComponent("sessions"))
-        coordinator = AppCoordinator(knowledgeStore: knowledge, profileStore: profiles, referenceStore: references,
+        coordinator = AppCoordinator(knowledgeStore: knowledge, referenceStore: references,
                                      referenceGenerator: generator, interviewPackStore: packs, sessionStore: sessionStore)
         coordinator.isRunning = true
         coordinator.debugDisableRealtimeSend = true
@@ -179,22 +177,9 @@ final class AppCoordinatorSessionProvenanceTests: XCTestCase {
 
     func testNoActivePackYieldsNilSnapshot() throws {
         try packs.deactivate()
-        let noPackCoordinator = AppCoordinator(knowledgeStore: knowledge, profileStore: profiles, referenceStore: references,
+        let noPackCoordinator = AppCoordinator(knowledgeStore: knowledge, referenceStore: references,
                                                referenceGenerator: generator, interviewPackStore: packs,
                                                sessionStore: SessionStore(baseDirectory: directory.appendingPathComponent("sessions-nopack")))
-        noPackCoordinator.isRunning = true
-        noPackCoordinator.debugDisableRealtimeSend = true
-        noPackCoordinator.debugBeginSession()
-        XCTAssertNil(noPackCoordinator.debugSessionInterviewSnapshot)
-    }
-
-    func testActiveLegacyProfileAloneDoesNotMasqueradeAsPackSnapshot() throws {
-        try packs.deactivate()
-        let profile = InterviewProfile(name: "Legacy", company: "PROFILE_SENTINEL", roleTitle: "Legacy Role")
-        XCTAssertTrue(profiles.saveAndActivate(profile))
-        let noPackCoordinator = AppCoordinator(knowledgeStore: knowledge, profileStore: profiles, referenceStore: references,
-                                               referenceGenerator: generator, interviewPackStore: packs,
-                                               sessionStore: SessionStore(baseDirectory: directory.appendingPathComponent("sessions-legacy-profile")))
         noPackCoordinator.isRunning = true
         noPackCoordinator.debugDisableRealtimeSend = true
         noPackCoordinator.debugBeginSession()

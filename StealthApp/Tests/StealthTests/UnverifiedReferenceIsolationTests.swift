@@ -140,17 +140,10 @@ final class UnverifiedReferenceIsolationTests: XCTestCase {
         XCTAssertFalse(prompt.instructions.contains(sentinel))
         XCTAssertFalse(prompt.inputText.contains(sentinel))
 
-        let profileDirectory = directory.appendingPathComponent("profiles")
-        let profileStore = InterviewProfileStore(persistence: InterviewProfilePersistence(baseDirectory: profileDirectory))
-        var profile = InterviewProfile(name: "Inventory role", company: "Acme", roleTitle: "Manager")
-        profile.focusItemIDs = ["inventory.verified"]
-        XCTAssertTrue(profileStore.saveAndActivate(profile))
-        XCTAssertFalse(String(describing: profileStore.runtimeSnapshot()).contains(sentinel))
         XCTAssertFalse(knowledge.items.contains { $0.title.contains(sentinel) })
 
         let coordinator = AppCoordinator(
             knowledgeStore: knowledge,
-            profileStore: profileStore,
             referenceStore: restartedReferenceStore,
             referenceGenerator: FakeReferenceGenerator(),
             interviewPackStore: .isolatedEmpty(),
@@ -227,7 +220,6 @@ final class UnverifiedReferenceIsolationTests: XCTestCase {
         let knowledgeBefore = knowledge.items
         let coordinator = AppCoordinator(
             knowledgeStore: knowledge,
-            profileStore: InterviewProfileStore(persistence: InterviewProfilePersistence(baseDirectory: directory.appendingPathComponent("profiles"))),
             referenceStore: referenceStore,
             referenceGenerator: FakeReferenceGenerator(),
             interviewPackStore: .isolatedEmpty(),

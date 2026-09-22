@@ -15,7 +15,7 @@
 
 ---
 
-> **Interview Pack First:** import and activate one FINAL Markdown pack through **Active Interview…** before listening. Legacy Interview Profiles remain available under **Legacy / Advanced** during migration.
+> **Interview Pack First:** import and activate one FINAL Markdown pack through **Active Interview…** before listening. This is the only interview-specific setup — the legacy Interview Profile / JD-analyzer feature has been retired.
 
 Stealth is a **native macOS meeting assistant** ("AI meeting copilot") that listens to both sides of a live call, **live-transcribes** the conversation, and — on a hotkey — suggests a **natural-English reply** you can say out loud. The floating overlay is **invisible to screen recording and screen sharing** (that's the "stealth"), so it never shows up when you share your screen on Zoom, Google Meet, Microsoft Teams, or a native call.
 
@@ -151,8 +151,8 @@ entirely inside the app.
 **Active Interview…** imports `.md` / `.markdown` packs, shows Company, Role, source file and
 Q/B/follow-up counts, and keeps recent packs for quick activation. Pack changes are locked
 while listening. Invalid imports preserve the current active pack. Older FINAL Markdown stays
-usable and is labelled **Ready — Legacy Format**. The former Interview Profile editor remains
-under **Legacy / Advanced** for migration compatibility.
+usable and is labelled **Ready — Legacy Format**. With no active pack, Reply falls back to
+plain global verified-Matrix retrieval — there is no separate Interview Profile/JD setup step.
 
 - The editable source lives at `~/Library/Application Support/InterviewAssist/Knowledge/matrix.json`.
 - **Generate JSON** deterministically compiles it (native Swift, no LLM, no network call) into
@@ -205,7 +205,6 @@ Stealth/
     │   ├── Audio/                  ← ScreenCaptureKit + mic capture
     │   ├── Knowledge/              ← KnowledgeItem, KnowledgeStore, KnowledgeRetriever, EditableMatrixDocument, MatrixCompiler, MatrixPersistence, MatrixStore
     │   ├── KnowledgeManager/       ← in-app Knowledge Manager UI (menu: Knowledge Manager…)
-    │   ├── InterviewProfile/       ← InterviewProfile, InterviewProfileStore, JDProfileAnalyzer, Interview Profiles UI
     │   ├── InterviewPack/          ← Active Interview UI, parser/store/retriever/runtime state
     │   ├── Interview/              ← QuestionAssembler, QuestionRouter, PromptBuilder
     │   ├── Realtime/               ← OpenAI Realtime WebSocket client

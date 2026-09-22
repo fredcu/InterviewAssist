@@ -181,7 +181,6 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
             }
         }
 
-        let profiles = InterviewProfileStore(persistence: InterviewProfilePersistence(baseDirectory: profileDir))
         fakePersistence = InMemoryReferencePersistence()
         let refStore = ReferenceStore(persistence: fakePersistence, preload: false)
         fakeGenerator = FakeReferenceGenerator()
@@ -189,7 +188,6 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
 
         coordinator = AppCoordinator(
             knowledgeStore: store,
-            profileStore: profiles,
             referenceStore: refStore,
             referenceGenerator: fakeGenerator,
             interviewPackStore: .isolatedEmpty(),
@@ -626,7 +624,6 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
         let refStore = ReferenceStore(persistence: suspendablePersistence, preload: false)
         coordinator = AppCoordinator(
             knowledgeStore: coordinator.knowledgeStore,
-            profileStore: coordinator.profileStore,
             referenceStore: refStore,
             referenceGenerator: fakeGenerator,
             interviewPackStore: .isolatedEmpty(),
@@ -705,48 +702,11 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
         XCTAssertEqual(coordinator.referencePresentation, .idle)
     }
 
-    // MARK: - Section 23: Profile Snapshot Semantics
+    // MARK: - Section 23: Legacy Interview Profile retirement (Phase 6A)
 
-    func testProfileSnapshotPreservedWhenProfileSwitchesDuringGeneration() async throws {
-        let profileA = InterviewProfile(name: "Profile Alpha", company: "Company A", roleTitle: "Role A")
-        let profileB = InterviewProfile(name: "Profile Beta", company: "Company B", roleTitle: "Role B")
-        coordinator.profileStore.save(profileA)
-        coordinator.profileStore.save(profileB)
-        coordinator.profileStore.activate(profileA.id)
-
-        let q = "Tell me about a time you handled an industrial relations dispute on the docks."
-        coordinator.transcript.commit(q, speaker: .them)
-
-        coordinator.requestSuggestion(mode: .reply)
-        coordinator.debugSimulateSuggestionDelta("Answer under Profile A.")
-        coordinator.debugSimulateSuggestionDone()
-
-        await fakeGenerator.waitUntilCalled()
-
-        // Switch to Profile B while reference generation is suspended
-        coordinator.profileStore.activate(profileB.id)
-
-        // Now release generator
-        fakeGenerator.releaseSuspended(with: .success(ReferenceGeneratedContent(
-            title: "Profile A IR",
-            referenceAnswer: "Profile A answer.",
-            star: ReferenceSTAR(situation: "S", task: "T", action: "A", result: "R")
-        )))
-
-        await awaitReferenceTask()
-
-        // Saved reference must retain Profile A metadata
-        XCTAssertEqual(coordinator.referenceStore.references.count, 1)
-        let saved = try XCTUnwrap(coordinator.referenceStore.references.first)
-        XCTAssertEqual(saved.profileID, profileA.id)
-        XCTAssertEqual(saved.profileName, "Profile Alpha")
-        XCTAssertEqual(saved.company, "Company A")
-        XCTAssertEqual(saved.roleTitle, "Role A")
-    }
-
-    func testNoActiveProfileLeavesReferenceProfileMetadataNil() async throws {
-        coordinator.profileStore.activate(nil)
-
+    /// Phase 6A: live Reference generation no longer sources profile/company/role metadata
+    /// from anything — `InterviewProfileStore` is gone, so these fields stay nil unconditionally.
+    func testReferenceGenerationLeavesProfileMetadataNilWithoutInterviewProfileStore() async throws {
         fakeGenerator.setResult(.success(ReferenceGeneratedContent(
             title: "No Profile Title",
             referenceAnswer: "No profile answer.",
@@ -1230,7 +1190,6 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
         let fakeGen2 = FakeReferenceGenerator()
         coordinator = AppCoordinator(
             knowledgeStore: coordinator.knowledgeStore,
-            profileStore: coordinator.profileStore,
             referenceStore: coordinator.referenceStore,
             referenceGenerator: fakeGen2,
             interviewPackStore: .isolatedEmpty(),
@@ -1409,7 +1368,6 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
 
         let coordinatorWithReadOnly = AppCoordinator(
             knowledgeStore: coordinator.knowledgeStore,
-            profileStore: coordinator.profileStore,
             referenceStore: readOnlyStore,
             referenceGenerator: fakeGenerator,
             interviewPackStore: .isolatedEmpty(),
@@ -1442,7 +1400,6 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
 
         let coordinatorWithBusy = AppCoordinator(
             knowledgeStore: coordinator.knowledgeStore,
-            profileStore: coordinator.profileStore,
             referenceStore: busyStore,
             referenceGenerator: fakeGenerator,
             interviewPackStore: .isolatedEmpty(),
@@ -1539,7 +1496,6 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
 
         let coordinatorFull = AppCoordinator(
             knowledgeStore: coordinator.knowledgeStore,
-            profileStore: coordinator.profileStore,
             referenceStore: fullStore,
             referenceGenerator: fakeGenerator,
             interviewPackStore: .isolatedEmpty(),
@@ -1625,7 +1581,6 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
 
         let coordinatorFull = AppCoordinator(
             knowledgeStore: coordinator.knowledgeStore,
-            profileStore: coordinator.profileStore,
             referenceStore: fullStore,
             referenceGenerator: fakeGenerator,
             interviewPackStore: .isolatedEmpty(),
@@ -1698,7 +1653,6 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
 
         let coordinatorWithFixture = AppCoordinator(
             knowledgeStore: fixtureStore,
-            profileStore: coordinator.profileStore,
             referenceStore: coordinator.referenceStore,
             referenceGenerator: fakeGenerator,
             interviewPackStore: .isolatedEmpty(),
@@ -1707,16 +1661,10 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
         coordinatorWithFixture.isRunning = true
         coordinatorWithFixture.debugDisableRealtimeSend = true
 
-        let profile = InterviewProfile(
-            name: "Warehouse Profile",
-            company: "Test Co",
-            roleTitle: "Warehouse Planner",
-            focusItemIDs: ["warehouse.ops.core"]
-        )
-        coordinatorWithFixture.profileStore.save(profile)
-        coordinatorWithFixture.profileStore.activate(profile.id)
-
-        let question = "What would you do if a supplier refused to negotiate delivery dates?"
+        // Phase 6A: no more Profile Focus top-up for a no-lexical-match question, so this must
+        // reach "warehouse.ops.core" through the grouped behavioural fallback pool instead —
+        // a generic behavioural prompt with no lexical overlap on either fixture item.
+        let question = "Tell me about a time you faced a challenge in your career."
         coordinatorWithFixture.transcript.commit(question, speaker: .them)
         coordinatorWithFixture.requestSuggestion(mode: .reply)
         coordinatorWithFixture.debugSimulateSuggestionDelta("Live response.")
@@ -1730,7 +1678,8 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
         // Assert non-boundary item with boundaries is captured
         XCTAssertTrue(req.sourceKnowledgeItemIDs.contains("warehouse.ops.core"))
         XCTAssertTrue(req.sourceBoundaryItemIDs.contains("warehouse.ops.core"), "Non-boundary item with boundaries MUST be included in sourceBoundaryItemIDs")
-        XCTAssertTrue(req.boundaries.contains("No formal port authority certification."))
+        let candidate = try XCTUnwrap(req.groupedCandidates.first { $0.itemID == "warehouse.ops.core" })
+        XCTAssertTrue(candidate.boundaries.contains("No formal port authority certification."))
 
         // Assert sourceBoundaryItemIDs is a subset of sourceKnowledgeItemIDs
         let knowledgeSet = Set(req.sourceKnowledgeItemIDs)

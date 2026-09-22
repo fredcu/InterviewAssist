@@ -15,7 +15,7 @@ public final class KnowledgeRetriever: Sendable {
     /// zero context. Absence of a lexical match must never be treated as evidence Fred has
     /// never done something — this fallback keeps answers grounded without injecting the
     /// entire knowledge base or adding another model call.
-    public let profileFallbackItemID: String
+    public let generalFallbackItemID: String
 
     /// Explicit trigger keyword mapping to force-included item IDs.
     public static let boundaryTriggers: [(trigger: String, itemIDs: [String])] = [
@@ -60,7 +60,7 @@ public final class KnowledgeRetriever: Sendable {
         strongCurrentLexicalThreshold: Double = 10.0,
         maxBehaviouralFallbackItems: Int = 8,
         maxPersonalExperienceFallbackItems: Int = 6,
-        profileFallbackItemID: String = "profile.core"
+        generalFallbackItemID: String = "profile.core"
     ) {
         self.store = store
         self.maxCoreItems = maxCoreItems
@@ -69,7 +69,7 @@ public final class KnowledgeRetriever: Sendable {
         self.strongCurrentLexicalThreshold = strongCurrentLexicalThreshold
         self.maxBehaviouralFallbackItems = maxBehaviouralFallbackItems
         self.maxPersonalExperienceFallbackItems = maxPersonalExperienceFallbackItems
-        self.profileFallbackItemID = profileFallbackItemID
+        self.generalFallbackItemID = generalFallbackItemID
     }
 
     /// Item IDs force-included by `boundaryTriggers` phrases in the question or any subquery.
@@ -217,9 +217,9 @@ public final class KnowledgeRetriever: Sendable {
 
     /// Small, deterministic, non-empty fallback used when no useful match is found.
     /// Returns `.empty` only if the fallback item itself isn't present in the store.
-    private func profileFallback() -> RetrievedKnowledge {
+    private func generalFallback() -> RetrievedKnowledge {
         let provenance = RetrievalProvenance(origin: .profileFallback, hasPreciseVerifiedMatch: false, hasExplicitBoundaryTrigger: false)
-        guard let item = store.index.byID[profileFallbackItemID] else {
+        guard let item = store.index.byID[generalFallbackItemID] else {
             return RetrievedKnowledge(
                 itemIDs: [],
                 evidence: [],
@@ -239,43 +239,9 @@ public final class KnowledgeRetriever: Sendable {
         )
     }
 
-    /// Small, deterministic augmentation used for Interview Profile relevance: ensures
-    /// `profile.core` is present (if available) and adds up to `maxFocusToAdd` items not
-    /// already selected, preferring Focus order and falling back to Support only if Focus
-    /// doesn't fill the budget. Never touches boundary items.
-    private func applyProfileAugmentation(
-        items: inout [KnowledgeItem],
-        selectedItemMap: inout [String: KnowledgeItem],
-        context: ActiveInterviewContext,
-        maxFocusToAdd: Int
-    ) {
-        if !selectedItemMap.keys.contains(profileFallbackItemID), let coreItem = store.index.byID[profileFallbackItemID] {
-            items.append(coreItem)
-            selectedItemMap[profileFallbackItemID] = coreItem
-        }
-
-        var added = 0
-        for id in context.focusItemIDs {
-            guard added < maxFocusToAdd else { break }
-            guard let item = store.index.byID[id], !item.isBoundary, !selectedItemMap.keys.contains(id) else { continue }
-            items.append(item)
-            selectedItemMap[id] = item
-            added += 1
-        }
-        guard added < maxFocusToAdd else { return }
-        for id in context.supportingItemIDs {
-            guard added < maxFocusToAdd else { break }
-            guard let item = store.index.byID[id], !item.isBoundary, !selectedItemMap.keys.contains(id) else { continue }
-            items.append(item)
-            selectedItemMap[id] = item
-            added += 1
-        }
-    }
-
     public func retrieve(
         question: AssembledQuestion,
         route: QuestionRoute,
-        interviewContext: ActiveInterviewContext? = nil,
         previousContext: PreviousRetrievalContext? = nil
     ) -> RetrievedKnowledge {
         let startTime = DispatchTime.now()
@@ -308,8 +274,8 @@ public final class KnowledgeRetriever: Sendable {
         let isWMSOnlyQuestion = isWMSFocusedQuestion && !hasERPSpecificReference
 
         // Shared item-list -> RetrievedKnowledge assembly (string dedup + WMS-domain
-        // guards), used by both the normal selection path and the Interview Profile
-        // fallback/augmentation paths so they can never diverge in behavior.
+        // guards), used by both the normal selection path and the follow-up continuity
+        // reconstruction path so they can never diverge in behavior.
         func buildRetrievedKnowledge(
             from items: [KnowledgeItem],
             provenance: RetrievalProvenance = RetrievalProvenance(origin: .selected, hasPreciseVerifiedMatch: false, hasExplicitBoundaryTrigger: false),
@@ -323,7 +289,7 @@ public final class KnowledgeRetriever: Sendable {
             var boundariesList = [String]()
             var bridgesList = [String]()
             let selectedItems = items
-                .filter { !$0.isBoundary && $0.id != profileFallbackItemID }
+                .filter { !$0.isBoundary && $0.id != generalFallbackItemID }
                 .map { RetrievedExampleCandidate(item: $0) }
             let exampleCandidates = overrideExampleCandidates ?? []
             var hardBoundaries = [String]()
@@ -407,27 +373,6 @@ public final class KnowledgeRetriever: Sendable {
             )
         }
 
-        /// Interview Profile fallback used when normal retrieval finds no useful lexical
-        /// candidate at all: `profile.core` (if available) plus up to `maxFocusToAdd` Focus
-        /// (then Support) items, bounded and deterministic.
-        func knowledgeWithProfileAugmentation(context: ActiveInterviewContext, maxFocusToAdd: Int) -> RetrievedKnowledge {
-            let provenance = RetrievalProvenance(origin: .profileFallback, hasPreciseVerifiedMatch: false, hasExplicitBoundaryTrigger: false)
-            var items = [KnowledgeItem]()
-            var itemMap = [String: KnowledgeItem]()
-            applyProfileAugmentation(items: &items, selectedItemMap: &itemMap, context: context, maxFocusToAdd: maxFocusToAdd)
-            guard !items.isEmpty else {
-                return RetrievedKnowledge(
-                    itemIDs: [],
-                    evidence: [],
-                    outcomes: [],
-                    boundaries: [],
-                    bridges: [],
-                    provenance: provenance
-                )
-            }
-            return buildRetrievedKnowledge(from: items, provenance: provenance)
-        }
-
         let subqueries = Self.extractSubqueries(from: question.text)
         let subqueryData: [(norm: String, tokens: Set<String>)] = subqueries.map { sub in
             (norm: TextNormalizer.normalize(sub), tokens: Set(TextNormalizer.tokenize(sub)))
@@ -442,7 +387,6 @@ public final class KnowledgeRetriever: Sendable {
             let lexicalScore: Int
             let routeScore: Int
             let totalScore: Double
-            let profileBoost: Int
         }
 
         func computeLexical(item: KnowledgeItem, norm: String, tokens: Set<String>) -> Int {
@@ -521,19 +465,7 @@ public final class KnowledgeRetriever: Sendable {
             let priorityBoost = Double(item.priority) / 20.0
             let total = Double(lexicalScore + routeScore) + priorityBoost
 
-            // Interview Profile tie-break boost: ranking only, applied after normal
-            // candidacy — it must never let an otherwise irrelevant item cross
-            // minPrePriorityScore (that threshold check below uses raw lexicalScore).
-            var profileBoost = 0
-            if let interviewContext {
-                if interviewContext.focusItemIDs.contains(item.id) {
-                    profileBoost = 4
-                } else if interviewContext.supportingItemIDs.contains(item.id) {
-                    profileBoost = 2
-                }
-            }
-
-            scoredItems.append(ScoredItem(item: item, lexicalScore: lexicalScore, routeScore: routeScore, totalScore: total, profileBoost: profileBoost))
+            scoredItems.append(ScoredItem(item: item, lexicalScore: lexicalScore, routeScore: routeScore, totalScore: total))
         }
 
         // Step 3: Filter and separate boundary vs regular content items
@@ -544,7 +476,7 @@ public final class KnowledgeRetriever: Sendable {
         let hasCurrentBoundary = !forceIncludedIDs.isEmpty
         let hasStrongCurrentTopic = scoredItems.contains { scored in
             !isBoundary(scored.item)
-            && scored.item.id != profileFallbackItemID
+            && scored.item.id != generalFallbackItemID
             && Double(scored.lexicalScore) >= strongCurrentLexicalThreshold
         }
 
@@ -564,7 +496,7 @@ public final class KnowledgeRetriever: Sendable {
             if previousContext.isGroupedCandidates {
                 let idsToLookup = !previousContext.exampleCandidateIDs.isEmpty ? previousContext.exampleCandidateIDs : previousContext.itemIDs
                 let validItems = idsToLookup.compactMap { store.index.byID[$0] }
-                    .filter { !$0.isBoundary && $0.id != profileFallbackItemID }
+                    .filter { !$0.isBoundary && $0.id != generalFallbackItemID }
                 if !validItems.isEmpty {
                     let exampleCandidates = validItems.map { RetrievedExampleCandidate(item: $0) }
                     var priorBoundaries = [String]()
@@ -603,7 +535,7 @@ public final class KnowledgeRetriever: Sendable {
                 var seenIDs = Set<String>()
                 let continuationIDs = previousContext.primaryBehaviouralItemID.map { [$0] } ?? previousContext.itemIDs
                 for id in (continuationIDs + previousContext.boundaryItemIDs) {
-                    if !seenIDs.contains(id) && id != profileFallbackItemID {
+                    if !seenIDs.contains(id) && id != generalFallbackItemID {
                         seenIDs.insert(id)
                         allPreviousIDs.append(id)
                     }
@@ -657,12 +589,8 @@ public final class KnowledgeRetriever: Sendable {
                     return false
                 }
             }
-            // Interview Profile ranking boost applies only here — after the threshold
-            // filter above already decided candidacy using the un-boosted lexicalScore.
-            let aRank = a.totalScore + Double(a.profileBoost)
-            let bRank = b.totalScore + Double(b.profileBoost)
-            if aRank != bRank {
-                return aRank > bRank
+            if a.totalScore != b.totalScore {
+                return a.totalScore > b.totalScore
             }
             if a.item.priority != b.item.priority {
                 return a.item.priority > b.item.priority
@@ -757,17 +685,9 @@ public final class KnowledgeRetriever: Sendable {
                 let behaviouralPool = store.items.filter { item in
                     item.questionTypes.contains(.behavioural)
                     && !item.isBoundary
-                    && item.id != profileFallbackItemID
+                    && item.id != generalFallbackItemID
                 }
                 let sorted = behaviouralPool.sorted { a, b in
-                    let aFocus = interviewContext?.focusItemIDs.contains(a.id) ?? false
-                    let bFocus = interviewContext?.focusItemIDs.contains(b.id) ?? false
-                    if aFocus != bFocus { return aFocus }
-
-                    let aSupport = interviewContext?.supportingItemIDs.contains(a.id) ?? false
-                    let bSupport = interviewContext?.supportingItemIDs.contains(b.id) ?? false
-                    if aSupport != bSupport { return aSupport }
-
                     if a.priority != b.priority { return a.priority > b.priority }
                     return a.id < b.id
                 }
@@ -801,17 +721,9 @@ public final class KnowledgeRetriever: Sendable {
                 let personalPool = store.items.filter { item in
                     item.questionTypes.contains(.personalExperience)
                     && !item.isBoundary
-                    && item.id != profileFallbackItemID
+                    && item.id != generalFallbackItemID
                 }
                 let sorted = personalPool.sorted { a, b in
-                    let aFocus = interviewContext?.focusItemIDs.contains(a.id) ?? false
-                    let bFocus = interviewContext?.focusItemIDs.contains(b.id) ?? false
-                    if aFocus != bFocus { return aFocus }
-
-                    let aSupport = interviewContext?.supportingItemIDs.contains(a.id) ?? false
-                    let bSupport = interviewContext?.supportingItemIDs.contains(b.id) ?? false
-                    if aSupport != bSupport { return aSupport }
-
                     if a.priority != b.priority { return a.priority > b.priority }
                     return a.id < b.id
                 }
@@ -840,21 +752,12 @@ public final class KnowledgeRetriever: Sendable {
             }
         }
 
-        // No useful lexical/boundary match at all: apply profile fallback hierarchy
-        // (openEnded / scenario / hypothetical / profile.core)
+        // No useful lexical/boundary match at all: the small verified general-background anchor.
         if candidates.isEmpty && selectedIDs.isEmpty {
             let endTime = DispatchTime.now()
             let durationMs = Double(endTime.uptimeNanoseconds - startTime.uptimeNanoseconds) / 1_000_000.0
 
-            // Step 7 & 8: Profile fallback / Profile core
-            let fallback: RetrievedKnowledge
-            if let interviewContext, route.primary == .openEnded {
-                fallback = knowledgeWithProfileAugmentation(context: interviewContext, maxFocusToAdd: 3)
-            } else if let interviewContext, route.primary == .hypothetical || route.primary == .scenario {
-                fallback = knowledgeWithProfileAugmentation(context: interviewContext, maxFocusToAdd: 1)
-            } else {
-                fallback = profileFallback()
-            }
+            let fallback = generalFallback()
 
             InterviewDiagnostics.logRetrieval(
                 itemIDs: fallback.itemIDs,
@@ -899,14 +802,6 @@ public final class KnowledgeRetriever: Sendable {
             }
         }
 
-        // Interview Profile broad/open-ended injection: genuine lexical matches above are
-        // untouched; this only tops up profile.core and a few Focus/Support items so
-        // "Tell me about yourself" etc. become role-tailored. Never applied to specific
-        // questions (that's the tie-break boost above, not this).
-        if let interviewContext, route.primary == .openEnded {
-            applyProfileAugmentation(items: &finalItems, selectedItemMap: &selectedItemMap, context: interviewContext, maxFocusToAdd: 3)
-        }
-
         // Append boundary items (both force-included and any high-scoring boundary items)
         for id in selectedIDs {
             if let bItem = selectedItemMap[id] {
@@ -916,7 +811,7 @@ public final class KnowledgeRetriever: Sendable {
 
         let scoredItemsByID = Dictionary(uniqueKeysWithValues: scoredItems.map { ($0.item.id, $0) })
         let hasPreciseVerifiedMatch = finalItems.contains { item in
-            guard item.id != profileFallbackItemID, !isBoundary(item) else { return false }
+            guard item.id != generalFallbackItemID, !isBoundary(item) else { return false }
             guard !item.evidence.isEmpty || !item.outcomes.isEmpty else { return false }
             guard let scored = scoredItemsByID[item.id] else { return false }
             return isPreciseMatch(scored: scored)
@@ -930,7 +825,7 @@ public final class KnowledgeRetriever: Sendable {
         // event identity below.
         let behaviouralEligiblePool: [KnowledgeItem] = route.primary == .behavioural
             ? finalItems.filter { item in
-                item.id != profileFallbackItemID
+                item.id != generalFallbackItemID
                 && !isBoundary(item)
                 && item.questionTypes.contains(.behavioural)
                 && (!item.evidence.isEmpty || !item.outcomes.isEmpty)

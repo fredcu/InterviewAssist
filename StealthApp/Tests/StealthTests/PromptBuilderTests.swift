@@ -361,44 +361,6 @@ final class PromptBuilderTests: XCTestCase {
         XCTAssertTrue(request.instructions.contains("Do not add plausible routine steps, preparation, communications"))
     }
 
-    func testActiveProfileKeepsRoleContextAndVerifiedEvidenceSeparate() {
-        let fact = "Participated in monthly forecast reviews led by the Head of Sales."
-        let retrieved = RetrievedKnowledge(
-            itemIDs: ["behavioural.forecast-review"],
-            evidence: [fact],
-            outcomes: [],
-            boundaries: ["Did not lead the forecast review."],
-            bridges: []
-        )
-        let profile = ActiveInterviewContext(
-            profileID: UUID(),
-            profileName: "Sydney Trains - Warehouse Manager TFLE",
-            company: "Sydney Trains",
-            roleTitle: "Warehouse Manager TFLE",
-            roleContextLines: ["Lead forecast governance."],
-            interviewNotes: "Panel values clear ownership.",
-            focusItemIDs: [],
-            supportingItemIDs: []
-        )
-        let question = AssembledQuestion(
-            text: "Tell me about your role in the forecast review process.",
-            lineCount: 1,
-            startedAt: Date(),
-            endedAt: Date(),
-            containsScenarioCue: false
-        )
-        let route = QuestionRoute(primary: .openEnded)
-        let withoutProfile = builder.buildRequest(question: question, route: route, retrieved: retrieved)
-        let withProfile = builder.buildRequest(question: question, route: route, retrieved: retrieved, interviewContext: profile)
-
-        XCTAssertEqual(PromptBuilder.maxRoleContextChars, 1200)
-        XCTAssertTrue(withProfile.inputText.contains("ROLE CONTEXT — JOB-SIDE INFORMATION, NOT PERSONAL EVIDENCE"))
-        XCTAssertTrue(withProfile.instructions.contains("ACTIVE ROLE CONTEXT describes the job, not Fred"))
-        XCTAssertTrue(withProfile.instructions.contains("GROUNDING FIDELITY"))
-        XCTAssertTrue(withProfile.inputText.contains(fact))
-        XCTAssertTrue(withoutProfile.inputText.contains(fact))
-    }
-
     func testAnswerPolicyStaysCompactWithNoTopicSpecificRuleBlocks() {
         let instructions = builder.buildInstructions(tone: .professional)
 

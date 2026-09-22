@@ -13,7 +13,6 @@ struct StealthApp: App {
                         openHistory: appDelegate.openHistory,
                         openKnowledgeManager: appDelegate.openKnowledgeManager,
                         openActiveInterview: appDelegate.openActiveInterview,
-                        openInterviewProfiles: appDelegate.openInterviewProfiles,
                         toggleOverlay: appDelegate.toggleOverlay)
         }
     }
@@ -27,7 +26,6 @@ private struct MenuContent: View {
     let openHistory: () -> Void
     let openKnowledgeManager: () -> Void
     let openActiveInterview: () -> Void
-    let openInterviewProfiles: () -> Void
     let toggleOverlay: () -> Void
 
     init(
@@ -36,7 +34,6 @@ private struct MenuContent: View {
         openHistory: @escaping () -> Void,
         openKnowledgeManager: @escaping () -> Void,
         openActiveInterview: @escaping () -> Void,
-        openInterviewProfiles: @escaping () -> Void,
         toggleOverlay: @escaping () -> Void
     ) {
         self.coordinator = coordinator
@@ -45,7 +42,6 @@ private struct MenuContent: View {
         self.openHistory = openHistory
         self.openKnowledgeManager = openKnowledgeManager
         self.openActiveInterview = openActiveInterview
-        self.openInterviewProfiles = openInterviewProfiles
         self.toggleOverlay = toggleOverlay
     }
 
@@ -75,10 +71,6 @@ private struct MenuContent: View {
         Text(ActiveInterviewSummary.menuTitle(for: interviewPackStore.activePack()))
         Button("Active Interview…") { openActiveInterview() }
 
-        Menu("Legacy / Advanced") {
-            Button("Interview Profiles…") { openInterviewProfiles() }
-        }
-
         Divider()
 
         Button("History…") { openHistory() }
@@ -104,7 +96,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var knowledgeManagerWindow: NSWindow?
     private var matrixStore: MatrixStore?
     private var activeInterviewWindow: NSWindow?
-    private var interviewProfileWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory) // belt-and-braces: no dock icon
@@ -211,28 +202,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         self.activeInterviewWindow = window
-    }
-
-    func openInterviewProfiles() {
-        if let interviewProfileWindow {
-            interviewProfileWindow.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-            return
-        }
-        let store = matrixStore ?? MatrixStore(persistence: MatrixPersistence(), knowledgeStore: coordinator.knowledgeStore)
-        self.matrixStore = store
-        let hosting = NSHostingController(rootView: InterviewProfileManagerView(
-            profileStore: coordinator.profileStore,
-            matrixStore: store
-        ))
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "InterviewAssist — Interview Profiles"
-        window.styleMask = [.titled, .closable, .resizable]
-        window.isReleasedWhenClosed = false
-        window.setContentSize(NSSize(width: 900, height: 650))
-        window.center()
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        self.interviewProfileWindow = window
     }
 }

@@ -4,30 +4,6 @@ import XCTest
 /// Release evidence for behavioural-primary selection: real bundled knowledge, unchanged,
 /// through the production Router + KnowledgeRetriever with no previous-turn context.
 final class BehaviouralPrimaryProductionBenchmarkTests: XCTestCase {
-    /// Exact "Sydney Trains - Warehouse Manager TFLE" profile context
-    /// (profile B4EFD31B-5DAA-45A6-BA8E-4EF3353AA9E1).
-    static let sydneyTrains = ActiveInterviewContext(
-        profileID: UUID(uuidString: "B4EFD31B-5DAA-45A6-BA8E-4EF3353AA9E1")!,
-        profileName: "Sydney Trains - Warehouse Manager TFLE",
-        company: "Sydney Trains",
-        roleTitle: "Warehouse Manager TFLE (Temporary Opportunity up to 23 months)",
-        roleContextLines: [
-            "Supply TFLE materials accurately and on time so production stakeholders can achieve work plans.",
-            "Supervise warehouse flow, staffing, equipment, safety, inventory accuracy, reporting and continuous improvement."
-        ],
-        interviewNotes: "Behavioural answers: use one verified STAR only; target an initial 60-90 seconds, then let the panel probe.\nKPI memory: Safety -> Service -> Accuracy -> Productivity -> Cost. TFLE top three: Material availability -> Inventory accuracy -> Safety.\nDo not claim direct SAP or rail/heavy-industry experience, unvalidated freight savings, or technical ownership of ERP fixes.",
-        focusItemIDs: [
-            "warehouse.safety-priorities",
-            "warehouse.resource-allocation",
-            "warehouse.stakeholder-allocation",
-            "warehouse.batch-picking"
-        ],
-        supportingItemIDs: [
-            "inventory.core", "erp.stocktake-p0", "erp.negative-stock", "erp.uat-migration",
-            "logistics.freight", "automation.bom-kit", "planning.supply-core", "warehouse.wms"
-        ]
-    )
-
     static let benchmark: [(question: String, expected: String?)] = [
         ("Tell me about a time when you had to deal with a critical system issue that affected inventory operations.", "erp.stocktake-p0"),
         ("Tell me about a time you found a serial number or traceability problem between systems.", "erp.serial-truncation"),
@@ -71,7 +47,7 @@ final class BehaviouralPrimaryProductionBenchmarkTests: XCTestCase {
     private func run(_ text: String) -> (QuestionRoute, AssembledQuestion, RetrievedKnowledge) {
         let question = AssembledQuestion(text: text, lineCount: 1, startedAt: Date(), endedAt: Date(), containsScenarioCue: false)
         let route = router.classify(text)
-        return (route, question, retriever.retrieve(question: question, route: route, interviewContext: Self.sydneyTrains))
+        return (route, question, retriever.retrieve(question: question, route: route))
     }
 
     func testBundledBehaviouralBenchmark() {
@@ -91,70 +67,6 @@ final class BehaviouralPrimaryProductionBenchmarkTests: XCTestCase {
             XCTAssertEqual(route.primary, .behavioural, text)
             XCTAssertEqual(result.primaryBehaviouralItemID, expectedID, "\(text) items=\(result.itemIDs)")
         }
-    }
-
-    func testTFLEStrongBehaviouralPromptCarriesTimingGuidanceButNotLongRoleContext() {
-        let (route, question, result) = run("Tell us about a time you managed competing priorities while maintaining safety and service delivery.")
-        XCTAssertEqual(result.primaryBehaviouralItemID, "warehouse.safety-priorities")
-
-        let request = PromptBuilder().buildRequest(
-            question: question,
-            route: route,
-            retrieved: result,
-            interviewContext: Self.sydneyTrains
-        )
-        XCTAssertTrue(request.inputText.contains("PRIMARY VERIFIED EXAMPLE\nID: warehouse.safety-priorities"))
-        XCTAssertTrue(request.inputText.contains("target an initial 60-90 seconds"))
-        XCTAssertFalse(request.inputText.contains("ROLE CONTEXT — JOB-SIDE INFORMATION"), "Strong specific story should not carry the longer role context")
-    }
-
-    func testTFLEPanelNonBehaviouralQuestionsUseProfileContextAndRelevantEvidence() {
-        let q01 = run("Tell us about yourself and why are you interested in the Warehouse Manager TFLE role?")
-        XCTAssertEqual(q01.0.primary, .openEnded)
-        XCTAssertTrue(q01.2.itemIDs.contains("profile.core"))
-        XCTAssertTrue(q01.2.itemIDs.contains("warehouse.safety-priorities"))
-        let q01Prompt = PromptBuilder().buildRequest(
-            question: q01.1,
-            route: q01.0,
-            retrieved: q01.2,
-            interviewContext: Self.sydneyTrains
-        ).inputText
-        XCTAssertTrue(q01Prompt.contains("ROLE CONTEXT — JOB-SIDE INFORMATION, NOT PERSONAL EVIDENCE"))
-        XCTAssertTrue(q01Prompt.contains("KPI memory: Safety -> Service -> Accuracy -> Productivity -> Cost"))
-
-        let q10 = run("What KPIs would you use to manage warehouse performance?")
-        XCTAssertEqual(q10.0.primary, .factualBackground)
-        let q10Prompt = PromptBuilder().buildRequest(
-            question: q10.1,
-            route: q10.0,
-            retrieved: q10.2,
-            interviewContext: Self.sydneyTrains
-        ).inputText
-        XCTAssertTrue(q10Prompt.contains("KPI memory: Safety -> Service -> Accuracy -> Productivity -> Cost"))
-        XCTAssertTrue(q10Prompt.contains("TFLE top three: Material availability -> Inventory accuracy -> Safety"))
-
-        let q11 = run("What would you do if a critical material was not available when production needed it?")
-        XCTAssertEqual(q11.0.primary, .scenario)
-        XCTAssertTrue(q11.2.itemIDs.contains("warehouse.stakeholder-allocation"))
-        let q11Prompt = PromptBuilder().buildRequest(
-            question: q11.1,
-            route: q11.0,
-            retrieved: q11.2,
-            interviewContext: Self.sydneyTrains
-        ).inputText
-        XCTAssertTrue(q11Prompt.contains("ROLE CONTEXT — JOB-SIDE INFORMATION, NOT PERSONAL EVIDENCE"))
-
-        let q12 = run("What would you do if production pressure conflicted with a safety requirement?")
-        XCTAssertEqual(q12.0.primary, .scenario)
-        XCTAssertTrue(q12.2.itemIDs.contains("warehouse.safety-priorities"))
-        let q12Prompt = PromptBuilder().buildRequest(
-            question: q12.1,
-            route: q12.0,
-            retrieved: q12.2,
-            interviewContext: Self.sydneyTrains
-        ).inputText
-        XCTAssertTrue(q12Prompt.contains("Fred stopped the conflicting aisle"))
-        XCTAssertTrue(q12Prompt.contains("Do not claim direct SAP or rail/heavy-industry experience"))
     }
 
     func testBundledP0BeatsSerialAndIsolatesPrompt() {

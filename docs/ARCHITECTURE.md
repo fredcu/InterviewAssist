@@ -1,6 +1,6 @@
 # Stealth — Architecture & Developer Reference
 
-> **Refactor status / document authority:** this file describes the **current implementation baseline**, including the legacy Interview Profile runtime that still exists in code. It is **not** the target design for the next implementation pass. The approved target is [INTERVIEW_PACK_DESIGN.md](INTERVIEW_PACK_DESIGN.md); the executable work order is [../next-execute-prompt.md](../next-execute-prompt.md). Where the legacy Profile-first flow below conflicts with the Interview Pack design, the Interview Pack design wins for new work.
+> **Refactor status / document authority:** this file describes the **current implementation baseline**. The approved target is [INTERVIEW_PACK_DESIGN.md](INTERVIEW_PACK_DESIGN.md); the executable work order is [../next-execute-prompt.md](../next-execute-prompt.md). As of Phase 6A, the legacy Interview Profile / JD-analyzer runtime has been retired from production: the Active Interview Pack is the only interview-specific context, and a no-Pack Reply falls back to global VERIFIED Matrix retrieval with no relevance layer. Legacy Markdown-pack format compatibility (`InterviewPackSourceFormat.legacy`) is unchanged and audited separately in Phase 6B.
 
 This is the technical companion to the [README](../README.md). It covers the data flow, the module map, key design decisions, and the hard-won gotchas from the first live bring-up. **Read the [gotchas](#critical-gotchas) before changing audio, VAD, or signing** — several settings look wrong but are deliberate.
 
@@ -59,7 +59,7 @@ Phone Mode leaves the call on the iPhone with speakerphone enabled. It skips `Au
                      │ KnowledgeRetriever │ ◀──────────────── │ KnowledgeStore (RAM)   │
                      └────────┬───────────┘    deterministic  │ (local, else bundled)  │
                               ▲                                └────────────▲───────────┘
-                              │ runtimeSnapshot()                          │ reload(from:)
+                              │                                             │ reload(from:)
                      ┌────────┴───────────┐                  ┌─────────────┴───────────┐
                      │ InterviewPackStore │                  │ MatrixStore → Compiler  │
     Active Interview │ (active Markdown   │ Knowledge Manager│ → matrix/knowledge.json │
@@ -68,8 +68,7 @@ Phone Mode leaves the call on the iPhone with speakerphone enabled. It skips `Au
                               │
                               ▼
                      ┌────────────────────┐
-                     │   PromptBuilder    │ (grounded compact prompt + boundaries +
-                     │                    │  compact Active Interview Role section)
+                     │   PromptBuilder    │ (grounded compact prompt + boundaries)
                      └────────┬───────────┘
                               ▼ requestSuggestion(instructions, inputText)
                      ┌────────────────────┐
@@ -101,13 +100,7 @@ All source lives under `StealthApp/Sources/Stealth/`.
 | `MatrixStore.swift` | `@MainActor` `ObservableObject` backing Knowledge Manager fact and runtime-item metadata drafts. Both save paths compile → prevalidate → atomically persist → hot reload; neither saves the other dirty draft. |
 | **KnowledgeManager/** | SwiftUI Knowledge Manager window (`Knowledge Manager…`) with Verified Facts, Runtime Items, and References. Runtime items can be added or edited locally; existing IDs are read-only and deletion is not offered. |
 | **Reference/** | Unverified post-success preparation content, its separate `references.json` persistence/store, presentation and verification UI, and the explicit promotion service. Reference data is not an input to normal retrieval or prompt construction. |
-| **InterviewProfile/** | |
-| `InterviewProfile.swift` | Models: `InterviewProfileDocument`, `InterviewProfile` (name/company/role, stored JD, editable role-context lines, Focus/Support `KnowledgeItem` IDs), and `ActiveInterviewContext` — the compact runtime snapshot that deliberately excludes the full JD. |
-| `InterviewProfilePersistence.swift` | Reads/writes `interview-profiles.json` under `~/Library/Application Support/InterviewAssist/Profiles/`, independent of Matrix/Knowledge persistence. Missing/malformed file → safe empty document; never stops app launch. |
-| `InterviewProfileStore.swift` | `@MainActor` `ObservableObject`: profiles, active profile, save/activate/delete, and `runtimeSnapshot()` — the one in-memory snapshot taken per answer request. |
-| `JDProfileAnalyzer.swift` | Deterministic, local, offline JD analysis: scores `KnowledgeItem` metadata (title/category/topics/aliases only — never evidence/outcomes/boundaries/bridges) against the JD text, and extracts up to 6 role-context lines as exact JD wording, restored to source order. No LLM, no embeddings, no network. |
-| **InterviewProfile/ UI** | `InterviewProfileManagerView`, `InterviewProfileEditorView`, `ProfileItemSelectorView` — the `Interview Profiles…` window and its tri-state (None/Focus/Support) Matrix-item selector. |
-| **InterviewPack/** | **Live and user-facing (Phase 4).** `ActiveInterviewView` imports, activates, deactivates and deletes persisted packs, shows Q/B/follow-up counts and warnings, and locks active-pack changes while listening. With no active pack the Reply path keeps legacy compatibility. |
+| **InterviewPack/** | **Live and user-facing (Phase 4).** `ActiveInterviewView` imports, activates, deactivates and deletes persisted packs, shows Q/B/follow-up counts and warnings, and locks active-pack changes while listening. With no active pack the Reply path falls back to plain global VERIFIED Matrix retrieval — Phase 6A retired the legacy Interview Profile relevance layer entirely. |
 | `InterviewPack.swift` | Codable models: `InterviewPack` (`questions` = `## Questions` Qxx, `broadQuestions` = `## Broad Questions` Bxx, supporting `starStories`), persisted `sourceFormat` / import warnings for UI status, `InterviewPackQuestion`, `InterviewPackFollowUp`, `InterviewPackStory`. IDs (`Q01`, `B02`, `Q02.F01`, `STAR 1`) derive from source text only. Missing Phase-4 format metadata stays unknown until persistence checks the saved Markdown. |
 | `InterviewPackParser.swift` | Deterministic offline parser for the two-section template (`docs/INTERVIEW_PACK_AUTHORING_TEMPLATE.md`); no YAML, no LLM. SHA-256 source fingerprint. Errors (no pack): duplicate Q/B/STAR ID, Q/B ID in the wrong section, missing Answer, missing/empty Possible phrasings on a two-section block, the same normalised title/phrasing owned by two blocks anywhere in the pack, follow-up ID not `<parent>.Fnn` or repeated, malformed block heading, no questions, non-UTF-8. Warnings: empty follow-up, malformed metadata, unresolved STAR link, unrecognised content/section. The older FINAL format still parses (Technical Quick Answers become Q blocks after the last Q, without invented phrasings; no broad entries inferred) with one `legacyFormat` warning. |
 | `InterviewPackPersistence.swift` | `~/Library/Application Support/InterviewAssist/InterviewPacks/` → `index.json` (active ID) + `<UUID>/source.md` + `<UUID>/pack.json`. Each pack directory is staged then moved/swapped in. Unreadable pack → skipped; bad index → no active pack; never blocks launch. Missing Phase-4 metadata is recovered with the existing parser from fingerprint-checked Markdown, without rewriting files or changing prepared answers. Unreadable packs show a re-import warning without internal IDs. |
@@ -119,7 +112,7 @@ All source lives under `StealthApp/Sources/Stealth/`.
 | `QuestionRouter.swift` | Rule-based classifier mapping question intent to `QuestionRoute` with strict precedence. |
 | `PromptBuilder.swift` | Centralized prompt construction. `buildRequest` uses only retrieved evidence, boundaries and transferable bridges; `buildPackRequest` uses only an `InterviewPackPromptContext` (prepared answer / follow-up, linked Primary-evidence STAR, pack + VERIFIED boundaries, timing); `buildAIReferenceRequest` uses only the turn, target role and boundaries. |
 | **Stores/** | |
-| `AppCoordinator.swift` | Pipeline wiring + lifecycle. Reply takes one active-pack snapshot: pack follow-up → Questions → Broad Questions (`InterviewPackRetriever`), and on a hit answers from the pack alone. Active-Pack PACK_MISS runs global VERIFIED Matrix retrieval with `interviewContext: nil`, so a stored legacy Profile cannot inject Focus/Support. With no active Pack, the legacy Profile snapshot remains available. Pack family state commits only on `response.done`. |
+| `AppCoordinator.swift` | Pipeline wiring + lifecycle. Reply takes one active-pack snapshot: pack follow-up → Questions → Broad Questions (`InterviewPackRetriever`), and on a hit answers from the pack alone. Active-Pack PACK_MISS and no-active-Pack Reply both run the same global VERIFIED Matrix retrieval — there is no relevance/emphasis layer to bypass. Pack family state commits only on `response.done`. |
 | `TranscriptStore.swift` | `[TranscriptLine{speaker, at, content}]` plus per-speaker streaming partials. Updated immutably. |
 | `SuggestionStore.swift` | Latest suggested reply + loading / error state + `SuggestionSource` (`none` / `preparedPack` / `matrixFallback` / `aiReferenceUnverified`), set before streaming and cleared by any new request, reset or error. |
 | `SessionStore.swift` / `SessionRecord.swift` / `SessionSuggestionRecord.swift` | Local history of past listening sessions: the speaker-labelled transcript, one `SessionInterviewSnapshot` (company/role/source filename only, snapshotted once at session start), and archival `SessionSuggestionRecord`s for successful suggestions (`SessionSuggestionSource`: `preparedPack` / `matrixFallback` / `aiReferenceUnverified` / `legacyOrGeneral` / `recap` / `followUp`). Older transcript-only session files decode safely (`interviewSnapshot` → nil, `suggestions` → `[]`). |
@@ -195,34 +188,13 @@ Phone requests add a mode-only instruction clarifying that the routing hint is a
 When `InterviewPackStore` has an active pack, each Reply request takes one snapshot of it:
 
 1. `InterviewPackRetriever` resolves the turn against the committed `InterviewPackRuntimeState`: the current Q/B parent's own follow-ups or probes, else `## Questions`, else `## Broad Questions`, else PACK_MISS.
-2. **Hit (PACK_EXACT / PACK_FOLLOWUP):** `PromptBuilder.buildPackRequest` gets the prepared answer (or exact prepared follow-up), the block's Primary-evidence STAR only (resolved by exact story ID, never a prefix), the pack's `Do Not Overclaim`, and VERIFIED hard-boundary lines from `KnowledgeRetriever.boundaryGuard(for:)` (dedicated `boundaries.*` items fired by `boundaryTriggers`; never evidence). No Matrix story selection, Interview Profile Focus/Support, previous Matrix context, rolling recent transcript (standard mode) or Unverified Reference is involved. Source `preparedPack`.
-3. **Miss:** global VERIFIED Matrix retrieval runs without legacy Interview Profile Focus/Support. If the route asks for personal past experience (behavioural / personalExperience), the turn fires no explicit VERIFIED boundary trigger and is not a gapBridge route, and `InterviewPackMissFallback` finds no usable VERIFIED example, `buildAIReferenceRequest` produces a clearly badged sample story from the turn, target role and boundaries only (`aiReferenceUnverified`). Otherwise the normal verified / professional-reasoning prompt answers (`matrixFallback`).
+2. **Hit (PACK_EXACT / PACK_FOLLOWUP):** `PromptBuilder.buildPackRequest` gets the prepared answer (or exact prepared follow-up), the block's Primary-evidence STAR only (resolved by exact story ID, never a prefix), the pack's `Do Not Overclaim`, and VERIFIED hard-boundary lines from `KnowledgeRetriever.boundaryGuard(for:)` (dedicated `boundaries.*` items fired by `boundaryTriggers`; never evidence). No Matrix story selection, previous Matrix context, rolling recent transcript (standard mode) or Unverified Reference is involved. Source `preparedPack`.
+3. **Miss:** global VERIFIED Matrix retrieval runs — the same plain retrieval used with no active Pack. If the route asks for personal past experience (behavioural / personalExperience), the turn fires no explicit VERIFIED boundary trigger and is not a gapBridge route, and `InterviewPackMissFallback` finds no usable VERIFIED example, `buildAIReferenceRequest` produces a clearly badged sample story from the turn, target role and boundaries only (`aiReferenceUnverified`). Otherwise the normal verified / professional-reasoning prompt answers (`matrixFallback`).
 4. The proposed pack state (and a clear of `previousRetrievalContext` for pack hits and AI references) commits only on `response.done`; errors discard it. Changing the active pack or its source, or stopping the session, resets the family. AI references never trigger post-success Unverified Reference generation and are never saved to the Matrix, pack or reference store.
 
 Diagnostics: `PACK answer pack=… decision=… item=… source=… matrix_fallback=…` in the debug log (never in answer text).
 
 On a successful non-empty completion (never on a partial, failed, cancelled, or empty one), the same runtime source — plus the interviewer question and, for `preparedPack`, the selected Q/B/follow-up item ID — is archived as a `SessionSuggestionRecord` and saved with the session on Stop. Recap and Follow-up hotkey answers are archived the same way, outside pack family state. This is History provenance only: an archived record, including an archived `AI REFERENCE — UNVERIFIED` one, is never read back as evidence by retrieval, the Matrix, or reference generation.
-
-## Interview Profiles — Legacy Current Implementation
-
-> This section documents code that still exists today. It is retained as migration context only. The approved target removes Interview Profiles from the primary user workflow and makes the imported Active Interview Markdown Pack the first live retrieval domain.
-
-The Matrix stays role-neutral (it's Fred's verified truth). An **Interview Profile** is a separate relevance/emphasis layer so the same Matrix supports different interviews without duplication:
-
-```
-Matrix              = truth
-Interview Profile   = relevance / emphasis
-JD                  = role-side source material
-Answer Policy       = grounding permissions
-Model               = natural spoken formulation
-```
-
-- `InterviewProfileStore` owns profiles and the active selection, persisted to `interview-profiles.json`. The editor remains under **Legacy / Advanced**; it no longer labels or drives the primary Active Interview menu workflow.
-- Each answer request takes one `ActiveInterviewContext` snapshot, which never contains the full JD.
-- `KnowledgeRetriever.retrieve(question:route:interviewContext:)` uses the profile only as a small tie-break boost (+4 Focus / +2 Support) on top of normal candidacy for specific questions — it can never make an irrelevant item cross the relevance threshold — and as a bounded top-up (`profile.core` + up to 3 Focus/Support items) for `openEnded` questions and for `hypothetical`/`scenario` questions with genuinely no lexical match. Explicit boundary triggers always win regardless of the active profile.
-- `PromptBuilder` adds a compact `ACTIVE INTERVIEW ROLE` section capped at `PromptBuilder.maxRoleContextChars` (1,200 chars). Company/Role and non-evidentiary Interview Notes are available on every active-profile reply so an interview can carry presentation-only guidance such as STAR timing; the longer extractive `ROLE CONTEXT` remains limited to broad/no-match routes. Profile notes may change presentation, never truth: JD/profile text cannot become Fred's personal experience or override verified boundaries.
-- Normal retrieval also preserves ordered per-item structure without changing ranking. A precise behavioural answer exposes one `PRIMARY VERIFIED EXAMPLE`; secondary selected events stay out of that answer, while grouped fallback candidates keep their existing multi-candidate follow-up semantics.
-- `Analyse JD Locally` (in `Interview Profiles…`) runs `JDProfileAnalyzer` entirely offline — no OpenAI call — to suggest Focus/Support items and extract draft role-context lines from the JD text.
 
 ## Unverified References and verified promotion
 

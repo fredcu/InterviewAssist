@@ -58,7 +58,6 @@ final class AppCoordinator: ObservableObject {
 
     let knowledgeStore: KnowledgeStore
     let knowledgeRetriever: KnowledgeRetriever
-    let profileStore: InterviewProfileStore
     let referenceStore: ReferenceStore
     let interviewPackStore: InterviewPackStore
     private let referenceGenerator: any ReferenceGenerating
@@ -162,12 +161,6 @@ final class AppCoordinator: ObservableObject {
         let boundaries: [String]
         let sourceKnowledgeItemIDs: [String]
         let sourceBoundaryItemIDs: [String]
-        let profileID: UUID?
-        let profileName: String?
-        let company: String?
-        let roleTitle: String?
-        let roleSummaryLines: [String]
-        let profileNotes: String?
         let consumedMarker: (id: UUID, at: Date)
     }
 
@@ -384,14 +377,12 @@ final class AppCoordinator: ObservableObject {
 
     init(
         knowledgeStore: KnowledgeStore = KnowledgeStore(),
-        profileStore: InterviewProfileStore? = nil,
         referenceStore: ReferenceStore? = nil,
         referenceGenerator: (any ReferenceGenerating)? = nil,
         interviewPackStore: InterviewPackStore? = nil,
         sessionStore: SessionStore? = nil
     ) {
         self.knowledgeStore = knowledgeStore
-        self.profileStore = profileStore ?? InterviewProfileStore()
         self.referenceStore = referenceStore ?? ReferenceStore()
         self.interviewPackStore = interviewPackStore ?? InterviewPackStore()
         self.referenceGenerator = referenceGenerator ?? ReferenceGenerator()
@@ -817,13 +808,9 @@ final class AppCoordinator: ObservableObject {
             packMiss = (pack, guardBoundaries)
         }
 
-        // A Pack-driven interview must not inherit hidden Focus/Support bias from a legacy
-        // Profile after PACK_MISS. With no active Pack, legacy behavior stays unchanged.
-        let interviewContext = packMiss == nil ? profileStore.runtimeSnapshot() : nil
         let retrieved = knowledgeRetriever.retrieve(
             question: assembledForRouting,
             route: route,
-            interviewContext: interviewContext,
             previousContext: previousRetrievalContext
         )
         let isSafeMode: Bool
@@ -862,7 +849,6 @@ final class AppCoordinator: ObservableObject {
             recentContext: recentContext,
             tone: tone,
             isSafeMode: isSafeMode,
-            interviewContext: interviewContext,
             audioMode: audioMode,
             phoneMixedConversation: phoneMixedConversation?.text
         )
@@ -880,7 +866,7 @@ final class AppCoordinator: ObservableObject {
             retrieved: retrieved,
             knowledgeAvailable: knowledgeAvailable
         ) {
-            let sourceKnowledgeIDs = retrieved.itemIDs.filter { $0 != knowledgeRetriever.profileFallbackItemID }
+            let sourceKnowledgeIDs = retrieved.itemIDs.filter { $0 != knowledgeRetriever.generalFallbackItemID }
             let sourceBoundaryIDs = sourceKnowledgeIDs.filter { id in
                 guard let item = knowledgeStore.index.byID[id] else { return false }
                 return item.isBoundary || !item.boundaries.isEmpty
@@ -909,19 +895,13 @@ final class AppCoordinator: ObservableObject {
                 boundaries: retrieved.boundaries,
                 sourceKnowledgeItemIDs: sourceKnowledgeIDs,
                 sourceBoundaryItemIDs: sourceBoundaryIDs,
-                profileID: interviewContext?.profileID,
-                profileName: interviewContext?.profileName,
-                company: interviewContext?.company,
-                roleTitle: interviewContext?.roleTitle,
-                roleSummaryLines: interviewContext?.roleContextLines ?? [],
-                profileNotes: interviewContext?.interviewNotes,
                 consumedMarker: marker
             )
         } else {
             self.pendingReferenceContext = nil
         }
 
-        let substantiveIDs = retrieved.itemIDs.filter { $0 != knowledgeRetriever.profileFallbackItemID }
+        let substantiveIDs = retrieved.itemIDs.filter { $0 != knowledgeRetriever.generalFallbackItemID }
         if !substantiveIDs.isEmpty {
             let exampleIDs = retrieved.exampleCandidates.map(\.itemID)
             let isGrouped = !retrieved.exampleCandidates.isEmpty
@@ -949,11 +929,6 @@ final class AppCoordinator: ObservableObject {
         InterviewDiagnostics.logAnswerRequest(
             itemCount: retrieved.itemIDs.count,
             promptChars: request.inputText.count
-        )
-        InterviewDiagnostics.logAnswerProfile(
-            profileID: interviewContext?.profileID.uuidString ?? "none",
-            mode: profileMode(route: route, hasContext: interviewContext != nil, retrieved: retrieved),
-            roleContextChars: request.roleContextChars
         )
         if let miss = packMiss {
             InterviewDiagnostics.logPackAnswer(packID: miss.pack.id.uuidString, decision: InterviewPackDecision.miss.rawValue,
@@ -1045,7 +1020,7 @@ final class AppCoordinator: ObservableObject {
                 question: pending.originalQuestion,
                 route: pending.route,
                 kind: pending.kind,
-                profileID: pending.profileID
+                profileID: nil
             ) {
                 let duplicateID = duplicate.id
 
@@ -1067,7 +1042,7 @@ final class AppCoordinator: ObservableObject {
                     question: pending.originalQuestion,
                     route: pending.route,
                     kind: pending.kind,
-                    profileID: pending.profileID
+                    profileID: nil
                 )
 
                 // Stale token check after async persistence
@@ -1120,13 +1095,7 @@ final class AppCoordinator: ObservableObject {
                 boundaries: pending.boundaries,
                 sourceKnowledgeItemIDs: pending.sourceKnowledgeItemIDs,
                 sourceBoundaryItemIDs: pending.sourceBoundaryItemIDs,
-                completedLiveAnswer: answerText,
-                profileID: pending.profileID,
-                profileName: pending.profileName,
-                company: pending.company,
-                roleTitle: pending.roleTitle,
-                roleSummaryLines: pending.roleSummaryLines,
-                profileNotes: pending.profileNotes
+                completedLiveAnswer: answerText
             )
 
             do {
@@ -1174,10 +1143,6 @@ final class AppCoordinator: ObservableObject {
             star: generated.star,
             sourceKnowledgeItemIDs: pending.sourceKnowledgeItemIDs,
             sourceBoundaryItemIDs: pending.sourceBoundaryItemIDs,
-            profileID: pending.profileID,
-            profileName: pending.profileName,
-            company: pending.company,
-            roleTitle: pending.roleTitle,
             gapReason: pending.gapReason,
             occurrenceCount: 1,
             createdAt: now,
@@ -1205,7 +1170,7 @@ final class AppCoordinator: ObservableObject {
             question: pending.originalQuestion,
             route: pending.route,
             kind: pending.kind,
-            profileID: pending.profileID
+            profileID: nil
         ) {
             resolvedID = winner.id
         } else {
@@ -1237,17 +1202,5 @@ final class AppCoordinator: ObservableObject {
 
     func refreshKeyState() {
         hasAPIKey = KeychainStore.load() != nil
-    }
-
-    /// Compact classification for the `ANSWER profile_mode=` diagnostic line only —
-    /// routing/latency verification, never behavior. Not exhaustive by design: it's a
-    /// coarse label, not a re-derivation of retrieval's actual decision.
-    private func profileMode(route: QuestionRoute, hasContext: Bool, retrieved: RetrievedKnowledge) -> String {
-        guard hasContext else { return "none" }
-        if route.primary == .openEnded { return "openEnded" }
-        if retrieved.itemIDs.count <= 2 && retrieved.itemIDs.contains(knowledgeRetriever.profileFallbackItemID) {
-            return "fallback"
-        }
-        return "tieBreak"
     }
 }

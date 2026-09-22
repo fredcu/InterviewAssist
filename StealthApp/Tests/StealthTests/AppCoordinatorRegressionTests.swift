@@ -15,14 +15,12 @@ final class AppCoordinatorRegressionTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
-        let profiles = InterviewProfileStore(persistence: InterviewProfilePersistence(baseDirectory: directory))
         let refStore = ReferenceStore(persistence: InMemoryReferencePersistence(), preload: false)
         let fakeGenerator = FakeReferenceGenerator()
         // Isolated from the real ~/Library/Application Support/Stealth/sessions/ History path.
         let sessionStore = SessionStore(baseDirectory: directory.appendingPathComponent("sessions"))
         coordinator = AppCoordinator(
             knowledgeStore: store,
-            profileStore: profiles,
             referenceStore: refStore,
             referenceGenerator: fakeGenerator,
             interviewPackStore: .isolatedEmpty(),
@@ -124,36 +122,6 @@ final class AppCoordinatorRegressionTests: XCTestCase {
         XCTAssertTrue(request?.inputText.contains("I used SAP for years") == true)
         XCTAssertTrue(request?.inputText.contains("No hands-on SAP experience") == true)
         XCTAssertTrue(request?.instructions.contains("never as verified biographical evidence") == true)
-    }
-
-    func testPhoneReplyUsesNextActiveProfileSnapshotWithoutReconnect() throws {
-        let recruiter = InterviewProfile(
-            name: "Komatsu – Recruiter Discussion",
-            company: "Komatsu",
-            roleTitle: "Recruiter Discussion"
-        )
-        let purchasing = InterviewProfile(
-            name: "Komatsu – Purchasing Officer",
-            company: "Komatsu",
-            roleTitle: "Purchasing Officer"
-        )
-        XCTAssertTrue(coordinator.profileStore.save(recruiter))
-        XCTAssertTrue(coordinator.profileStore.save(purchasing))
-        XCTAssertTrue(coordinator.profileStore.activate(recruiter.id))
-
-        coordinator.isRunning = false
-        coordinator.setAudioMode(.phone)
-        coordinator.isRunning = true
-        coordinator.transcript.commit("Tell me about your purchasing experience.", speaker: .you)
-        coordinator.requestSuggestion(mode: .reply)
-        XCTAssertTrue(coordinator.debugLastAnswerRequest?.inputText.contains("Profile: Komatsu – Recruiter Discussion") == true)
-        coordinator.debugSimulateSuggestionDone()
-
-        XCTAssertTrue(coordinator.profileStore.activate(purchasing.id))
-        coordinator.transcript.commit("How do you work with suppliers?", speaker: .you)
-        coordinator.requestSuggestion(mode: .reply)
-        XCTAssertTrue(coordinator.debugLastAnswerRequest?.inputText.contains("Profile: Komatsu – Purchasing Officer") == true)
-        XCTAssertTrue(coordinator.debugLastAnswerRequest?.inputText.contains("Role: Purchasing Officer") == true)
     }
 
     func testPhoneContaminationRegression_PreviousSAPSpeechDoesNotContaminateKomatsuWhyQuestion() {
@@ -679,8 +647,6 @@ final class AppCoordinatorRegressionTests: XCTestCase {
     }
 
     func testSuccessfulProfileCoreOnlyTurnClearsPreviousRetrievalContext() {
-        coordinator.profileStore.activate(nil)
-
         // Q1: System issue turn commits erp.serial-truncation
         let t0 = Date()
         coordinator.transcript.commit("Tell me about a system issue you identified and resolved.", speaker: .them, now: t0)
