@@ -93,6 +93,7 @@ public enum InterviewPackParser {
     }
 
     private static let questionLabels = ["likely variants", "panel is listening for", "primary evidence", "backup"]
+    private static let auxiliarySections: Set = ["focus capability coverage", "panel lens", "questions to ask the panel"]
     private static let storyReference = try! Regex(#"^(Reserve\s+STAR(?:\s+\d+)?|STAR\s+\d+)\b"#)
     private static let storyHeading = try! Regex(#"^(Reserve\s+STAR(?:\s+\d+)?|STAR\s+\d+)\s*[-–—]\s*(\S.*)$"#)
 
@@ -128,6 +129,15 @@ public enum InterviewPackParser {
                     }
                 }
             }
+            // Without explicit metadata, `# Company - Role` supplies both, but only when the
+            // H1 splits on exactly one " - "; anything else (e.g. a "- FINAL" suffix) stays nil.
+            if company == nil, roleTitle == nil, let title {
+                let parts = title.components(separatedBy: " - ").map { $0.trimmingCharacters(in: .whitespaces) }
+                if parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty {
+                    company = parts[0]
+                    roleTitle = parts[1]
+                }
+            }
 
             var questions: [InterviewPackQuestion] = []
             var quickAnswers: [InterviewPackQuickAnswer] = []
@@ -156,6 +166,8 @@ public enum InterviewPackParser {
                     boundaries += bullets(section)
                 } else if key.hasSuffix("interview timing") {
                     timing += bullets(section)
+                } else if InterviewPackParser.auxiliarySections.contains(key) {
+                    continue // Valid FINAL-pack section with no runtime role yet.
                 } else {
                     report(.unrecognisedSection, line: section.line, "Section `## \(section.heading)` is not part of the pack format and was ignored.")
                 }
@@ -225,7 +237,8 @@ public enum InterviewPackParser {
                 case "spoken answer" where spokenAnswer == nil:
                     spokenAnswer = paragraphs(subsection.body)
                 case "likely follow-ups" where followUps == nil:
-                    followUps = parseFollowUps(subsection.body, parentID: id)
+                    var slot = 0
+                    followUps = parseFollowUps(subsection.body, parentID: id, slot: &slot)
                 default:
                     report(.unrecognisedSection, line: subsection.line, "\(id): `### \(subsection.heading)` is not part of a question and was ignored.")
                 }
@@ -256,10 +269,10 @@ public enum InterviewPackParser {
         /// next bold-only line or the end of `lines` (the caller already cut at the next
         /// heading). A bold-only line ending in `:` is a label inside an answer, not a
         /// question. Empty answers are dropped with a warning but still consume their
-        /// `F<nn>` slot, so fixing one never renumbers its siblings.
-        mutating func parseFollowUps(_ lines: [Line], parentID: String) -> [InterviewPackFollowUp] {
+        /// `F<nn>` slot, so fixing one never renumbers its siblings. `slot` is the last
+        /// number already used under `parentID`, so several blocks share one sequence.
+        mutating func parseFollowUps(_ lines: [Line], parentID: String, slot index: inout Int) -> [InterviewPackFollowUp] {
             var result: [InterviewPackFollowUp] = []
-            var index = 0
             var current: (question: String, line: Int, body: [Line])?
 
             func flush(_ run: inout Run) {
@@ -289,8 +302,22 @@ public enum InterviewPackParser {
             return result
         }
 
+        /// A `### Likely follow-ups...` / `### Follow-ups...` sibling heading attaches to the
+        /// last STAR parsed in this section, continuing that STAR's F-number sequence after
+        /// any nested `#### Likely follow-ups`.
         mutating func parseStories(_ section: Block, into stories: inout [InterviewPackStory]) {
+            var lastStory: (index: Int, slot: Int)?
             for subsection in split(section.body, level: 3).blocks {
+                let heading = subsection.heading.lowercased()
+                if heading.hasPrefix("likely follow-ups") || heading.hasPrefix("follow-ups") {
+                    guard var target = lastStory else {
+                        report(.unrecognisedContent, line: subsection.line, "`### \(subsection.heading)` has no preceding STAR and was ignored.")
+                        continue
+                    }
+                    stories[target.index].followUps += parseFollowUps(subsection.body, parentID: stories[target.index].id, slot: &target.slot)
+                    lastStory = target
+                    continue
+                }
                 guard let match = try? InterviewPackParser.storyHeading.wholeMatch(in: subsection.heading),
                       let rawID = match.output[1].substring, let rawTitle = match.output[2].substring else {
                     report(.unrecognisedSection, line: subsection.line, "`### \(subsection.heading)` in Core STAR Library is not `### STAR N - Title` or `### Reserve STAR - Title` and was ignored.")
@@ -325,13 +352,16 @@ public enum InterviewPackParser {
                 if evidenceText.isEmpty {
                     report(.emptyStoryEvidence, line: subsection.line, "\(id) has no evidence text.")
                 }
+                var slot = 0
+                let followUps = parseFollowUps(followUpLines, parentID: id, slot: &slot)
                 stories.append(InterviewPackStory(
                     id: id,
                     title: String(rawTitle).trimmingCharacters(in: .whitespaces),
                     capabilities: capabilities ?? [],
                     evidenceText: evidenceText,
-                    followUps: parseFollowUps(followUpLines, parentID: id)
+                    followUps: followUps
                 ))
+                lastStory = (stories.count - 1, slot)
             }
         }
 

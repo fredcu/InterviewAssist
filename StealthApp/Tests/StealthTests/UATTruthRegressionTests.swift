@@ -51,16 +51,16 @@ final class UATTruthRegressionTests: XCTestCase {
         XCTAssertTrue(joinedEvidence.contains("six-person UAT team"), "Evidence must state six-person UAT team")
         XCTAssertTrue(joinedEvidence.contains("2022 to September 2024"), "Evidence must state 2022 to September 2024")
 
-        // 50+ issues tracked and validated
-        XCTAssertTrue(joinedEvidence.contains("50+ implementation and hypercare issues"), "Evidence must state 50+ issues")
+        // 50+ issues tracked and validated (verified wording since a7668e6: "more than 50")
+        XCTAssertTrue(joinedEvidence.contains("more than 50 implementation and hypercare issues"), "Evidence must state 50+ issues")
 
         // Chronology & September 2024 go-live
         XCTAssertTrue(joinedEvidence.contains("TSM-to-IFS"), "Evidence must mention TSM-to-IFS")
         XCTAssertTrue(joinedEvidence.contains("September 2024 go-live"), "Evidence must state September 2024 go-live")
         XCTAssertTrue(joinedEvidence.contains("2025 Pronto 720 to Pronto Xi"), "Evidence must state 2025 Pronto 720 to Pronto Xi upgrade")
 
-        // 2-3 weeks hypercare
-        XCTAssertTrue(joinedEvidence.contains("2–3 weeks of post-go-live hypercare"), "Evidence must state 2–3 weeks hypercare")
+        // 2-3 weeks hypercare (verified wording since a7668e6: "two to three weeks")
+        XCTAssertTrue(joinedEvidence.contains("two to three weeks of post-go-live hypercare"), "Evidence must state 2–3 weeks hypercare")
 
         // Overall-project-lead boundary
         XCTAssertTrue(joinedBoundaries.contains("Not the overall ERP project lead"), "Boundaries must state Fred was not overall project lead")
@@ -122,8 +122,8 @@ final class UATTruthRegressionTests: XCTestCase {
 
         // Approved truth present
         XCTAssertTrue(fullPrompt.contains("Supply Chain"), "Prompt must contain Supply Chain")
-        XCTAssertTrue(fullPrompt.contains("50+ implementation and hypercare issues"), "Prompt must contain 50+ issues")
-        XCTAssertTrue(fullPrompt.contains("2–3 weeks of post-go-live hypercare"), "Prompt must contain 2-3 weeks hypercare")
+        XCTAssertTrue(fullPrompt.contains("more than 50 implementation and hypercare issues"), "Prompt must contain 50+ issues")
+        XCTAssertTrue(fullPrompt.contains("two to three weeks of post-go-live hypercare"), "Prompt must contain 2-3 weeks hypercare")
         XCTAssertTrue(fullPrompt.contains("Not the overall ERP project lead"), "Prompt must include project lead boundary")
 
         // Revoked claims absent

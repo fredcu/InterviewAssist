@@ -205,6 +205,49 @@ final class InterviewPackStoreTests: XCTestCase {
         XCTAssertEqual(missingRoot.loadWarnings, [])
     }
 
+    // MARK: - Source integrity on load
+
+    private func sourceURL(_ pack: InterviewPack) -> URL {
+        packsDir.appendingPathComponent(pack.id.uuidString).appendingPathComponent("source.md")
+    }
+
+    func testUnchangedSourceAndPackLoadNormally() throws {
+        let pack = try importPack(makeStore(), "a.md")
+        let reloaded = makeStore()
+        XCTAssertEqual(reloaded.recentPacks(), [pack])
+        XCTAssertEqual(reloaded.loadWarnings, [])
+    }
+
+    func testMissingSourceSkipsPackWithWarning() throws {
+        let pack = try importPack(makeStore(), "a.md")
+        try FileManager.default.removeItem(at: sourceURL(pack))
+
+        let reloaded = makeStore()
+        XCTAssertTrue(reloaded.recentPacks().isEmpty)
+        XCTAssertEqual(reloaded.loadWarnings.count, 1)
+    }
+
+    func testModifiedSourceSkipsPackWithWarning() throws {
+        let pack = try importPack(makeStore(), "a.md")
+        try Data((InterviewPackFixtures.final + "\nEdited by hand.\n").utf8).write(to: sourceURL(pack))
+
+        let reloaded = makeStore()
+        XCTAssertTrue(reloaded.recentPacks().isEmpty, "stale pack.json must not be trusted")
+        XCTAssertEqual(reloaded.loadWarnings.count, 1)
+    }
+
+    func testActivePackFailingIntegrityIsCleared() throws {
+        let store = makeStore()
+        let pack = try importPack(store, "a.md")
+        try store.activate(packID: pack.id)
+        try Data("changed".utf8).write(to: sourceURL(pack))
+
+        let reloaded = makeStore()
+        XCTAssertNil(reloaded.activePack())
+        XCTAssertNil(reloaded.activePackID)
+        XCTAssertEqual(reloaded.loadWarnings.count, 2, "integrity skip + active cleared")
+    }
+
     func testRecentOrderingIsDeterministic() throws {
         let store = makeStore()
         let old = try importPack(store, "old.md")

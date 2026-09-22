@@ -300,11 +300,142 @@ final class InterviewPackParserTests: XCTestCase {
         **Primary evidence:** STAR 9
         ### Spoken answer
         A.
-        ## Questions to ask the panel
+        ## Salary Notes
         - Anything.
         """)
         XCTAssertNotNil(result.pack)
         XCTAssertEqual(codes(result), [.unrecognisedSection, .unresolvedEvidenceLink])
+    }
+
+    // MARK: - Production-shape hardening (Phase 1.1)
+
+    func testProductionShapeFixtureParsesCleanly() throws {
+        let result = InterviewPackParser.parse(Data(InterviewPackFixtures.productionShape.utf8), sourceFileName: "Example Rail FINAL.md")
+        XCTAssertEqual(result.diagnostics, [], "no errors, and no warnings for auxiliary sections")
+        let pack = try XCTUnwrap(result.pack)
+
+        XCTAssertEqual(pack.title, "Example Rail - Warehouse Manager TFLE")
+        XCTAssertEqual(pack.company, "Example Rail")
+        XCTAssertEqual(pack.roleTitle, "Warehouse Manager TFLE")
+
+        XCTAssertEqual(pack.primaryQuestions.map(\.id), ["Q01", "Q02"])
+        XCTAssertEqual(pack.primaryQuestions[0].followUps.map(\.question), [
+            "Why Example Rail?",
+            "You haven't worked in rail before. How would you manage that gap?",
+        ])
+        XCTAssertEqual(pack.primaryQuestions[1].followUps.map(\.id), ["Q02.F01", "Q02.F02"])
+        XCTAssertEqual(pack.primaryQuestions[1].backupEvidence, "Reserve STAR")
+
+        XCTAssertEqual(pack.starStories.map(\.id), ["STAR 1", "Reserve STAR"])
+        XCTAssertEqual(pack.quickAnswers.map(\.id), ["QA.erp-wms-sap", "QA.warehouse-kpis"])
+        XCTAssertEqual(pack.globalBoundaries, ["Do not claim direct SAP experience.", "Do not claim rail industry experience."])
+        XCTAssertEqual(pack.timingGuidance.count, 3)
+
+        // Auxiliary content never leaks into evidence, answers or boundaries.
+        let everything = pack.starStories.map(\.evidenceText) + pack.primaryQuestions.map(\.spokenAnswer)
+            + pack.quickAnswers.map(\.spokenAnswer) + pack.globalBoundaries + pack.timingGuidance
+        for text in everything {
+            XCTAssertFalse(text.contains("first 90 days"))
+            XCTAssertFalse(text.contains("The panel wants"))
+            XCTAssertFalse(text.contains("| Capability |"))
+        }
+    }
+
+    func testReserveStarSiblingFollowUpsAttachToPrecedingStar() throws {
+        let pack = try XCTUnwrap(InterviewPackParser.parse(Data(InterviewPackFixtures.productionShape.utf8), sourceFileName: "x.md").pack)
+        let reserve = try XCTUnwrap(pack.starStories.first { $0.id == "Reserve STAR" })
+
+        XCTAssertEqual(reserve.followUps.count, 4)
+        XCTAssertEqual(reserve.followUps.map(\.id), ["Reserve STAR.F01", "Reserve STAR.F02", "Reserve STAR.F03", "Reserve STAR.F04"])
+        XCTAssertEqual(reserve.followUps.first?.question, "Did it change the database directly?")
+        XCTAssertEqual(reserve.followUps.last?.question, "What was the result?")
+        XCTAssertEqual(reserve.followUps[1].spokenAnswer, "I ran a small test batch first and reconciled every change afterwards.")
+        XCTAssertFalse(reserve.evidenceText.contains("Did it change the database"))
+        XCTAssertEqual(pack.starStories.first?.followUps, [], "STAR 1 keeps none")
+    }
+
+    func testNestedAndSiblingStarFollowUpsShareOneSequence() throws {
+        let result = parse("""
+        ## Q01. Title
+        ### Spoken answer
+        A.
+        ## Core STAR Library
+        ### STAR 1 - One
+        Evidence.
+        #### Likely follow-ups
+        **First?**
+        One.
+        ### Follow-ups for STAR 1
+        **Second?**
+        Two.
+        """)
+        let star = try XCTUnwrap(result.pack?.starStories.first)
+        XCTAssertEqual(result.diagnostics, [])
+        XCTAssertEqual(star.followUps.map(\.id), ["STAR 1.F01", "STAR 1.F02"])
+        XCTAssertEqual(star.followUps.map(\.question), ["First?", "Second?"])
+    }
+
+    func testSiblingFollowUpsWithoutPrecedingStarWarn() throws {
+        let result = parse("""
+        ## Q01. Title
+        ### Spoken answer
+        A.
+        ## Core STAR Library
+        ### Likely follow-ups for nothing
+        **Orphan?**
+        Answer.
+        ### STAR 1 - One
+        Evidence.
+        """)
+        let pack = try XCTUnwrap(result.pack)
+        XCTAssertEqual(codes(result), [.unrecognisedContent])
+        XCTAssertEqual(pack.starStories.map(\.id), ["STAR 1"], "no STAR is created")
+        XCTAssertEqual(pack.starStories[0].followUps, [])
+    }
+
+    func testKnownAuxiliarySectionsDoNotWarnButUnknownStillDoes() {
+        let known = parse("""
+        ## Focus Capability Coverage
+        Anything.
+        ## Q01. Title
+        ### Spoken answer
+        A.
+        ## Panel Lens
+        - Note.
+        ## Questions to Ask the Panel
+        - Question?
+        """)
+        XCTAssertNotNil(known.pack)
+        XCTAssertEqual(known.diagnostics, [])
+
+        let unknown = parse("## Q01. Title\n### Spoken answer\nA.\n## Salary Notes\n- Private.")
+        XCTAssertEqual(codes(unknown), [.unrecognisedSection])
+    }
+
+    func testCompanyAndRoleFromH1() throws {
+        let explicit = try XCTUnwrap(parse("""
+        # Example Rail - Warehouse Manager TFLE
+        **Company:** Example Rail NSW
+        **Role:** Warehouse Manager
+        ## Q01. Title
+        ### Spoken answer
+        A.
+        """).pack)
+        XCTAssertEqual(explicit.company, "Example Rail NSW", "explicit metadata wins")
+        XCTAssertEqual(explicit.roleTitle, "Warehouse Manager")
+        XCTAssertEqual(explicit.title, "Example Rail - Warehouse Manager TFLE")
+
+        for h1 in ["Example Rail - Warehouse Manager - FINAL Interview Pack", "Warehouse Manager Interview", "Example Rail -  ", "Pick-Pack - Lead"] {
+            let pack = try XCTUnwrap(parse("# \(h1)\n## Q01. Title\n### Spoken answer\nA.").pack)
+            XCTAssertEqual(pack.title, h1.trimmingCharacters(in: .whitespaces))
+            if h1 == "Pick-Pack - Lead" {
+                XCTAssertEqual(pack.company, "Pick-Pack", "only the spaced separator splits")
+                XCTAssertEqual(pack.roleTitle, "Lead")
+            } else {
+                XCTAssertNil(pack.company, h1)
+                XCTAssertNil(pack.roleTitle, h1)
+            }
+        }
     }
 
     // MARK: - Determinism

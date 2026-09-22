@@ -31,7 +31,8 @@ public struct InterviewPackLoadResult: Sendable {
 ///
 /// Independent of Matrix/Knowledge/Profile persistence. Each pack directory is staged
 /// complete and then moved/swapped into place, so `source.md` and `pack.json` always
-/// match. Never throws on load: an unreadable pack is skipped and a malformed index
+/// match. Never throws on load: an unreadable pack, or one whose `source.md` is missing or
+/// no longer matches `sourceFingerprint`, is skipped and a malformed index
 /// clears the active selection, so bad files can never stop the app launching.
 public final class InterviewPackPersistence: Sendable {
     public let rootURL: URL
@@ -70,6 +71,13 @@ public final class InterviewPackPersistence: Sendable {
                   pack.id == dirID else {
                 DebugLog.log("PACK load_failed id=\(dirID.uuidString)")
                 warnings.append("Interview pack \(dirID.uuidString) could not be loaded and was skipped.")
+                continue
+            }
+            // pack.json is only trusted while it was compiled from the managed source.md as it is now.
+            guard let source = try? Data(contentsOf: entry.appendingPathComponent("source.md")),
+                  InterviewPackParser.fingerprint(of: source) == pack.sourceFingerprint else {
+                DebugLog.log("PACK integrity_failed id=\(dirID.uuidString)")
+                warnings.append("Interview pack \"\(pack.title)\" was skipped: its source.md is missing or no longer matches. Re-import it.")
                 continue
             }
             packs.append(pack)

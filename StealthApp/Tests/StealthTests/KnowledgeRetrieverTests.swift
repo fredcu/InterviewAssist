@@ -672,13 +672,20 @@ final class KnowledgeRetrieverTests: XCTestCase {
 
             let retrieved = retriever.retrieve(question: question, route: route)
 
-            XCTAssertFalse(retrieved.exampleCandidates.isEmpty, "Expected personal fallback candidates for '\(text)'")
+            // Verified additions can now match directly (e.g. stock allocation across teams).
+            // As in the working-style integration test, require precise grounding or bounded fallback.
+            let groundedIDs = retrieved.exampleCandidates.isEmpty
+                ? retrieved.itemIDs : retrieved.exampleCandidates.map(\.itemID)
+            XCTAssertFalse(groundedIDs.isEmpty, "Expected personal grounding for '\(text)'")
+            if retrieved.exampleCandidates.isEmpty {
+                XCTAssertTrue(retrieved.provenance.hasPreciseVerifiedMatch, text)
+            }
             XCTAssertFalse(retrieved.itemIDs.contains("profile.core"), "Must not return bare profile.core")
-            XCTAssertLessThanOrEqual(retrieved.exampleCandidates.count, 6, "Must cap personal fallback to at most 6")
+            XCTAssertLessThanOrEqual(groundedIDs.count, 6, "Must cap personal grounding to at most 6")
 
-            for candidate in retrieved.exampleCandidates {
-                guard let item = store.index.byID[candidate.itemID] else {
-                    XCTFail("Candidate \(candidate.itemID) must exist in store")
+            for itemID in groundedIDs {
+                guard let item = store.index.byID[itemID] else {
+                    XCTFail("Candidate \(itemID) must exist in store")
                     continue
                 }
                 XCTAssertTrue(item.questionTypes.contains(.personalExperience))

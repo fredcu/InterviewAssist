@@ -253,7 +253,9 @@ private struct QuestionIntentSignals {
 
     /// Concrete operational disruption / incident indicators
     var hasOperationalDisruption: Bool {
-        hasMultiPartyConflict || containsAnyPhrase([
+        hasMultiPartyConflict ||
+        (containsAnyWord(["material", "materials", "stock", "parts"]) &&
+         containsAnyPhrase(["not available", "unavailable", "out of stock"])) || containsAnyPhrase([
             "urgent request", "urgent requests", "urgent stakeholder request", "urgent stakeholder requests",
             "conflicting request", "conflicting requests",
             "competing request", "competing requests",
@@ -422,7 +424,7 @@ private struct QuestionIntentSignals {
             return true
         }
 
-        let hasEventNoun = containsAnyWord(["time", "period", "occasion", "situation", "instance", "example"])
+        let hasEventNoun = containsAnyWord(["time", "period", "occasion", "situation", "instance", "example", "problem", "improvement"])
         let hasRecallVerb = containsAnyPhrase([
             "tell me about",
             "tell us about",
@@ -447,6 +449,7 @@ private struct QuestionIntentSignals {
             "resolved",
             "managed",
             "solved",
+            "introduced",
             "overcame",
             "adapted",
             "disagreed",

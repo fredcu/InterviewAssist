@@ -35,6 +35,23 @@ final class QuestionRouterTests: XCTestCase {
         XCTAssertEqual(route.primary, .behavioural)
     }
 
+    func testPastProblemAndImprovementRecallVersusGeneralQuestions() {
+        for text in [
+            "Describe a warehouse process improvement you introduced.",
+            "Tell us about a difficult operational problem you identified and solved."
+        ] {
+            XCTAssertEqual(router.classify(text).primary, .behavioural, text)
+        }
+        XCTAssertEqual(router.classify("What is warehouse process improvement?").primary, .factualBackground)
+        XCTAssertNotEqual(router.classify("Describe an improvement you would introduce.").primary, .behavioural)
+    }
+
+    func testUnavailableMaterialsNeedScenarioPremiseAndAction() {
+        XCTAssertEqual(router.classify("What would you do if a critical material was not available when production needed it?").primary, .scenario)
+        XCTAssertEqual(router.classify("How would you handle unavailable parts?").primary, .scenario)
+        XCTAssertEqual(router.classify("What does unavailable stock mean?").primary, .factualBackground)
+    }
+
     func testBehaviouralPeriodParaphrasesAndNegatives() {
         let behaviouralCases = [
             "Tell us about a high-pressure period when several things needed your attention at the same time.",
@@ -1082,4 +1099,3 @@ final class QuestionRouterTests: XCTestCase {
         XCTAssertEqual(apiRoute.primary, .hypothetical)
     }
 }
-

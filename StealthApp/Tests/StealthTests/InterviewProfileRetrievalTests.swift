@@ -118,11 +118,12 @@ final class InterviewProfileRetrievalTests: XCTestCase {
         let route = router.classify(text)
         XCTAssertEqual(route.primary, .behavioural)
 
-        // planning.forecast-core is not behavioural; profile focus must never inject non-behavioural items
-        let ctx = context(focus: ["planning.forecast-core"])
+        // Use a non-behavioural item; forecast-core now supports verified behavioural evidence.
+        XCTAssertFalse(store.index.byID["planning.supply-core"]!.questionTypes.contains(.behavioural))
+        let ctx = context(focus: ["planning.supply-core"])
         let retrieved = retriever.retrieve(question: question(text), route: route, interviewContext: ctx)
 
-        XCTAssertFalse(retrieved.itemIDs.contains("planning.forecast-core"), "Non-behavioural item must never be admitted into behavioural fallback pool")
+        XCTAssertFalse(retrieved.itemIDs.contains("planning.supply-core"), "Non-behavioural item must never be admitted into behavioural fallback pool")
         XCTAssertFalse(retrieved.exampleCandidates.isEmpty, "Behavioural candidates must be returned, not bare profile.core")
         XCTAssertFalse(retrieved.itemIDs.contains("profile.core"))
     }
