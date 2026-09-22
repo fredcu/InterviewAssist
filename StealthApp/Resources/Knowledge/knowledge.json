@@ -121,7 +121,11 @@
         "erp transformation",
         "system rollout",
         "system transition",
-        "system testing"
+        "system testing",
+        "major system or process change",
+        "trained a team through change",
+        "implementing new technology",
+        "erp migration experience"
       ],
       "evidence": [
         "Sole Supply Chain UAT representative for the 2019 TSM-to-IFS migration, with subsequent warehouse user training.",
@@ -213,7 +217,11 @@
         "transaction error",
         "two different machine models",
         "technician negative stock",
-        "root cause before adjustment"
+        "root cause before adjustment",
+        "difficult operational problem",
+        "stock discrepancy investigation",
+        "system issue affecting inventory",
+        "root cause analysis"
       ],
       "evidence": [
         "A few weeks after the Pronto and Salesforce go-live, unexpected negative balances appeared in some technician stock locations for machine items.",
@@ -259,7 +267,9 @@
         "emergency workaround",
         "protect stocktake integrity",
         "auditable inventory position",
-        "unreliable count"
+        "unreliable count",
+        "protected inventory accuracy or audit integrity",
+        "operational issue to escalate"
       ],
       "evidence": [
         "During a stocktake period, a critical ERP issue affected inventory transactions and created a risk that the system position would not be reliable for the count.",
@@ -735,7 +745,12 @@
         "unsafe activity",
         "busy warehouse",
         "competing operational priorities",
-        "safety under pressure"
+        "safety under pressure",
+        "managed competing priorities while maintaining safety and service delivery",
+        "competing priorities while maintaining safety",
+        "production pressure conflicted with a safety requirement",
+        "bypass a safety control to meet a deadline",
+        "balance safety and delivery"
       ],
       "evidence": [
         "In the NSW warehouse during a busy afternoon, a container was being unloaded while customer orders still had to dispatch and technicians were waiting at the dock for parts for next-day installation and maintenance work.",
@@ -785,7 +800,11 @@
         "team capability",
         "develop team coverage",
         "cross train employee",
-        "deliver with limited resources"
+        "deliver with limited resources",
+        "limited resources but still had to deliver",
+        "allocate people when short staffed",
+        "manage workload planning",
+        "develop team capability"
       ],
       "evidence": [
         "At Phonix Holdings, the warehouse team consisted of two permanent staff plus one casual; on a day when one permanent employee was absent, a container still had to be unloaded while normal customer dispatch continued.",
@@ -834,7 +853,12 @@
         "balance customer needs",
         "queue jumping",
         "multiple teams need same part",
-        "critical material shortage"
+        "critical material shortage",
+        "managed stakeholders with conflicting priorities",
+        "stakeholders with conflicting priorities",
+        "allocating limited stock",
+        "critical material was not available",
+        "multiple teams need the same critical part"
       ],
       "evidence": [
         "In the NSW warehouse, Service technicians and Sales both needed the same limited SKUs on the same afternoon, so both requirements could not be satisfied in full.",
@@ -881,7 +905,11 @@
         "customer order backlog",
         "batch pick",
         "reduce warehouse travel",
-        "50 to 80 orders"
+        "50 to 80 orders",
+        "warehouse process improvement",
+        "continuous improvement in a warehouse",
+        "technology to improve warehouse performance",
+        "improving productivity"
       ],
       "evidence": [
         "In the NSW warehouse, a customer-order backlog was building and the ERP workload view was mainly organised by customer order, so staff effectively picked one order at a time and repeatedly walked back to the same stock locations.",
@@ -1063,7 +1091,11 @@
         "freight budget",
         "freight spend variance",
         "cost control",
-        "financial corrective action"
+        "financial corrective action",
+        "financial or performance information to take corrective action",
+        "cost variance investigation",
+        "control warehouse related costs",
+        "financial problem analysis"
       ],
       "evidence": [
         "Coordinated international sea-freight and domestic freight across interstate warehouse networks and 3PL partners.",
