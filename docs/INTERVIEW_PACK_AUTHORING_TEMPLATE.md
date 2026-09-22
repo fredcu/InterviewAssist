@@ -205,7 +205,7 @@ Each broad block uses the same shape as a normal question block.
 Before returning a FINAL pack, verify:
 
 1. There are exactly two searchable prepared-answer sections: `## Questions` and `## Broad Questions`.
-2. Every Qxx/Bxx block contains one canonical question, `**Possible phrasings:**`, and `#### Answer`.
+2. Every Qxx/Bxx block contains one canonical question, a non-empty `**Possible phrasings:**` list (normally 3–6 realistic alternatives), and `#### Answer`.
 3. Every follow-up belongs to exactly one parent block and uses that parent's ID namespace.
 4. Follow-ups are never globally reused across unrelated questions.
 5. Normal live search never searches STAR Library directly.
@@ -216,9 +216,9 @@ Before returning a FINAL pack, verify:
 10. One behavioural answer = one verified event. Never blend STAR stories.
 11. `Primary evidence` may reference STAR Library, but STAR Library is supporting evidence only.
 12. Possible phrasings should cover realistic alternate interviewer wording, including short and natural variants.
-13. Do not duplicate the same possible phrasing across multiple blocks unless the distinction is genuinely necessary and deterministic.
+13. Do not assign the same normalized canonical question or possible phrasing to two different Q/B blocks, including across Questions and Broad Questions. Every searchable wording must have one owner.
 14. Every important truth/ownership limit is present in `## Do Not Overclaim`.
 15. No unsupported personal facts are introduced into prepared answers.
-16. Do not inflate the pack with low-probability questions merely to avoid every possible miss; runtime generated reference is the safety net for genuinely unprepared questions.
+16. Do not inflate the pack with low-probability questions merely to avoid every possible miss; runtime generated reference is the safety net for genuinely unprepared questions. A new full question that is not in the pack should miss cleanly rather than be treated as a follow-up just because it overlaps the previous answer.
 17. A prepared Q/B answer must never contain a fictional story presented as verified personal history.
 18. No YAML/frontmatter.
