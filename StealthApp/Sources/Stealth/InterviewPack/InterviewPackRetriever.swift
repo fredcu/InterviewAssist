@@ -144,6 +144,9 @@ public struct InterviewPackRetriever: Sendable {
             if query.isGeneric {
                 return contextual(parent, state, reason: "generic probe stays in current parent")
             }
+            if isDeicticProbe(query) {
+                return contextual(parent, state, reason: "deictic reference with no independent topic stays in current parent")
+            }
             if isCuedProbe(query, about: parent) {
                 return contextual(parent, state, reason: "cued probe about the current parent's topic")
             }
@@ -171,6 +174,23 @@ public struct InterviewPackRetriever: Sendable {
                 bestBlock(makeQuery(wording), in: .questions).map { (block.id, wording, $0.top.entry.itemID) }
             }
         }
+    }
+
+    /// A turn that leans on a bare deictic reference ("that", "it", "this", "those", "these")
+    /// with too little independent topic content of its own to define a new question — e.g.
+    /// "How would you learn that quickly?", "Which part of it would you learn first?". The
+    /// deictic word alone is never enough: real topic content (at least
+    /// `weightedMinimumTokens` non-generic words — the same bar the new-question layer uses to
+    /// call something a genuine topical match) always outranks it and falls through to the
+    /// normal new-question cascade instead.
+    private func isDeicticProbe(_ query: Query) -> Bool {
+        let padded = " \(query.norm) "
+        guard Self.deicticWords.contains(where: { padded.contains(" \($0) ") }) else { return false }
+        // "that"/"it"/"this" are already stopwords and never reach `content`; "those"/"these"
+        // are not, so they are subtracted explicitly to keep the deictic word itself from
+        // counting as independent topic content.
+        let topic = query.content.subtracting(Self.genericStems).subtracting(Self.deicticStems)
+        return topic.count < InterviewPackRetrievalTuning.weightedMinimumTokens
     }
 
     /// A probe cue plus topic words the current parent's own text covers.
@@ -320,6 +340,11 @@ public struct InterviewPackRetriever: Sendable {
         "more", "elaborate", "mean", "else", "impact", "after", "afterwards", "exactly", "specifically",
         "real", "further", "go", "went", "actually", "part", "contribution", "own", "doing", "done", "then",
     ].map(stem))
+
+    /// Bare deictic references ("that", "it", "this", "those", "these") checked as whole words
+    /// against `query.norm` (unstemmed), matching how `contextualProbeCues` is matched.
+    private static let deicticWords = ["that", "it", "this", "those", "these"]
+    private static let deicticStems = Set(deicticWords.map(stem))
 
     /// Phrases that mark a turn as probing the answer just given rather than asking anew.
     private static let contextualProbeCues = [

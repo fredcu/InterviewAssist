@@ -151,6 +151,24 @@ final class InterviewPackCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.debugPendingPackState?.currentFamily, .question("Q06"))
     }
 
+    /// UAT hotfix 1: a deictic follow-up ("that") to the just-committed Pack parent must stay
+    /// in the Pack, not fall through to Verified Matrix.
+    func testDeicticFollowUpAfterSAPQuestionStaysInPreparedPack() throws {
+        ask("Do you have SAP experience?")
+        complete()
+        XCTAssertEqual(coordinator.debugPackState.currentFamily, .question("Q13"))
+
+        let input = try XCTUnwrap(ask("How would you learn that quickly?")).inputText
+
+        XCTAssertEqual(coordinator.suggestion.source, .preparedPack)
+        XCTAssertEqual(coordinator.debugPendingPackState?.currentFamily, .question("Q13"))
+        XCTAssertEqual(coordinator.debugPendingPackState?.lastMatchKind, .contextualFollowUp)
+        XCTAssertTrue(input.contains("PREPARED ANSWER"), input)
+        XCTAssertFalse(input.contains("VERIFIED EVIDENCE"), "must not take the Matrix fallback path")
+        XCTAssertFalse(input.contains("AI REFERENCE"), input)
+        XCTAssertFalse(coordinator.debugHasPendingReferenceContext, "no AI Reference pending context on a Pack hit")
+    }
+
     // MARK: - Topic switch
 
     func testTopicSwitchCommitsOnlyAfterSuccess() throws {

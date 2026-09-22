@@ -182,6 +182,37 @@ final class InterviewPackRetrieverTests: XCTestCase {
         assertSelects("Tell me more about the batch picking.", in: .question("Q05"), .followUp, .contextualFollowUp, "Q05")
     }
 
+    /// UAT hotfix 1: a bare deictic reference ("that"/"it"/"this") with too little independent
+    /// topic content of its own stays in the current Pack parent instead of missing into Matrix.
+    func testDeicticProbesStayInCurrentParent() {
+        assertSelects("How would you learn that quickly?", in: .question("Q13"), .followUp, .contextualFollowUp, "Q13")
+        assertSelects("Which part of it would you learn first?", in: .question("Q13"), .followUp, .contextualFollowUp, "Q13")
+        assertSelects("Can you explain that in more detail?", in: .question("Q13"), .followUp, .contextualFollowUp, "Q13")
+        assertSelects("How would you use this in practice?", in: .question("Q13"), .followUp, .contextualFollowUp, "Q13")
+    }
+
+    /// The deictic rule must never trap a self-contained new question merely because it
+    /// happens to contain "that"/"it"/"this", or because a currentFamily exists at all.
+    func testDeicticWordAloneDoesNotTrapAnIndependentNewQuestion() {
+        for text in ["What would you focus on first?", "How would you manage SAP inventory?"] {
+            let r = ask(text, in: .question("Q13"))
+            XCTAssertNotEqual(r.selected?.kind, .contextualFollowUp, "\(text) → \(describe(r))")
+        }
+        // Real independent topic content plus a literal "that" is not swallowed either.
+        let r = ask("How would you manage a supplier that repeatedly missed delivery dates?", in: .question("Q13"))
+        XCTAssertNotEqual(r.selected?.kind, .contextualFollowUp, describe(r))
+
+        // A clearly different prepared question still switches family from Q13.
+        assertSelects("How do you manage inventory accuracy?", in: .question("Q13"), .exact, .question, "Q15")
+    }
+
+    /// With no currentFamily, a deictic/generic low-information probe still misses instead of
+    /// inventing a parent to attach to.
+    func testDeicticProbeWithoutCurrentParentIsMiss() {
+        assertMiss("How would you learn that quickly?")
+        assertMiss("Which part of it would you learn first?")
+    }
+
     /// Word overlap with the previous answer alone must not keep an unprepared new question in
     /// the old parent: it falls through Questions and Broad Questions to PACK_MISS.
     func testUnpreparedNewQuestionIsNotSwallowedByStaleParent() {
