@@ -214,7 +214,7 @@ Before returning a FINAL pack, verify:
 8. Technical/system/scenario questions belong in `Questions`, not a separate Quick Answers section.
 9. Generic/low-specificity and broad approach questions belong in `Broad Questions`, not a separate Quick Answers section.
 10. One behavioural answer = one verified event. Never blend STAR stories.
-11. `Primary evidence` may reference STAR Library, but STAR Library is supporting evidence only.
+11. `Primary evidence` may reference STAR Library, but STAR Library is supporting evidence only. When it references a STAR, use exactly one story ID exactly as written in the STAR heading (for example `STAR 1` or `Reserve STAR`), not a prefix/compound expression.
 12. Possible phrasings should cover realistic alternate interviewer wording, including short and natural variants.
 13. Do not assign the same normalized canonical question or possible phrasing to two different Q/B blocks, including across Questions and Broad Questions. Every searchable wording must have one owner.
 14. Every important truth/ownership limit is present in `## Do Not Overclaim`.
