@@ -211,16 +211,19 @@ Rules:
 4. Follow-ups are not globally searched across unrelated parent questions.
 5. With no current parent, a low-information follow-up such as `Why?` is not enough to infer a parent and should miss.
 6. A clearly new full question breaks continuity and is classified/searchable normally.
+7. If a self-contained new full question does **not** match the prepared section strongly enough, return `PACK_MISS`. Do not keep the old parent merely because the new question shares words with the previous answer.
 
-This prevents a generic probe from jumping to the wrong story.
+This last rule is essential because `PACK_MISS` is the gateway to the Matrix / generated-reference safety net. A genuinely unprepared question must not be swallowed by stale follow-up continuity.
+
+This prevents a generic probe from jumping to the wrong story and prevents an unprepared new question from being answered as if it were a follow-up to the previous topic.
 
 ---
 
 ## 8. Possible phrasings
 
-Every Q/B block must contain `**Possible phrasings:**`.
+Every normative Q/B block must contain a non-empty `**Possible phrasings:**`.
 
-This field is the main deterministic paraphrase index.
+This field is the main deterministic paraphrase index. It is required because runtime intentionally avoids open-ended semantic story selection. A newly generated Q/B block without possible phrasings is an authoring error, not merely an optional omission. Legacy-format migration may preserve old entries that lack this field, but newly generated two-section packs must not.
 
 It should include realistic variants:
 - formal panel wording;
@@ -236,6 +239,8 @@ Example:
 ```
 
 The preparation model should deliberately cover likely interviewer wording so runtime does less semantic guessing.
+
+Normalized canonical questions / possible phrasings must be unambiguous across the whole searchable pack. The same exact normalized wording must not belong to two different Q/B blocks, including across `Questions` and `Broad Questions`; otherwise section classification itself is ambiguous. Import should diagnose that conflict rather than silently preferring one section.
 
 ---
 
@@ -314,9 +319,13 @@ If no broad entry matches, return PACK_MISS.
 
 For an active parent:
 
-1. strong new full-question detection;
-2. explicit follow-up inside current parent;
-3. generic contextual continuation inside current parent.
+1. detect whether the turn is a self-contained new full question versus a contextual probe;
+2. if it is a new full question, search the appropriate Questions/Broad Questions domain;
+3. if a prepared block matches strongly, switch to it;
+4. if no prepared block matches, return PACK_MISS so Phase 3 can generate the correct fallback/reference;
+5. only contextual/probing turns may search explicit follow-ups inside the current parent or continue from the parent.
+
+Lexical overlap with the current answer alone is not sufficient to turn a self-contained new question into a follow-up.
 
 For a new full question:
 
@@ -458,9 +467,10 @@ The parser must recognise:
 
 Diagnostics:
 - duplicate Q/B ID -> error;
+- missing or empty Possible phrasings on a normative Q/B block -> error;
 - missing Answer -> error;
 - malformed follow-up ID/parent -> error or strong warning;
-- duplicate possible phrasing across two blocks in the same section -> warning;
+- the same normalized canonical/possible wording owned by two different Q/B blocks anywhere in the searchable pack, including across sections -> error;
 - a Q ID inside Broad Questions or B ID inside Questions -> error;
 - unknown searchable answer section -> warning.
 
