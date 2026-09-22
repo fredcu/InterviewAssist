@@ -47,7 +47,7 @@ public struct StartupAudioPlan: Equatable, Sendable {
 final class AppCoordinator: ObservableObject {
     let transcript = TranscriptStore()
     let suggestion = SuggestionStore()
-    let sessions = SessionStore()
+    let sessions: SessionStore
     let hotkeys = HotkeyStore()
 
     let systemAudio = AudioCaptureManager()
@@ -348,6 +348,18 @@ final class AppCoordinator: ObservableObject {
         guard sessionStartedAt == nil else { return }
         beginNewSession(at: date)
     }
+    /// Test-only stand-in for `start()`'s initial-startup-failure branch (Phase 5.1 §2), without
+    /// touching real audio capture. No-op if a session is already open (a reconnect failure on an
+    /// already-running interview must not abandon that session's accumulated state).
+    func debugSimulateFreshStartupFailure(message: String = "startup failed") {
+        // Simulates a *fresh* Start attempt end to end: takes its own snapshot of whatever
+        // Pack is active right now (discarding any earlier open session, as a real fresh Start
+        // would), then fails before listening is established.
+        beginNewSession(at: Date())
+        isRunning = false
+        failSuggestion(message)
+        abandonFreshSession()
+    }
     #endif
 
     /// Set by the AppDelegate so Settings can rebind global hotkeys live.
@@ -375,13 +387,15 @@ final class AppCoordinator: ObservableObject {
         profileStore: InterviewProfileStore? = nil,
         referenceStore: ReferenceStore? = nil,
         referenceGenerator: (any ReferenceGenerating)? = nil,
-        interviewPackStore: InterviewPackStore? = nil
+        interviewPackStore: InterviewPackStore? = nil,
+        sessionStore: SessionStore? = nil
     ) {
         self.knowledgeStore = knowledgeStore
         self.profileStore = profileStore ?? InterviewProfileStore()
         self.referenceStore = referenceStore ?? ReferenceStore()
         self.interviewPackStore = interviewPackStore ?? InterviewPackStore()
         self.referenceGenerator = referenceGenerator ?? ReferenceGenerator()
+        self.sessions = sessionStore ?? SessionStore()
         self.knowledgeRetriever = KnowledgeRetriever(store: knowledgeStore)
         if case .failed(let reason) = knowledgeStore.state {
             self.statusMessage = "Knowledge warning: \(reason)"
@@ -480,6 +494,18 @@ final class AppCoordinator: ObservableObject {
         sessionSuggestions = []
     }
 
+    /// Undoes `beginNewSession` when the Start attempt that opened it fails before listening is
+    /// established — otherwise `sessionStartedAt` stays non-nil and a later successful Start
+    /// would reuse this attempt's (possibly now-stale) Pack snapshot instead of taking a fresh
+    /// one. Never called for a failure while an already-open session is merely reconnecting.
+    private func abandonFreshSession() {
+        sessionStartedAt = nil
+        sessionInterviewSnapshot = nil
+        sessionSuggestions = []
+        resetConsumedMarker()
+        cancelActiveReferenceJob(clearPresentation: true)
+    }
+
     func setAudioMode(_ mode: InterviewAudioMode) {
         guard !isRunning, !isStarting, !isStopping else {
             statusMessage = "Stop listening before changing interview mode."
@@ -501,7 +527,8 @@ final class AppCoordinator: ObservableObject {
         lifecycleGeneration = UUID()
         let generation = lifecycleGeneration
         isRunning = true
-        if sessionStartedAt == nil {
+        let isFreshSessionAttempt = sessionStartedAt == nil
+        if isFreshSessionAttempt {
             beginNewSession(at: Date())
         }
         statusMessage = "Connecting…"
@@ -524,6 +551,7 @@ final class AppCoordinator: ObservableObject {
                 systemRealtime.disconnect()
                 micRealtime.disconnect()
                 failSuggestion(err)
+                if isFreshSessionAttempt { abandonFreshSession() }
                 return
             }
         }
@@ -541,6 +569,7 @@ final class AppCoordinator: ObservableObject {
                 systemRealtime.disconnect()
                 micRealtime.disconnect()
                 failSuggestion(err)
+                if isFreshSessionAttempt { abandonFreshSession() }
                 return
             }
         }

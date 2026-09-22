@@ -32,8 +32,10 @@ final class InterviewPackCoordinatorTests: XCTestCase {
     }
 
     private func makeCoordinator(packs: InterviewPackStore) -> AppCoordinator {
+        // Isolated from the real ~/Library/Application Support/Stealth/sessions/ History path.
+        let sessionStore = SessionStore(baseDirectory: directory.appendingPathComponent("sessions-\(UUID().uuidString)"))
         let coordinator = AppCoordinator(knowledgeStore: knowledge, profileStore: profiles, referenceStore: references,
-                                         referenceGenerator: generator, interviewPackStore: packs)
+                                         referenceGenerator: generator, interviewPackStore: packs, sessionStore: sessionStore)
         coordinator.isRunning = true
         coordinator.debugDisableRealtimeSend = true
         return coordinator

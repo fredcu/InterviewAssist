@@ -141,8 +141,10 @@ final class AppCoordinatorSessionProvenanceTests: XCTestCase {
         pack = try XCTUnwrap(packs.packs.first)
         try packs.activate(packID: pack.id)
 
+        // Isolated from the real ~/Library/Application Support/Stealth/sessions/ History path.
+        let sessionStore = SessionStore(baseDirectory: directory.appendingPathComponent("sessions"))
         coordinator = AppCoordinator(knowledgeStore: knowledge, profileStore: profiles, referenceStore: references,
-                                     referenceGenerator: generator, interviewPackStore: packs)
+                                     referenceGenerator: generator, interviewPackStore: packs, sessionStore: sessionStore)
         coordinator.isRunning = true
         coordinator.debugDisableRealtimeSend = true
         coordinator.debugBeginSession()
@@ -178,7 +180,8 @@ final class AppCoordinatorSessionProvenanceTests: XCTestCase {
     func testNoActivePackYieldsNilSnapshot() throws {
         try packs.deactivate()
         let noPackCoordinator = AppCoordinator(knowledgeStore: knowledge, profileStore: profiles, referenceStore: references,
-                                               referenceGenerator: generator, interviewPackStore: packs)
+                                               referenceGenerator: generator, interviewPackStore: packs,
+                                               sessionStore: SessionStore(baseDirectory: directory.appendingPathComponent("sessions-nopack")))
         noPackCoordinator.isRunning = true
         noPackCoordinator.debugDisableRealtimeSend = true
         noPackCoordinator.debugBeginSession()
@@ -190,7 +193,8 @@ final class AppCoordinatorSessionProvenanceTests: XCTestCase {
         let profile = InterviewProfile(name: "Legacy", company: "PROFILE_SENTINEL", roleTitle: "Legacy Role")
         XCTAssertTrue(profiles.saveAndActivate(profile))
         let noPackCoordinator = AppCoordinator(knowledgeStore: knowledge, profileStore: profiles, referenceStore: references,
-                                               referenceGenerator: generator, interviewPackStore: packs)
+                                               referenceGenerator: generator, interviewPackStore: packs,
+                                               sessionStore: SessionStore(baseDirectory: directory.appendingPathComponent("sessions-legacy-profile")))
         noPackCoordinator.isRunning = true
         noPackCoordinator.debugDisableRealtimeSend = true
         noPackCoordinator.debugBeginSession()
@@ -304,5 +308,81 @@ final class AppCoordinatorSessionProvenanceTests: XCTestCase {
         XCTAssertEqual(saved.interviewSnapshot?.company, "Example Rail")
         XCTAssertEqual(saved.suggestions.count, 1)
         XCTAssertEqual(saved.suggestions[0].source, .preparedPack)
+    }
+
+    /// Phase 5.1 §1: the injected `SessionStore` — not the real
+    /// `~/Library/Application Support/Stealth/sessions/` History path — receives the archived
+    /// record, and the file lands only under this test's own temp directory.
+    func testStopWritesOnlyToTheInjectedIsolatedSessionStoreDirectory() async throws {
+        ask("What ERP systems have you used? What about SAP?")
+        complete("Pronto and Excel; no direct SAP.")
+        await coordinator.stop()
+
+        let sessionsDir = directory.appendingPathComponent("sessions")
+        let files = try FileManager.default.contentsOfDirectory(at: sessionsDir, includingPropertiesForKeys: nil)
+        XCTAssertEqual(files.filter { $0.pathExtension == "json" }.count, 1, "the record was written under the isolated temp directory")
+
+        // A separate SessionStore over the same temp directory reloads it from disk — proving
+        // the write did not depend on, or fall back to, any production SessionStore instance.
+        let reloaded = SessionStore(baseDirectory: sessionsDir)
+        XCTAssertEqual(reloaded.sessions.count, 1)
+        XCTAssertEqual(reloaded.sessions.first?.suggestions.first?.source, .preparedPack)
+    }
+
+    // MARK: - Phase 5.1 §2: fresh-startup-failure cleanup
+
+    func testFailedFreshStartupThenNewPackYieldsCorrectSnapshotNotStalePackA() throws {
+        XCTAssertEqual(coordinator.debugSessionInterviewSnapshot?.company, "Example Rail", "Pack A snapshot from setUp")
+
+        coordinator.debugSimulateFreshStartupFailure()
+        XCTAssertNil(coordinator.debugSessionInterviewSnapshot, "abandoned fresh session leaves no stale snapshot")
+        XCTAssertFalse(coordinator.isRunning)
+
+        let secondSource = InterviewPackRetrievalFixture.markdown.replacingOccurrences(
+            of: "# Example Rail - Warehouse Manager TFLE", with: "# Example Port - Supply Manager"
+        )
+        let secondURL = directory.appendingPathComponent("pack-b.md")
+        try Data(secondSource.utf8).write(to: secondURL)
+        try packs.importMarkdown(url: secondURL)
+        let packB = try XCTUnwrap(packs.packs.first { $0.sourceFileName == "pack-b.md" })
+        try packs.activate(packID: packB.id)
+
+        coordinator.isRunning = true
+        coordinator.debugBeginSession()
+        XCTAssertEqual(coordinator.debugSessionInterviewSnapshot?.company, "Example Port", "fresh Start after the failed one snapshots the now-active Pack B, not stale Pack A")
+    }
+
+    func testFailedFreshStartupProducesNoSessionRecord() async throws {
+        coordinator.debugSimulateFreshStartupFailure()
+        coordinator.isRunning = true // simulate the user being told to retry; nothing else was saved
+        await coordinator.stop()
+        XCTAssertTrue(coordinator.sessions.sessions.isEmpty, "an abandoned fresh session must never reach History")
+    }
+
+    func testNormalSuccessfulSessionSnapshotUnchangedForDuration() {
+        let snapshotAtStart = coordinator.debugSessionInterviewSnapshot
+        ask("What ERP systems have you used? What about SAP?")
+        complete("Pronto and Excel; no direct SAP.")
+        XCTAssertEqual(coordinator.debugSessionInterviewSnapshot, snapshotAtStart, "one fixed snapshot for the whole session, not recomputed per Reply")
+    }
+}
+
+/// Phase 5.1 §3: the archival source labels are a safety surface (`AI REFERENCE — UNVERIFIED`
+/// must stay visibly distinct) — simple, direct, no SwiftUI rendering involved.
+final class SessionSuggestionSourceLabelTests: XCTestCase {
+    func testLabelsMatchApprovedHistoryWording() {
+        XCTAssertEqual(SessionSuggestionSource.preparedPack.label, "Prepared Pack")
+        XCTAssertEqual(SessionSuggestionSource.matrixFallback.label, "Verified Matrix")
+        XCTAssertEqual(SessionSuggestionSource.aiReferenceUnverified.label, "AI REFERENCE — UNVERIFIED")
+        XCTAssertEqual(SessionSuggestionSource.legacyOrGeneral.label, "Legacy / General")
+        XCTAssertEqual(SessionSuggestionSource.recap.label, "Recap")
+        XCTAssertEqual(SessionSuggestionSource.followUp.label, "Follow-up")
+    }
+
+    func testReplySourceMapsToArchivalSourceWithoutLosingUnverifiedBadge() {
+        XCTAssertEqual(SessionSuggestionSource(replySource: .preparedPack), .preparedPack)
+        XCTAssertEqual(SessionSuggestionSource(replySource: .matrixFallback), .matrixFallback)
+        XCTAssertEqual(SessionSuggestionSource(replySource: .aiReferenceUnverified), .aiReferenceUnverified)
+        XCTAssertEqual(SessionSuggestionSource(replySource: .none), .legacyOrGeneral)
     }
 }

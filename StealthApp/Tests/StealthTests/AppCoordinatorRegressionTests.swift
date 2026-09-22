@@ -18,12 +18,15 @@ final class AppCoordinatorRegressionTests: XCTestCase {
         let profiles = InterviewProfileStore(persistence: InterviewProfilePersistence(baseDirectory: directory))
         let refStore = ReferenceStore(persistence: InMemoryReferencePersistence(), preload: false)
         let fakeGenerator = FakeReferenceGenerator()
+        // Isolated from the real ~/Library/Application Support/Stealth/sessions/ History path.
+        let sessionStore = SessionStore(baseDirectory: directory.appendingPathComponent("sessions"))
         coordinator = AppCoordinator(
             knowledgeStore: store,
             profileStore: profiles,
             referenceStore: refStore,
             referenceGenerator: fakeGenerator,
-            interviewPackStore: .isolatedEmpty()
+            interviewPackStore: .isolatedEmpty(),
+            sessionStore: sessionStore
         )
         coordinator.isRunning = true
         coordinator.debugDisableRealtimeSend = true

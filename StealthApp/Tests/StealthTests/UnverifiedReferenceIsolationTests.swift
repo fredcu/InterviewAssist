@@ -153,7 +153,8 @@ final class UnverifiedReferenceIsolationTests: XCTestCase {
             profileStore: profileStore,
             referenceStore: restartedReferenceStore,
             referenceGenerator: FakeReferenceGenerator(),
-            interviewPackStore: .isolatedEmpty()
+            interviewPackStore: .isolatedEmpty(),
+            sessionStore: SessionStore(baseDirectory: directory.appendingPathComponent("sessions"))
         )
         coordinator.isRunning = true
         coordinator.systemRealtime.debugSetState(.connected)
@@ -229,7 +230,8 @@ final class UnverifiedReferenceIsolationTests: XCTestCase {
             profileStore: InterviewProfileStore(persistence: InterviewProfilePersistence(baseDirectory: directory.appendingPathComponent("profiles"))),
             referenceStore: referenceStore,
             referenceGenerator: FakeReferenceGenerator(),
-            interviewPackStore: .isolatedEmpty()
+            interviewPackStore: .isolatedEmpty(),
+            sessionStore: SessionStore(baseDirectory: directory.appendingPathComponent("sessions"))
         )
         coordinator.isRunning = true
         coordinator.systemRealtime.debugSetState(.connected)
