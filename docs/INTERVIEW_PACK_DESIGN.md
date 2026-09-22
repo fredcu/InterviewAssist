@@ -261,14 +261,26 @@ Return deterministic warnings/errors for duplicate Q IDs, missing answers or mal
 
 Search candidates, in order of importance:
 
-1. explicit follow-ups under the current question family;
+1. explicit follow-ups under the current active family;
 2. current-family generic follow-up continuation;
 3. globally searchable explicit follow-ups;
 4. primary question title + Likely variants;
 5. Technical Quick Answer titles;
-6. pack miss -> fallback stack.
+6. direct STAR-library fallback for behavioural/personal questions that are not strongly covered by prepared Q sections;
+7. pack miss -> fallback stack.
 
-Primary evidence STAR content supports an already selected question; it should not normally compete as a top-level live question.
+Primary evidence STAR content normally supports an already selected question and must not compete against a strong Q/follow-up/Quick Answer match.
+
+However, the STAR library is still part of the Active Interview Pack. A STAR may become a direct prepared answer source when the interviewer asks for a behavioural example that is not strongly covered by a Q section. This is especially important for Reserve STAR material that exists specifically for questions such as automation/innovation and may have its own prepared follow-ups.
+
+Direct STAR retrieval rules:
+
+- search STARs only after no strong Q / explicit follow-up / Quick Answer match;
+- use title, capabilities, evidence text and STAR follow-up questions as local retrieval signals;
+- require adequate score/margin; do not force a story;
+- a selected STAR is one prepared event only — never blend STARs;
+- STAR-specific follow-ups remain in the same STAR family;
+- direct STAR selection still counts as a Pack hit and therefore does not reopen unrestricted Matrix story competition.
 
 Do not use vector DB or cloud retrieval.
 
@@ -333,16 +345,23 @@ When `packBroad` uses an LLM tie-break, diagnostics should record the bounded ca
 
 This is a core design requirement.
 
-Maintain runtime state:
+Maintain runtime state around a current **family**, because a live answer can be grounded either in a prepared Q section or directly in a STAR (for example a Reserve automation STAR).
 
 ```swift
+enum InterviewPackFamilyRef: Codable, Equatable {
+    case question(String)   // Q01...
+    case story(String)      // STAR 1 / Reserve STAR...
+}
+
 struct InterviewPackRuntimeState {
     var activePackID: UUID?
-    var currentPrimaryQuestionID: String?
+    var currentFamily: InterviewPackFamilyRef?
     var lastMatchedItemID: String?
     var lastMatchKind: InterviewPackMatchKind?
 }
 ```
+
+Do not model continuity only as `currentPrimaryQuestionID`; that would lose STAR-specific follow-up continuity when a STAR is selected directly.
 
 ### A. Explicit follow-up in current family
 
@@ -589,7 +608,9 @@ Track answer source:
 - `packPrimary`;
 - `packFollowUp`;
 - `packQuickAnswer`;
+- `packStory`;
 - `packContextualFollowUp`;
+- `packBroad`;
 - `matrixFallback`;
 - `scenarioReasoning`;
 - `generalKnowledge`;
