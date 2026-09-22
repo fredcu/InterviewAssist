@@ -373,6 +373,7 @@ private struct QuestionIntentSignals {
     var isBehavioural: Bool {
         let behaviouralFramingPhrases = [
             "tell me about a time",
+            "tell us about a time",
             "give me an example",
             "give an example",
             "describe a time",
@@ -418,9 +419,10 @@ private struct QuestionIntentSignals {
             return true
         }
 
-        let hasEventNoun = containsAnyWord(["time", "occasion", "situation", "instance", "example"])
+        let hasEventNoun = containsAnyWord(["time", "period", "occasion", "situation", "instance", "example"])
         let hasRecallVerb = containsAnyPhrase([
             "tell me about",
+            "tell us about",
             "describe",
             "walk me through",
             "talk me through",
@@ -446,7 +448,19 @@ private struct QuestionIntentSignals {
             "disagreed",
             "missed",
             "failed"
-        ]) || containsAnyPhrase(["went wrong", "broke down", "at risk", "bad news", "difficult conversation"])
+        ]) || containsAnyWord(["pressure"]) ||
+            containsAnyPhrase([
+                "went wrong",
+                "broke down",
+                "at risk",
+                "bad news",
+                "difficult conversation",
+                "busy period",
+                "competing priorities",
+                "conflicting priorities",
+                "needed your attention",
+                "needed attention"
+            ])
 
         if hasEventNoun && hasRecallVerb && hasPastEvent {
             return true
