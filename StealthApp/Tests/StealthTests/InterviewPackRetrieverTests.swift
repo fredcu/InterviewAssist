@@ -191,6 +191,16 @@ final class InterviewPackRetrieverTests: XCTestCase {
         assertSelects("How would you use this in practice?", in: .question("Q13"), .followUp, .contextualFollowUp, "Q13")
     }
 
+    /// UAT hotfix 1.1: a single leftover topic word after removing framing/generic words is
+    /// not automatically "too little topic content" — a strong, specific one-word prepared
+    /// topic switch ("SAP") must still win over a bare deictic reference in the same turn.
+    func testShortStrongTopicSwitchIsNotSwallowedByDeicticContinuity() {
+        assertSelects("What about that SAP?", in: .question("Q06"), .exact, .question, "Q13")
+        assertSelects("What about this SAP?", in: .question("Q06"), .exact, .question, "Q13")
+        assertSelects("SAP?", in: .question("Q06"), .exact, .question, "Q13")
+        XCTAssertTrue(ask("What about that SAP?", in: .question("Q06")).diagnostics.newTopic)
+    }
+
     /// The deictic rule must never trap a self-contained new question merely because it
     /// happens to contain "that"/"it"/"this", or because a currentFamily exists at all.
     func testDeicticWordAloneDoesNotTrapAnIndependentNewQuestion() {

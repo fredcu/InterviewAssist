@@ -169,6 +169,21 @@ final class InterviewPackCoordinatorTests: XCTestCase {
         XCTAssertFalse(coordinator.debugHasPendingReferenceContext, "no AI Reference pending context on a Pack hit")
     }
 
+    /// UAT hotfix 1.1: a short, strong topic switch phrased with a deictic word ("that") must
+    /// still switch family through the normal Questions search, not stay parked in Q06.
+    func testShortDeicticTopicSwitchStillSwitchesFamily() throws {
+        ask("Tell us about a difficult operational problem you identified and solved.")
+        complete()
+        XCTAssertEqual(coordinator.debugPackState.currentFamily, .question("Q06"))
+
+        let input = try XCTUnwrap(ask("What about that SAP?")).inputText
+
+        XCTAssertEqual(coordinator.suggestion.source, .preparedPack)
+        XCTAssertEqual(coordinator.debugPendingPackState?.currentFamily, .question("Q13"))
+        XCTAssertEqual(coordinator.debugPendingPackState?.lastMatchKind, .question)
+        XCTAssertTrue(input.contains("PREPARED ANSWER\n---\nPlaceholder: daily ERP and WMS use, no direct SAP."), input)
+    }
+
     // MARK: - Topic switch
 
     func testTopicSwitchCommitsOnlyAfterSuccess() throws {

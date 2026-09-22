@@ -76,9 +76,13 @@ public enum InterviewPackRetrievalTuning {
 /// embeddings, no LLM, no Matrix, no STAR search. Inert until Phase 3 wires it in.
 ///
 /// A. With a current parent, first resolve a genuine parent-scoped turn: an explicit follow-up
-///    of that parent (never another parent's), a generic probe ("Why?"), or a cued probe
-///    ("What did you personally do about…", "Tell me more about…") about the parent's own
-///    topic. Word overlap with the parent alone never keeps a new question in it.
+///    of that parent (never another parent's), a generic probe ("Why?"), a low-information
+///    deictic probe ("How would you learn that quickly?") once the normal new-question search
+///    has confirmed it finds no strong hit of its own, or a cued probe ("What did you
+///    personally do about…", "Tell me more about…") about the parent's own topic. Word overlap
+///    with the parent alone never keeps a new question in it, and neither does a bare
+///    "that"/"it"/"this" when a strong prepared topic switch is right there ("What about that
+///    SAP?" still switches).
 /// B–D. Otherwise it is a new question: `Questions`, then `Broad Questions`, then PACK_MISS
 ///    (clearing the family). Each layer needs its own absolute score and margin; Q and B are
 ///    never ranked together, and a weak Q never blocks a strong B. No document-order winner.
@@ -145,6 +149,18 @@ public struct InterviewPackRetriever: Sendable {
                 return contextual(parent, state, reason: "generic probe stays in current parent")
             }
             if isDeicticProbe(query) {
+                // A deictic word alone never outranks a strong, clearly-identified prepared
+                // hit ("What about that SAP?" must still switch to Q13): let the normal
+                // new-question search prove a real family first, and only fall back to
+                // continuity when it finds nothing.
+                if let hit = bestBlock(query, in: .questions) {
+                    return resolve(hit.top, .exact, state, margin: hit.margin, domain: .questions, reason: "Questions match overrides a weak deictic probe",
+                                   newTopic: hit.top.entry.family != parent)
+                }
+                if let hit = bestBlock(query, in: .broadQuestions) {
+                    return resolve(hit.top, .exact, state, margin: hit.margin, domain: .broadQuestions, reason: "Broad Questions match overrides a weak deictic probe",
+                                   newTopic: hit.top.entry.family != parent)
+                }
                 return contextual(parent, state, reason: "deictic reference with no independent topic stays in current parent")
             }
             if isCuedProbe(query, about: parent) {
@@ -176,13 +192,13 @@ public struct InterviewPackRetriever: Sendable {
         }
     }
 
-    /// A turn that leans on a bare deictic reference ("that", "it", "this", "those", "these")
-    /// with too little independent topic content of its own to define a new question — e.g.
-    /// "How would you learn that quickly?", "Which part of it would you learn first?". The
-    /// deictic word alone is never enough: real topic content (at least
-    /// `weightedMinimumTokens` non-generic words — the same bar the new-question layer uses to
-    /// call something a genuine topical match) always outranks it and falls through to the
-    /// normal new-question cascade instead.
+    /// A turn that *candidates* as a bare deictic reference ("that", "it", "this", "those",
+    /// "these") with fewer than `weightedMinimumTokens` non-generic words of its own — e.g.
+    /// "How would you learn that quickly?", "Which part of it would you learn first?". This is
+    /// only a candidacy check: even a single leftover word can be a strong, specific topic
+    /// ("What about that SAP?"), so the caller always lets the normal Questions/Broad Questions
+    /// search prove a strong new-family hit first and only falls back to continuity when it
+    /// finds nothing (Hotfix 1.1) — a deictic word never pre-empts a real prepared-topic switch.
     private func isDeicticProbe(_ query: Query) -> Bool {
         let padded = " \(query.norm) "
         guard Self.deicticWords.contains(where: { padded.contains(" \($0) ") }) else { return false }
