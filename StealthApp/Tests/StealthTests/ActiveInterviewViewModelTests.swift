@@ -191,6 +191,57 @@ final class ActiveInterviewViewModelTests: XCTestCase {
         XCTAssertFalse(reloaded.loadWarnings.joined().contains("compiled"))
     }
 
+    func testActivatingValidRecentPackClearsStaleImportError() throws {
+        let store = makeStore()
+        let model = makeModel(store)
+        XCTAssertTrue(model.importMarkdown(try write("a.md", InterviewPackRetrievalFixture.markdown)))
+        let first = try XCTUnwrap(store.activePack())
+        let secondSource = InterviewPackRetrievalFixture.markdown.replacingOccurrences(of: "# Example Rail - Warehouse Manager TFLE", with: "# Example Port - Supply Manager")
+        XCTAssertTrue(model.importMarkdown(try write("b.md", secondSource)))
+
+        XCTAssertFalse(model.importMarkdown(try write("invalid.md", "# Invalid\n\nNo questions.")))
+        XCTAssertFalse(model.importErrors.isEmpty, "a later unrelated failed import must not vanish on its own")
+
+        XCTAssertTrue(model.activate(first.id), "activating an unrelated valid recent pack succeeds")
+        XCTAssertTrue(model.importErrors.isEmpty, "the stale import error from before must not stay attached")
+    }
+
+    func testSuccessfulImportClearsStaleImportError() throws {
+        let store = makeStore()
+        let model = makeModel(store)
+        XCTAssertFalse(model.importMarkdown(try write("invalid.md", "# Invalid\n\nNo questions.")))
+        XCTAssertFalse(model.importErrors.isEmpty)
+
+        XCTAssertTrue(model.importMarkdown(try write("valid.md", InterviewPackRetrievalFixture.markdown)))
+        XCTAssertTrue(model.importErrors.isEmpty)
+    }
+
+    func testDeactivateClearsStaleImportError() throws {
+        let store = makeStore()
+        let model = makeModel(store)
+        XCTAssertTrue(model.importMarkdown(try write("a.md", InterviewPackRetrievalFixture.markdown)))
+        XCTAssertFalse(model.importMarkdown(try write("invalid.md", "# Invalid\n\nNo questions.")))
+        XCTAssertFalse(model.importErrors.isEmpty)
+
+        XCTAssertTrue(model.deactivate())
+        XCTAssertTrue(model.importErrors.isEmpty)
+    }
+
+    func testStoreLoadWarningsStaySeparateFromImportErrorClearing() throws {
+        let store = makeStore()
+        let model = makeModel(store)
+        XCTAssertTrue(model.importMarkdown(try write("a.md", InterviewPackRetrievalFixture.markdown)))
+        let active = try XCTUnwrap(store.activePack())
+        let source = packsDirectory.appendingPathComponent(active.id.uuidString).appendingPathComponent("source.md")
+        try Data("changed".utf8).write(to: source)
+        let reloaded = makeStore()
+        XCTAssertFalse(reloaded.loadWarnings.isEmpty)
+
+        let reloadedModel = makeModel(reloaded)
+        XCTAssertTrue(reloadedModel.importMarkdown(try write("valid.md", InterviewPackRetrievalFixture.markdown)))
+        XCTAssertFalse(reloaded.loadWarnings.isEmpty, "a successful import must not erase persistent store load warnings")
+    }
+
     func testLoadWarningRemainsAvailableToViewState() throws {
         let store = makeStore()
         let model = makeModel(store)

@@ -56,7 +56,7 @@ Swift SwiftUI menu bar app, Zoom Google Meet Teams transcription, interview copi
 - 📌 **Menu-bar agent** — no dock icon; a waveform icon lives in your menu bar. Floating overlay works across all Spaces, is draggable and resizable.
 - ⌨️ **Global hotkeys** — `⌥Space` to suggest, `⌥H` to show/hide the overlay.
 - 🔐 **Key stays in the Keychain** — your OpenAI API key is stored in the macOS Keychain, never on disk or in the repo.
-- 🗂️ **Session history** — past meeting transcripts are kept locally so you can review them.
+- 🗂️ **Session history** — past meeting transcripts are kept locally, alongside which prepared/verified/AI-reference source answered each successful reply, for review.
 - 🧾 **In-app Knowledge Manager** — add/edit verified facts and runtime-item metadata from the menu bar (no Terminal/Xcode/rebuild); existing item IDs stay fixed and runtime items cannot be deleted here. Generate JSON compiles and hot-reloads the live knowledge base immediately.
 - 🎯 **Active Interview Pack** — import a FINAL `.md`, confirm Ready, and use prepared questions/follow-ups first; uncovered turns fall back to verified Matrix truth.
 - ⚡ **Native performance** — Swift/SwiftUI + ScreenCaptureKit + AVAudioEngine. No browser, no Electron, no Node.
@@ -132,7 +132,7 @@ Then:
 | **Switch mode** | In the overlay card: **Reply**, **Recap**, or **Follow-up** |
 | **Change tone** | Settings → **Professional** / **Casual** |
 | **Move / resize overlay** | Drag anywhere; resize from the bottom-right handle |
-| **Review past sessions** | Settings → **History** |
+| **Review past sessions** | Menu bar → **History…** — Transcript / Replies tabs; Replies shows each successful answer's source (Prepared Pack / Verified Matrix / AI REFERENCE — UNVERIFIED / Legacy / General / Recap / Follow-up) |
 | **Add/edit interview facts** | Menu bar → **Knowledge Manager…** → Add Fact → choose Evidence/Boundary/Outcome/Bridge → select one or more runtime items → **Generate JSON** |
 | **Add/edit runtime metadata** | Menu bar → **Knowledge Manager…** → Runtime Items → Add Runtime Item or select an item → **Generate JSON** |
 | **Set up an interview** | Menu bar → **Active Interview…** → **Import Markdown**; a valid pack becomes active immediately |

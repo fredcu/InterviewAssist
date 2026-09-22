@@ -11,8 +11,11 @@ final class SessionStore: ObservableObject {
     private let fileManager = FileManager.default
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
+    /// Overrides the default `~/Library/Application Support` location for test isolation.
+    private let baseDirectory: URL?
 
-    init() {
+    init(baseDirectory: URL? = nil) {
+        self.baseDirectory = baseDirectory
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -27,9 +30,9 @@ final class SessionStore: ObservableObject {
 
     /// Directory holding the per-session JSON files. Created on demand.
     private var directory: URL? {
-        guard let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        guard let base = baseDirectory ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         else { return nil }
-        let dir = base.appendingPathComponent("Stealth/sessions", isDirectory: true)
+        let dir = baseDirectory != nil ? base : base.appendingPathComponent("Stealth/sessions", isDirectory: true)
         if !fileManager.fileExists(atPath: dir.path) {
             do {
                 try fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -44,12 +47,20 @@ final class SessionStore: ObservableObject {
     /// Build a record from live transcript lines and persist it.
     /// No-op when there are no lines (an empty session isn't worth saving).
     @discardableResult
-    func save(lines: [TranscriptLine], startedAt: Date, endedAt: Date = Date()) -> SessionRecord? {
+    func save(
+        lines: [TranscriptLine],
+        startedAt: Date,
+        endedAt: Date = Date(),
+        interviewSnapshot: SessionInterviewSnapshot? = nil,
+        suggestions: [SessionSuggestionRecord] = []
+    ) -> SessionRecord? {
         guard !lines.isEmpty else { return nil }
         let record = SessionRecord(
             startedAt: startedAt,
             endedAt: endedAt,
-            lines: lines.map(SessionLine.init(from:))
+            lines: lines.map(SessionLine.init(from:)),
+            interviewSnapshot: interviewSnapshot,
+            suggestions: suggestions
         )
         persist(record)
         sessions = ([record] + sessions).sorted { $0.startedAt > $1.startedAt }

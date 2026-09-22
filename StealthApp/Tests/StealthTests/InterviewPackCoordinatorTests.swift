@@ -248,6 +248,19 @@ final class InterviewPackCoordinatorTests: XCTestCase {
         XCTAssertFalse(coordinator.debugHasPendingReferenceContext, "no post-success Reference generation for an AI reference")
     }
 
+    func testAIReferenceRoleContextComesFromPackNotLegacyProfile() throws {
+        var profile = InterviewProfile(name: "Legacy Profile", company: "PROFILE_SENTINEL", roleTitle: "Legacy Role")
+        profile.focusItemIDs = ["automation.bom-kit"]
+        XCTAssertTrue(profiles.saveAndActivate(profile))
+
+        let request = try XCTUnwrap(ask("Tell me about a time you painted a fence purple during an unexpected hailstorm."))
+        XCTAssertEqual(coordinator.suggestion.source, .aiReferenceUnverified)
+        XCTAssertTrue(request.inputText.contains("Company: Example Rail"), "role context comes from the active Pack")
+        XCTAssertTrue(request.inputText.contains("Role: Warehouse Manager TFLE"), "role context comes from the active Pack")
+        XCTAssertFalse(request.inputText.contains("PROFILE_SENTINEL"), "legacy Profile company must not leak into an active-Pack AI reference")
+        XCTAssertFalse(request.inputText.contains("Legacy Role"), "legacy Profile role must not leak into an active-Pack AI reference")
+    }
+
     func testScenarioMissUsesProfessionalAnswerNotFictionalStory() throws {
         let request = try XCTUnwrap(ask("What would you do if a supplier failed at the last minute?"))
         XCTAssertEqual(coordinator.suggestion.source, .matrixFallback)

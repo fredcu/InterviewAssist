@@ -122,7 +122,7 @@ All source lives under `StealthApp/Sources/Stealth/`.
 | `AppCoordinator.swift` | Pipeline wiring + lifecycle. Reply takes one active-pack snapshot: pack follow-up → Questions → Broad Questions (`InterviewPackRetriever`), and on a hit answers from the pack alone. Active-Pack PACK_MISS runs global VERIFIED Matrix retrieval with `interviewContext: nil`, so a stored legacy Profile cannot inject Focus/Support. With no active Pack, the legacy Profile snapshot remains available. Pack family state commits only on `response.done`. |
 | `TranscriptStore.swift` | `[TranscriptLine{speaker, at, content}]` plus per-speaker streaming partials. Updated immutably. |
 | `SuggestionStore.swift` | Latest suggested reply + loading / error state + `SuggestionSource` (`none` / `preparedPack` / `matrixFallback` / `aiReferenceUnverified`), set before streaming and cleared by any new request, reset or error. |
-| `SessionStore.swift` / `SessionRecord.swift` | Local history of past listening sessions. |
+| `SessionStore.swift` / `SessionRecord.swift` / `SessionSuggestionRecord.swift` | Local history of past listening sessions: the speaker-labelled transcript, one `SessionInterviewSnapshot` (company/role/source filename only, snapshotted once at session start), and archival `SessionSuggestionRecord`s for successful suggestions (`SessionSuggestionSource`: `preparedPack` / `matrixFallback` / `aiReferenceUnverified` / `legacyOrGeneral` / `recap` / `followUp`). Older transcript-only session files decode safely (`interviewSnapshot` → nil, `suggestions` → `[]`). |
 | **Audio/** | |
 | `AudioCaptureManager.swift` | System audio via ScreenCaptureKit → 24 kHz PCM16, emitted via `onPCM16`. |
 | `MicCaptureManager.swift` | Mic via AVAudioEngine (+ optional AEC / voice processing) → 24 kHz PCM16. |
@@ -200,6 +200,8 @@ When `InterviewPackStore` has an active pack, each Reply request takes one snaps
 4. The proposed pack state (and a clear of `previousRetrievalContext` for pack hits and AI references) commits only on `response.done`; errors discard it. Changing the active pack or its source, or stopping the session, resets the family. AI references never trigger post-success Unverified Reference generation and are never saved to the Matrix, pack or reference store.
 
 Diagnostics: `PACK answer pack=… decision=… item=… source=… matrix_fallback=…` in the debug log (never in answer text).
+
+On a successful non-empty completion (never on a partial, failed, cancelled, or empty one), the same runtime source — plus the interviewer question and, for `preparedPack`, the selected Q/B/follow-up item ID — is archived as a `SessionSuggestionRecord` and saved with the session on Stop. Recap and Follow-up hotkey answers are archived the same way, outside pack family state. This is History provenance only: an archived record, including an archived `AI REFERENCE — UNVERIFIED` one, is never read back as evidence by retrieval, the Matrix, or reference generation.
 
 ## Interview Profiles — Legacy Current Implementation
 

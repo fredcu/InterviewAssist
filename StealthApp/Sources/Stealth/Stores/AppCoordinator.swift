@@ -99,6 +99,10 @@ final class AppCoordinator: ObservableObject {
 
     /// When the current listening session began (for the saved history record).
     private var sessionStartedAt: Date?
+    /// Active Interview Pack identity snapshotted once at session start (nil if none active).
+    private var sessionInterviewSnapshot: SessionInterviewSnapshot?
+    /// Archived provenance for successful suggestions generated during the current session.
+    private var sessionSuggestions: [SessionSuggestionRecord] = []
     private var lifecycleGeneration = UUID()
     private var isStarting = false
     private var isStopping = false
@@ -118,6 +122,18 @@ final class AppCoordinator: ObservableObject {
     /// Pending retrieval disposition for the currently streaming suggestion. Promoted or cleared
     /// only upon successful suggestion completion (`response.done`).
     private var pendingRetrievalDisposition: PendingRetrievalDisposition?
+
+    private struct PendingSuggestionProvenance {
+        let mode: SuggestionMode
+        let source: SessionSuggestionSource
+        let interviewerQuestion: String?
+        let packItemID: String?
+    }
+
+    /// Provenance for the suggestion currently streaming. Appended to `sessionSuggestions` only
+    /// on a successful non-empty completion; discarded on error, empty completion, or reset —
+    /// mirrors `pendingRetrievalDisposition`'s transaction boundary.
+    private var pendingSuggestionProvenance: PendingSuggestionProvenance?
 
     /// In-memory state retained from previous successful retrieval turn for follow-up continuity.
     private var previousRetrievalContext: PreviousRetrievalContext?
@@ -183,6 +199,7 @@ final class AppCoordinator: ObservableObject {
         packState = InterviewPackRuntimeState()
         pendingPackState = nil
         packStateKey = nil
+        pendingSuggestionProvenance = nil
     }
 
     private func applyPendingRetrievalDispositionOnSuccess() {
@@ -197,9 +214,9 @@ final class AppCoordinator: ObservableObject {
             }
         }
         pendingConsumedMarker = nil
+        let text = suggestion.text.trimmingCharacters(in: .whitespacesAndNewlines)
         switch pendingRetrievalDisposition {
         case .commit(var context):
-            let text = suggestion.text.trimmingCharacters(in: .whitespacesAndNewlines)
             context.completedAnswerText = text.isEmpty ? nil : text
             previousRetrievalContext = context
         case .clearPreviousOnSuccess:
@@ -212,6 +229,23 @@ final class AppCoordinator: ObservableObject {
             packState = pending
         }
         pendingPackState = nil
+        commitPendingSuggestionProvenance(answerText: text)
+    }
+
+    /// Archives the currently-pending provenance only for a successful non-empty completion —
+    /// a partial, failed, cancelled, or empty answer never reaches History.
+    private func commitPendingSuggestionProvenance(answerText: String) {
+        defer { pendingSuggestionProvenance = nil }
+        guard !answerText.isEmpty, let pending = pendingSuggestionProvenance else { return }
+        sessionSuggestions.append(SessionSuggestionRecord(
+            id: UUID(),
+            at: Date(),
+            mode: pending.mode,
+            source: pending.source,
+            interviewerQuestion: pending.interviewerQuestion,
+            answer: answerText,
+            packItemID: pending.packItemID
+        ))
     }
 
     private func failSuggestion(_ message: String) {
@@ -221,6 +255,7 @@ final class AppCoordinator: ObservableObject {
         pendingRetrievalDisposition = nil
         pendingReferenceContext = nil
         pendingPackState = nil
+        pendingSuggestionProvenance = nil
     }
 
     #if DEBUG
@@ -303,6 +338,15 @@ final class AppCoordinator: ObservableObject {
     }
     func debugCancelActiveReferenceJob(clearPresentation: Bool = true) {
         cancelActiveReferenceJob(clearPresentation: clearPresentation)
+    }
+    var debugSessionSuggestions: [SessionSuggestionRecord] { sessionSuggestions }
+    var debugSessionInterviewSnapshot: SessionInterviewSnapshot? { sessionInterviewSnapshot }
+    var debugHasPendingSuggestionProvenance: Bool { pendingSuggestionProvenance != nil }
+    /// Test-only stand-in for the session-start bookkeeping `start()` does, without touching
+    /// audio capture/Realtime connection. No-op if a session is already open.
+    func debugBeginSession(at date: Date = Date()) {
+        guard sessionStartedAt == nil else { return }
+        beginNewSession(at: date)
     }
     #endif
 
@@ -426,6 +470,16 @@ final class AppCoordinator: ObservableObject {
 
     // MARK: - Lifecycle
 
+    /// Fresh-session bookkeeping shared by `start()` and the DEBUG test hook: resets turn state
+    /// and takes the one Active Interview Pack identity snapshot for this session's History record.
+    private func beginNewSession(at date: Date) {
+        resetConsumedMarker()
+        cancelActiveReferenceJob(clearPresentation: true)
+        sessionStartedAt = date
+        sessionInterviewSnapshot = interviewPackStore.activePack().map(SessionInterviewSnapshot.init(pack:))
+        sessionSuggestions = []
+    }
+
     func setAudioMode(_ mode: InterviewAudioMode) {
         guard !isRunning, !isStarting, !isStopping else {
             statusMessage = "Stop listening before changing interview mode."
@@ -448,9 +502,7 @@ final class AppCoordinator: ObservableObject {
         let generation = lifecycleGeneration
         isRunning = true
         if sessionStartedAt == nil {
-            resetConsumedMarker()
-            cancelActiveReferenceJob(clearPresentation: true)
-            sessionStartedAt = Date()
+            beginNewSession(at: Date())
         }
         statusMessage = "Connecting…"
         // Starting a fresh listening attempt supersedes any stale transport error
@@ -571,14 +623,21 @@ final class AppCoordinator: ObservableObject {
         micRealtime.disconnect()
         await systemAudio.stop()
 
-        // Archive this session's transcript, then clear the live view.
+        // Archive this session's transcript plus provenance, then clear the live view.
         if let startedAt = sessionStartedAt {
-            let saved = sessions.save(lines: transcript.lines, startedAt: startedAt)
+            let saved = sessions.save(
+                lines: transcript.lines,
+                startedAt: startedAt,
+                interviewSnapshot: sessionInterviewSnapshot,
+                suggestions: sessionSuggestions
+            )
             statusMessage = saved != nil ? "Saved to history" : "Stopped"
         } else {
             statusMessage = "Stopped"
         }
         sessionStartedAt = nil
+        sessionInterviewSnapshot = nil
+        sessionSuggestions = []
         transcript.clear()
         suggestion.reset()
         resetConsumedMarker()
@@ -615,6 +674,12 @@ final class AppCoordinator: ObservableObject {
             cancelActiveReferenceJob(clearPresentation: true)
             pendingRetrievalDisposition = nil
             pendingPackState = nil
+            pendingSuggestionProvenance = PendingSuggestionProvenance(
+                mode: mode,
+                source: mode == .recap ? .recap : .followUp,
+                interviewerQuestion: nil,
+                packItemID: nil
+            )
             suggestion.begin(mode: mode)
             statusMessage = "Generating \(mode.label.lowercased())…"
             #if DEBUG
@@ -716,7 +781,8 @@ final class AppCoordinator: ObservableObject {
                 pendingRetrievalDisposition = .clearPreviousOnSuccess
                 InterviewDiagnostics.logPackAnswer(packID: pack.id.uuidString, decision: result.decision.rawValue,
                                                    itemID: selected.itemID, source: SuggestionSource.preparedPack.rawValue, matrixFallback: false)
-                sendReply(request, marker: marker, source: .preparedPack)
+                sendReply(request, marker: marker, source: .preparedPack,
+                          interviewerQuestion: assembledForRouting.text, packItemID: selected.itemID)
                 return
             }
             packMiss = (pack, guardBoundaries)
@@ -756,7 +822,7 @@ final class AppCoordinator: ObservableObject {
             InterviewDiagnostics.logQuestionRouted(route: route)
             InterviewDiagnostics.logPackAnswer(packID: miss.pack.id.uuidString, decision: InterviewPackDecision.miss.rawValue,
                                                itemID: nil, source: SuggestionSource.aiReferenceUnverified.rawValue, matrixFallback: true)
-            sendReply(request, marker: marker, source: .aiReferenceUnverified)
+            sendReply(request, marker: marker, source: .aiReferenceUnverified, interviewerQuestion: assembledForRouting.text)
             return
         }
 
@@ -865,12 +931,25 @@ final class AppCoordinator: ObservableObject {
                                                itemID: nil, source: SuggestionSource.matrixFallback.rawValue, matrixFallback: true)
         }
 
-        sendReply(request, marker: marker, source: packMiss == nil ? .none : .matrixFallback)
+        sendReply(request, marker: marker, source: packMiss == nil ? .none : .matrixFallback,
+                  interviewerQuestion: assembledForRouting.text)
     }
 
     /// Marks the turn as pending-consumed and streams `request`; `source` is set before any token.
-    private func sendReply(_ request: AnswerRequest, marker: (id: UUID, at: Date), source: SuggestionSource) {
+    private func sendReply(
+        _ request: AnswerRequest,
+        marker: (id: UUID, at: Date),
+        source: SuggestionSource,
+        interviewerQuestion: String,
+        packItemID: String? = nil
+    ) {
         pendingConsumedMarker = (audioMode, marker.id, marker.at)
+        pendingSuggestionProvenance = PendingSuggestionProvenance(
+            mode: .reply,
+            source: SessionSuggestionSource(replySource: source),
+            interviewerQuestion: interviewerQuestion,
+            packItemID: packItemID
+        )
         suggestion.begin(mode: .reply, source: source)
         statusMessage = "Generating reply…"
         #if DEBUG

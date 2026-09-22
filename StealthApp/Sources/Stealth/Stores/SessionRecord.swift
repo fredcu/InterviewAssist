@@ -25,18 +25,45 @@ struct SessionLine: Codable, Identifiable, Equatable {
 // `Speaker` is a raw-value enum → free `Codable` conformance.
 extension Speaker: Codable {}
 
-/// One saved listening session: its time bounds and full transcript.
+/// One saved listening session: its time bounds, full transcript, and — from Phase 5 on —
+/// archival answer provenance. `interviewSnapshot`/`suggestions` decode safely from older
+/// transcript-only session files (missing -> nil / []); old History never breaks.
 struct SessionRecord: Codable, Identifiable, Equatable {
     let id: UUID
     let startedAt: Date
     let endedAt: Date
     let lines: [SessionLine]
+    let interviewSnapshot: SessionInterviewSnapshot?
+    let suggestions: [SessionSuggestionRecord]
 
-    init(id: UUID = UUID(), startedAt: Date, endedAt: Date, lines: [SessionLine]) {
+    init(
+        id: UUID = UUID(),
+        startedAt: Date,
+        endedAt: Date,
+        lines: [SessionLine],
+        interviewSnapshot: SessionInterviewSnapshot? = nil,
+        suggestions: [SessionSuggestionRecord] = []
+    ) {
         self.id = id
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.lines = lines
+        self.interviewSnapshot = interviewSnapshot
+        self.suggestions = suggestions
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, startedAt, endedAt, lines, interviewSnapshot, suggestions
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        startedAt = try values.decode(Date.self, forKey: .startedAt)
+        endedAt = try values.decode(Date.self, forKey: .endedAt)
+        lines = try values.decode([SessionLine].self, forKey: .lines)
+        interviewSnapshot = try values.decodeIfPresent(SessionInterviewSnapshot.self, forKey: .interviewSnapshot)
+        suggestions = try values.decodeIfPresent([SessionSuggestionRecord].self, forKey: .suggestions) ?? []
     }
 
     var lineCount: Int { lines.count }

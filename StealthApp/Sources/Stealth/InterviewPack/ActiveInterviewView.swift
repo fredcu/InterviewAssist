@@ -78,6 +78,9 @@ final class ActiveInterviewViewModel: ObservableObject {
         guard allowPackChange() else { return false }
         do {
             try store.activate(packID: id)
+            // A previous failed import must not stay attached once an unrelated valid
+            // pack is activated — store load warnings are a separate concern and untouched.
+            importErrors = []
             actionError = nil
             return true
         } catch {
@@ -91,6 +94,7 @@ final class ActiveInterviewViewModel: ObservableObject {
         guard allowPackChange() else { return false }
         do {
             try store.deactivate()
+            importErrors = []
             actionError = nil
             return true
         } catch {
