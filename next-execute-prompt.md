@@ -1,410 +1,371 @@
-# Next Execute Prompt — Interview Pack Phase 3: Pack-First Live Runtime + Safe Miss Fallback
+# Next Execute Prompt — Interview Pack Phase 3.1: Live Runtime Safety Hardening
 
-Baseline: latest clean origin/main. Phase 2.2 is accepted.
+Baseline: `3bbcc487aae4411c35b99e30e253fe574c27b3d9` on `main`.
 
-This phase wires the already-tested Interview Pack subsystem into the real Reply path. The approved lookup order is:
-
-current-parent follow-up
--> Questions
--> Broad Questions
--> PACK_MISS
--> verified fallback / generated reference
+Phase 3 implementation at `2cd504a5a55e9b84f0a8361a4fbf38d4cd2c27f4` is structurally strong and passed its reported local gates, but independent review found four correctness/safety gaps that must be closed before Phase 4 Active Interview UI.
 
 Read first:
-- docs/INTERVIEW_PACK_DESIGN.md
-- docs/INTERVIEW_PACK_AUTHORING_TEMPLATE.md
-- docs/ARCHITECTURE.md
-- AppCoordinator.swift
-- PromptBuilder.swift
-- SuggestionStore.swift
-- OverlayView.swift
-- InterviewPack/*
-- KnowledgeRetriever.swift
-- QuestionRouter.swift
-- ReferenceEligibilityEvaluator.swift
-- existing AppCoordinator / PromptBuilder / UnverifiedReference isolation tests
+- `docs/INTERVIEW_PACK_DESIGN.md`
+- `docs/INTERVIEW_PACK_AUTHORING_TEMPLATE.md`
+- `docs/ARCHITECTURE.md`
+- `InterviewPackAnswerContext.swift`
+- `InterviewPackStore.swift`
+- `AppCoordinator.swift`
+- `PromptBuilder.swift`
+- `KnowledgeRetriever.swift`
+- Phase 3 tests
 
-Work directly on main. Do not create a branch.
+Work directly on `main`. Do not create a branch.
 
-## 1. Preserve the accepted Phase 2.2 contract
+Do not start Phase 4 UI.
 
-Do not change:
-- exactly two prepared search layers: Questions then Broad Questions;
-- parent-scoped follow-ups only;
-- Possible phrasings as the prepared paraphrase index;
-- Q/B families only;
-- STAR Library supporting evidence only;
+---
+
+## 1. Preserve accepted Phase 3 behavior
+
+Keep all of these:
+
+- Pack-first live Reply path;
+- current-parent follow-up -> Questions -> Broad Questions -> PACK_MISS;
+- Q/B-only pack family state;
+- prepared pack hit bypasses normal Matrix story competition and Profile Focus/Support;
+- boundary-only Matrix guard on pack hits;
+- transactional pack state commit on successful `response.done`;
+- PACK_MISS verified Matrix fallback;
+- AI REFERENCE — UNVERIFIED only for uncovered personal-history questions with no usable verified example;
+- AI Reference badge in overlay, but not inside copied answer text;
+- Unverified Reference store remains outside live retrieval;
 - no direct STAR search;
-- no global follow-up search;
-- PACK_EXACT / PACK_FOLLOWUP / PACK_MISS;
-- no combined Q/B ranking;
-- a miss is valid and intentional.
+- no PACK_BROAD candidate mode;
+- no Active Interview management UI yet.
 
-Do not loosen Phase 2.2 retrieval thresholds merely to reduce misses.
+Do not redesign the architecture.
 
-## 2. Wire InterviewPackStore into AppCoordinator
+---
 
-Add an InterviewPackStore dependency/property to AppCoordinator, injectable for tests, with a production default.
+## 2. Fix active-pack deactivate/reactivate state leakage
 
-The live Reply path must take one active-pack snapshot per answer request.
+Current defect:
 
-If there is no active pack:
-- preserve the existing production path exactly.
+`AppCoordinator` resets pack state when a **different active non-nil key** is observed during a later Reply request.
 
-If there is an active pack:
-- create/use InterviewPackRetriever for that pack;
-- retrieve using the current InterviewPackRuntimeState;
-- branch on PACK_EXACT / PACK_FOLLOWUP / PACK_MISS before normal Matrix story retrieval.
+However:
 
-Do not add Active Interview management UI in this phase. Phase 4 owns import/activate/replace UI.
+```text
+Pack A active
+-> Q06 commits
+-> deactivate Pack A
+-> optionally run legacy/Matrix turns
+-> reactivate the same Pack A
+-> next Reply
+```
 
-## 3. Transactional pack runtime state
+can retain the old `packStateKey` / Q06 family because no non-nil key change was observed.
 
-Do not mutate the committed pack family as soon as a request is sent.
+This violates the state boundary: deactivation and reactivation must start a fresh Pack conversation.
 
-Maintain:
-- committed InterviewPackRuntimeState;
-- pending proposed pack state for the current streaming reply.
+Required:
 
-Rules:
-- successful response.done -> commit proposed pack state;
-- realtime error / failed suggestion -> discard pending proposed state;
-- active pack ID changes -> reset committed and pending pack state;
-- stop/reset session -> clear conversational pack state;
-- retry after an error must behave as though the failed answer never advanced the family.
+- activation, deactivation, deletion of the active pack, and active-pack source replacement must invalidate committed and pending pack state;
+- deactivate -> reactivate same pack before another Reply must still reset;
+- source-fingerprint change for the active pack must reset;
+- failed/successful streaming semantics remain transactional;
+- no old Q/B parent may resurrect after any active-pack lifecycle break.
 
-This should mirror the existing transactional consumed-marker / retrieval-context behavior.
+Preferred approach:
+- observe `InterviewPackStore` published active selection / pack collection changes in AppCoordinator, or introduce an explicit monotonic store revision that AppCoordinator observes;
+- do not rely only on comparing the current non-nil key inside `requestSuggestion`.
 
-Add DEBUG inspection helpers only where tests need them; do not expose internal IDs in spoken text.
+Tests:
 
-## 4. Pack hit must bypass normal Matrix story competition
+1. Pack A Q06 committed -> deactivate -> reactivate same Pack A -> `Why?` must not resolve to Q06.
+2. Pack A Q06 committed -> deactivate -> one Matrix Reply -> reactivate same Pack A -> no old family.
+3. active pack replaced in-place with a changed source fingerprint -> family resets before next Reply.
+4. active pack changes while a Reply is streaming -> old proposed family must not be committed into the new active-pack context.
+5. normal same-pack successful follow-up continuity remains intact.
 
-For PACK_EXACT or PACK_FOLLOWUP:
+---
 
-Do NOT run the normal KnowledgeRetriever personal-story selection / Interview Profile Focus-Support augmentation to decide the answer.
+## 3. Explicit verified boundary must suppress fictional past-story fallback
 
-The selected Q/B/follow-up is already the answer source.
+Current risk:
 
-Construct a pack-specific prompt context from only:
+`InterviewPackMissFallback.decide` considers route + usable verified example, but does not consult:
 
-### Q/B exact hit
-- CURRENT INTERVIEWER QUESTION
-- selected parent ID/title
-- selected prepared Answer
-- selected block Primary evidence STAR only if explicitly linked and useful
-- pack global Do Not Overclaim boundaries
-- narrow applicable VERIFIED global hard boundaries
-- optional presentation/tone context that cannot become evidence
+- `retrieved.provenance.hasExplicitBoundaryTrigger`;
+- `.gapBridge` route / secondary gapBridge.
 
-### explicit follow-up hit
-- CURRENT INTERVIEWER QUESTION
-- parent ID/title
-- exact prepared follow-up question + answer
-- parent prepared Answer only if useful for coherence
-- linked Primary evidence STAR only if useful
-- boundaries
+This means a personal-history Pack miss in a confirmed no-direct-experience area can enter `aiReferenceUnverified`.
 
-### contextual follow-up
-- CURRENT INTERVIEWER QUESTION
-- current parent Answer
-- that parent's follow-ups
-- linked Primary evidence STAR
-- boundaries
+That is not acceptable.
 
-Instruction:
-- answer the exact current turn;
-- natural shortening/reordering is allowed;
-- prepared content is primary;
-- no new personal facts;
-- no changed metrics, systems, actors, ownership or causality;
-- no switching to another story/block;
-- do not repeat the whole STAR unless the follow-up asks for it.
+Rule:
 
-Do not pass the whole Matrix on a pack hit.
+```text
+PACK_MISS
++ personal-history wording
++ explicit verified boundary trigger or gapBridge
+=> boundary-safe verified/bridge answer
+=> source = matrixFallback
+=> NO fictional past-event AI reference
+```
 
-## 5. Narrow global boundary protection on pack hits
+Examples:
+- “Tell me about a time you led an SAP implementation.”
+- “Give me an example of a formal RFP/tender you led.”
+- any other question whose VERIFIED Matrix explicitly says not to claim that past experience.
 
-Pack Do Not Overclaim applies on every pack hit.
+The answer can still be useful:
+- state the verified limitation accurately;
+- bridge to adjacent real experience;
+- explain approach/transferability where appropriate.
 
-Also preserve relevant VERIFIED Matrix hard boundaries without invoking unrestricted story competition.
+But it must not create a fictional first-person past event that directly conflicts with a confirmed boundary.
 
-Implement the smallest clean boundary-only mechanism:
-- reuse/extract existing deterministic boundary-trigger logic where possible;
-- return boundary text/IDs only;
-- it must never return ordinary evidence as an alternate answer source;
-- it must never alter which Q/B block was selected.
+Implementation:
+- extend `InterviewPackMissFallback.decide` or the caller with boundary/gap awareness;
+- reuse existing `RetrievalProvenance.hasExplicitBoundaryTrigger` and `QuestionRoute` gap semantics;
+- do not add another classifier;
+- do not weaken boundary triggers.
 
-Tests must prove:
-- Q13/SAP pack hit still receives the no-direct-SAP boundary;
-- technical-ownership wording still receives the ownership boundary where applicable;
-- a pack hit never gains an unrelated Matrix story.
+Tests:
+- Pack miss + behavioural/personal + explicit SAP boundary -> `.matrixFallback`, no AI Reference badge.
+- Pack miss + formal tender/RFP boundary -> `.matrixFallback`.
+- ordinary uncovered behavioural with no boundary -> still `.aiReferenceUnverified`.
+- scenario/general miss -> remains professional/matrix fallback.
 
-Do not use Unverified Reference records as boundary or evidence sources.
+---
 
-## 6. Add pack-specific PromptBuilder path
+## 4. Remove rolling recent transcript from standard Pack/AI-reference prompts
 
-Prefer a typed context rather than pretending pack content is RetrievedKnowledge.
+Current mismatch:
 
-A reasonable shape is a new value such as InterviewPackPromptContext containing:
-- packID;
-- parentID;
-- matchKind;
-- parent title;
-- prepared answer;
-- exact follow-up answer when applicable;
-- optional parent follow-ups for contextual continuation;
-- optional linked STAR evidence;
-- boundaries.
+- `buildPackRequest` accepts/appends `recentContext`;
+- `buildAIReferenceRequest` also accepts/appends `recentContext`;
+- the AI-reference code comment says its source is “turn, role, and boundaries only”.
 
-Add a PromptBuilder entry point/overload that returns the existing AnswerRequest so RealtimeClient integration remains simple.
+For standard interview mode, the rolling transcript is unnecessary on a prepared Pack hit and is undesirable in the fictional-reference generator because it can reintroduce unrelated prior speech / provenance.
 
-The pack-specific system instruction must preserve the existing spoken-English/tone behavior but explicitly make the prepared pack the primary source.
+Required standard-mode contract:
 
-Pack hit input must not contain:
-- Interview Profile Focus/Support items;
-- unrelated Matrix evidence;
-- unrestricted Matrix example candidates;
-- Unverified Reference content.
+### Prepared Pack hit
+Input may contain:
+- current interviewer turn;
+- selected prepared answer / exact follow-up;
+- parent follow-ups only when contextual continuation needs them;
+- exact Primary-evidence STAR only;
+- pack boundaries;
+- triggered VERIFIED hard boundaries;
+- timing/presentation guidance.
 
-## 7. PACK_MISS cascade
+Do not append normal rolling `RECENT CONVERSATION CONTEXT`.
 
-If active pack retrieval returns PACK_MISS:
+### AI REFERENCE — UNVERIFIED
+Input may contain:
+- current interviewer turn;
+- target company/role if needed;
+- applicable pack + VERIFIED boundaries.
 
-1. Continue into the existing QuestionRouter + VERIFIED Matrix retrieval path.
-2. Let verified evidence answer when there is a usable real match/candidate.
-3. If the question requires personal past experience and there is no usable verified example, generate an AI reference answer rather than leaving Fred with a blank/gap-safe non-answer.
-4. Scenario/hypothetical/general questions may use professional reasoning/general knowledge plus boundaries.
+Do not append standard rolling recent transcript.
 
-This is still one live answer request. Do not first call one model for selection and then another model for the answer.
+### Phone mode
+Phone mode may keep the bounded mixed conversation needed to identify the current interviewer prompt, but the prompt must label it clearly as conversational context only, never personal evidence.
 
-### Usable verified personal fallback
+Tests:
+- standard pack hit request contains no `RECENT CONVERSATION CONTEXT`;
+- standard AI-reference request contains no `RECENT CONVERSATION CONTEXT`;
+- a sentinel placed in prior transcript does not appear in either standard request;
+- phone-mode mixed-conversation behavior remains unchanged and explicitly non-evidentiary.
 
-Use existing retrieval structure rather than inventing a new global search.
+Do not remove current-turn text.
 
-For behavioural/personal-history routes:
-- a selected verified primary example is usable;
-- bounded verified example candidates already returned by the existing retriever are usable if existing PromptBuilder rules can answer from exactly one without blending;
-- generic profile fallback/background with no event-level example is not enough to pretend a past event exists.
+---
 
-Do not weaken Matrix truth rules.
+## 5. Resolve linked Primary-evidence STAR by exact ID, never prefix
 
-## 8. AI REFERENCE — UNVERIFIED live mode
+Current code:
 
-When:
-- Questions misses;
-- Broad Questions misses;
-- the current question asks for past personal experience;
-- and no usable verified Matrix example exists;
+```swift
+pack.starStories.first { block.primaryEvidence?.hasPrefix($0.id) == true }
+```
 
-the LLM may generate a plausible fictional/hypothetical reference story so Fred has something useful to adapt instead of freezing.
+is prefix-ambiguous.
 
-This is intentionally different from normal verified answering.
+For example, if both `STAR 1` and `STAR 10` exist, `Primary evidence: STAR 10` can resolve to `STAR 1` depending on array order.
 
-Requirements:
-- mark the live suggestion with source metadata equivalent to AI REFERENCE — UNVERIFIED;
-- show a compact visible badge/label in the existing suggestion card;
-- do NOT put the warning text into the answer body itself;
-- Copy continues to copy only the answer text, not the badge;
-- output may be ready-to-speak first-person sample wording because the badge makes its status clear to Fred;
-- prompt must explicitly say the story is a private sample for adaptation, not verified history;
-- avoid unnecessary invented employer names, exact metrics, named systems, authority/ownership or claims that conflict with known boundaries;
-- prefer a realistic concise structure over elaborate fiction;
-- never insert it automatically into Matrix, STAR Library, Interview Pack, or verified knowledge;
-- never treat it as verified evidence on the next turn merely because it was generated;
-- do not use existing Unverified Reference records as live retrieval evidence.
+Required:
 
-For scenario/hypothetical/general PACK_MISS answers:
-- generate a direct professional reference answer;
-- do not fabricate a past event unless the interviewer explicitly asks for one.
+- normative authoring uses exactly one story ID in `Primary evidence`;
+- resolve case-insensitively after whitespace normalization by exact story ID;
+- `STAR 1` must not match `STAR 10`;
+- `Knowledge`, `Opening - no STAR required`, etc. resolve to no linked story;
+- do not fall back to a prefix guess.
 
-## 9. Suggestion source metadata
+Tests:
+- STAR 1 and STAR 10 both present; Q points to STAR 10 -> links STAR 10 only.
+- Q points to STAR 1 -> links STAR 1 only.
+- Reserve STAR exact link works.
+- non-story Primary evidence -> nil.
+- malformed/nonexistent story ID -> nil (parser warning/error only if current design already requires it; do not invent a fatal rule in this pass unless documented).
 
-Add the minimum source metadata needed for runtime safety, for example:
+---
 
-- preparedPack
-- verifiedFallback
-- aiReferenceUnverified
-- normal / none as needed for compatibility
+## 6. Re-check pack-hit boundary isolation
 
-The exact names are implementation choices.
+Keep `KnowledgeRetriever.boundaryGuard(for:)` boundary-only.
 
-Requirements:
-- source is set before streaming begins;
-- new request/reset/error cannot leave a stale AI-reference badge on a later verified/prepared answer;
-- Recap and Follow-up hotkey modes retain their current behavior and must not inherit a stale Reply source badge;
-- pack/Matrix internal IDs must not be shown to the user.
+Regression tests must still prove:
+- SAP Pack Q gets no-direct-SAP hard boundary;
+- technical-ownership follow-up gets ownership boundary;
+- no ordinary Matrix evidence/story is attached on a Pack hit;
+- no Interview Profile Focus/Support content appears;
+- no previous Matrix spoken answer appears;
+- no ReferenceStore content appears.
 
-Do not implement full History provenance in this phase; Phase 5 owns persisted diagnostics/history.
+---
 
-## 10. Interaction with existing Unverified Reference subsystem
+## 7. Re-check transactional state
 
-Keep the existing ReferenceStore / ReferenceGenerator truth isolation intact.
+After the lifecycle reset fix, preserve:
 
-Critical:
-- ReferenceStore content remains outside KnowledgeStore, InterviewPackRetriever and live prompt evidence.
-- Do not make saved unverified references searchable by live Reply.
-- A live aiReferenceUnverified answer must not automatically promote/save itself into Matrix or Pack.
-- Avoid duplicate post-success reference generation for an answer already produced in aiReferenceUnverified mode.
-- Existing reference generation behavior for ordinary verified/legacy paths should not regress unless a test proves a necessary change.
+- proposed Q/B family advances only on successful `response.done`;
+- realtime error discards pending family;
+- Pack hit clears previous Matrix context only on success;
+- AI-reference clears previous Matrix context only on success;
+- Matrix fallback maintains existing previous-context semantics;
+- Recap / Follow-up hotkey modes do not mutate Pack family.
 
-## 11. PreviousRetrievalContext isolation
+Add a regression for active-pack lifecycle change during an in-flight reply.
 
-On a pack hit:
-- do not reuse previous Matrix retrieval context as evidence;
-- clear or suppress stale PreviousRetrievalContext transactionally so a later turn cannot blend old Matrix stories into the prepared pack family.
+---
 
-On PACK_MISS:
-- normal Matrix fallback may use existing PreviousRetrievalContext rules only when those rules are appropriate for the current non-pack fallback question.
+## 8. No UI work
 
-Pack family state and Matrix PreviousRetrievalContext are separate concepts.
+Do not implement:
+- Active Interview import window;
+- menu replacement of Interview Profiles;
+- pack editor;
+- recent-pack menu;
+- history provenance UI.
 
-Tests must prove a previous Matrix story cannot leak into a pack hit.
+Those belong to Phase 4+.
 
-## 12. Required integration tests
+---
 
-Add focused tests for at least:
+## 9. Documentation
 
-### No active pack
-- existing Reply path remains byte/semantics compatible where practical;
-- representative existing AppCoordinator regressions stay green.
+Update `docs/ARCHITECTURE.md` only if needed to describe the hardened behavior that actually exists.
 
-### Pack exact
-- Q13 ERP/SAP wording -> prepared Q13 answer context;
-- Q hit bypasses Matrix story selection/profile augmentation;
-- linked STAR support is limited to Primary evidence;
-- pack boundaries included.
+Do not rewrite target design except for a concrete contradiction; the design authority was already clarified before this pass.
 
-### Broad fallback
-- "Tell me about a challenge you faced." -> Questions misses -> B01;
-- uses B01 prepared answer;
-- no Matrix story competition.
+---
 
-### Follow-up
-- Q08 then "How much did you save?" -> Q08.Fxx;
-- B01 then "What did you learn?" -> B01.Fxx;
-- generic "Why?" stays current parent;
-- family advances only after successful response.done.
-
-### Topic switch
-- Q06 current -> "SAP?" -> prepared Q13;
-- prepared broad question switches Q family -> B family;
-- failed realtime answer does not commit the switch.
-
-### Pack miss
-- unprepared question searches Questions then Broad then enters existing fallback;
-- miss clears pack family only on successful fallback completion;
-- verified Matrix example available -> verified fallback, not AI reference;
-- no usable verified personal example -> aiReferenceUnverified;
-- scenario/general miss -> professional answer mode, not fictional past story.
-
-### AI reference safety
-- visible suggestion source metadata/badge is unverified;
-- answer body does not include internal warning boilerplate;
-- Copy payload remains answer text only;
-- no Matrix/Pack mutation;
-- no ReferenceStore live retrieval;
-- no second post-success Reference generation for an already-aiReference answer;
-- next prepared/verified reply clears the badge.
-
-### Active pack switch
-- changing active pack resets Q/B family immediately for the next request;
-- no old pack family leaks.
-
-### Boundaries
-- no-direct-SAP and technical-ownership guard remain effective on pack hits;
-- global boundaries override generated reference content.
-
-## 13. Diagnostics
-
-Add developer diagnostics sufficient to tell:
-- active pack ID;
-- PACK_EXACT / PACK_FOLLOWUP / PACK_MISS;
-- selected Q/B/follow-up ID;
-- source class: preparedPack / verifiedFallback / aiReferenceUnverified;
-- whether Matrix fallback ran.
-
-Do not expose these internal diagnostics in spoken answer text.
-
-## 14. Scope exclusions
-
-Do NOT:
-- build the Active Interview import/management UI yet;
-- remove Interview Profile UI/code yet;
-- remove legacy Profile tests yet;
-- add vector search/embeddings;
-- make ReferenceStore searchable for live answers;
-- redesign audio/transcription;
-- change model/provider/API unless required by existing runtime contract;
-- start Phase 4/5/6.
-
-## 15. Documentation
-
-Update docs/ARCHITECTURE.md to describe the live Pack-First path only after implementation is green.
-
-The target design remains docs/INTERVIEW_PACK_DESIGN.md.
-
-If implementation reveals a product contradiction rather than a coding detail, stop and report it instead of silently changing target design.
-
-## 16. Gates
+## 10. Gates
 
 Before editing:
 
+```sh
 git checkout main
 git pull --ff-only origin main
 git status --short
 git rev-parse HEAD
+```
 
-Expected starting HEAD is the actual latest clean origin/main.
+Expected starting HEAD:
+`3bbcc487aae4411c35b99e30e253fe574c27b3d9`
+
+If origin/main advanced intentionally, inspect and use the latest clean main. Never reset newer work.
 
 Run focused:
-- InterviewPack parser/store/retriever/state tests;
-- new pack PromptBuilder tests;
-- new AppCoordinator Pack-First tests;
-- existing PromptBuilder / AppCoordinator / KnowledgeRetriever / UnverifiedReference isolation regressions.
+- Interview Pack parser/retriever/store/state tests;
+- InterviewPackAnswerPathTests;
+- InterviewPackCoordinatorTests;
+- AppCoordinatorRegressionTests;
+- PromptBuilderTests;
+- KnowledgeRetrieverTests;
+- ReferenceEligibilityTests;
+- ReferenceCoordinatorRegressionTests;
+- UnverifiedReferenceIsolationTests.
 
 Then:
-- cd StealthApp
-- xcodegen generate
-- full Debug xcodebuild test with fresh DerivedData/result bundle: exit 0, 0 failures
-- Release build with CODE_SIGNING_ALLOWED=NO: exit 0
-- git diff --check
 
-Do not stage build stamps, DerivedData, result bundles or local artifacts.
+```sh
+cd StealthApp
+xcodegen generate
 
-## 17. Commit/push
+rm -rf /tmp/InterviewAssist-pack-phase3-1-tests /tmp/InterviewAssist-pack-phase3-1-tests.xcresult
+xcodebuild -project Stealth.xcodeproj -scheme Stealth -destination 'platform=macOS' \
+  -configuration Debug \
+  -derivedDataPath /tmp/InterviewAssist-pack-phase3-1-tests \
+  -resultBundlePath /tmp/InterviewAssist-pack-phase3-1-tests.xcresult \
+  CODE_SIGNING_ALLOWED=NO test
+```
 
-Work directly on main.
-No branch.
+Required: exit 0 and 0 failures.
+
+Then:
+
+```sh
+rm -rf /tmp/InterviewAssist-pack-phase3-1-release
+xcodebuild -project Stealth.xcodeproj -scheme Stealth \
+  -configuration Release \
+  -derivedDataPath /tmp/InterviewAssist-pack-phase3-1-release \
+  CODE_SIGNING_ALLOWED=NO build
+```
+
+Required: exit 0.
+
+Then:
+
+```sh
+git diff --check
+git status --short
+```
+
+Do not stage build stamps, result bundles, DerivedData or local artifacts.
+
+---
+
+## 11. Commit/push
+
+Work directly on `main`.
+Do not create a branch.
 
 Only commit/push after all gates pass.
 
 Suggested commit:
-Wire Interview Pack into live answer routing
 
-Stop after Phase 3. Do not start Active Interview UI.
+```text
+Harden Interview Pack live routing state and fallback
+```
 
-## 18. Final report
+Push origin/main.
+
+Stop after Phase 3.1. Do not start Phase 4 UI.
+
+---
+
+## 12. Final report
 
 Report:
+
 1. starting/final SHA;
 2. changed files;
-3. AppCoordinator pack-store/state integration;
-4. transactional pack-state behavior;
-5. exact Questions -> Broad Questions -> PACK_MISS runtime path;
-6. pack-specific PromptBuilder contract;
-7. Matrix-story bypass proof on pack hit;
-8. boundary-only Matrix guard behavior;
-9. PACK_MISS verified fallback behavior;
-10. AI REFERENCE — UNVERIFIED trigger rule;
-11. suggestion source/badge behavior;
-12. Unverified Reference isolation result;
-13. previous Matrix context isolation result;
-14. active-pack switch/reset result;
-15. focused test count/result;
-16. full Debug total/failures;
-17. Release build result;
-18. git diff --check;
-19. confirmation no branch;
-20. confirmation Phase 4 UI was not started.
+3. active-pack lifecycle reset mechanism;
+4. deactivate/reactivate-same-pack regression result;
+5. in-flight active-pack switch result;
+6. explicit-boundary AI-reference suppression rule;
+7. SAP/tender boundary regressions;
+8. standard pack prompt recent-context isolation;
+9. standard AI-reference recent-context isolation;
+10. phone-mode context result;
+11. exact Primary-evidence STAR resolution;
+12. pack-hit Matrix/Profile/Reference isolation regressions;
+13. focused test count/result;
+14. full Debug total/failures;
+15. Release result;
+16. git diff --check;
+17. confirmation no branch;
+18. confirmation Phase 4 UI was not started.
 
 Stop after the report.
