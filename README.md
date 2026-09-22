@@ -15,6 +15,8 @@
 
 ---
 
+> **Development direction (Interview Pack First):** the current code still contains the legacy Interview Profile / Focus-Support runtime. The next refactor is governed by [docs/INTERVIEW_PACK_DESIGN.md](docs/INTERVIEW_PACK_DESIGN.md) and [next-execute-prompt.md](next-execute-prompt.md). Do not use removed historical Profile-first design documents as implementation authority.
+
 Stealth is a **native macOS meeting assistant** ("AI meeting copilot") that listens to both sides of a live call, **live-transcribes** the conversation, and — on a hotkey — suggests a **natural-English reply** you can say out loud. The floating overlay is **invisible to screen recording and screen sharing** (that's the "stealth"), so it never shows up when you share your screen on Zoom, Google Meet, Microsoft Teams, or a native call.
 
 It was built for a **non-native English speaker** taking calls with native Australian/US speakers — but it's useful for anyone who wants a **real-time transcript** and **AI-suggested responses** during meetings, interviews, or sales calls.
@@ -56,7 +58,7 @@ Swift SwiftUI menu bar app, Zoom Google Meet Teams transcription, interview copi
 - 🔐 **Key stays in the Keychain** — your OpenAI API key is stored in the macOS Keychain, never on disk or in the repo.
 - 🗂️ **Session history** — past meeting transcripts are kept locally so you can review them.
 - 🧾 **In-app Knowledge Manager** — add/edit verified facts and runtime-item metadata from the menu bar (no Terminal/Xcode/rebuild); existing item IDs stay fixed and runtime items cannot be deleted here. Generate JSON compiles and hot-reloads the live knowledge base immediately.
-- 🎯 **Interview Profiles** — save a JD, company, and role per interview, and let a local (offline, no-LLM) analyzer suggest which verified facts to emphasize; switch the active profile from the menu with no restart.
+- 🎯 **Interview preparation runtime** — the current build still exposes legacy Interview Profiles. The approved refactor replaces that user workflow with an **Active Interview Markdown Pack**: import the FINAL `.md`, activate it, search prepared primary questions/follow-ups first, then fall back to verified Matrix truth only when the pack does not cover the turn.
 - ⚡ **Native performance** — Swift/SwiftUI + ScreenCaptureKit + AVAudioEngine. No browser, no Electron, no Node.
 
 ## How it works
@@ -188,10 +190,10 @@ After editing, re-run `./run.sh` and confirm the **build number** (shown in the 
 Stealth/
 ├── README.md                 ← you are here
 ├── CLAUDE.md                 ← agent/dev context for the codebase
-├── docs/                     ← technical reference, design & implementation plans
-│   ├── ARCHITECTURE.md
-│   ├── INTERVIEW_ASSIST_DESIGN.md
-│   └── IMPLEMENTATION_PLAN.md
+├── docs/                     ← technical reference and active design authority
+│   ├── README.md              ← document authority / status index
+│   ├── ARCHITECTURE.md        ← current implementation baseline
+│   └── INTERVIEW_PACK_DESIGN.md ← approved target refactor
 ├── tasks/                    ← working notes (todo, lessons)
 └── StealthApp/
     ├── project.yml           ← xcodegen spec (source of truth for the Xcode project)
