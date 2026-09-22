@@ -60,6 +60,21 @@ final class QuestionRouterTests: XCTestCase {
         )
     }
 
+    func testGiveUsExampleRoutesBehavioural() {
+        let prompts = [
+            "Give us an example of managing stakeholders with different priorities or expectations.",
+            "Can you give us an example of managing conflicting stakeholder expectations?"
+        ]
+
+        for prompt in prompts {
+            XCTAssertEqual(
+                router.classify(prompt).primary,
+                .behavioural,
+                "Give-us example prompt '\(prompt)' must route to behavioural"
+            )
+        }
+    }
+
     func testHypotheticalRoute() {
         let text = "What would you do if a key supplier delayed an important shipment?"
         let route = router.classify(text)
