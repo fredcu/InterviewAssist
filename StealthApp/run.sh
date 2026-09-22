@@ -46,6 +46,22 @@ pkill -x InterviewAssist 2>/dev/null || true
 pkill -x Stealth 2>/dev/null || true
 sleep 1
 
+# Clean up legacy Xcode DerivedData app bundles that may already be registered by
+# Spotlight/LaunchServices as a second InterviewAssist. Keep intermediates intact; Xcode
+# can recreate these product bundles on the next build, and the pre-build .metadata_never_index
+# marker in project.yml prevents those future products from being indexed.
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+for stale_app in \
+  "$HOME"/Library/Developer/Xcode/DerivedData/Stealth-*/Build/Products/*/InterviewAssist.app \
+  "$HOME"/Library/Developer/Xcode/DerivedData/Stealth-*/Build/Products/*/Stealth.app; do
+  [[ -d "$stale_app" ]] || continue
+  echo "Removing stale Xcode product: $stale_app"
+  if [[ -x "$LSREGISTER" ]]; then
+    "$LSREGISTER" -u "$stale_app" 2>/dev/null || true
+  fi
+  rm -rf "$stale_app"
+done
+
 # Install to the stable public-facing /Applications path.
 # Remove the legacy Stealth.app bundle so Finder shows only InterviewAssist.
 echo "Installing to $DEST"
