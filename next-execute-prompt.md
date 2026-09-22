@@ -1,342 +1,197 @@
-# Next Execute Prompt — Interview Pack Phase 2: Retriever + Follow-Up State
+# Next Execute Prompt — Interview Pack Phase 2.1 Retrieval Hardening
 
-Phase 1 accepted implementation baseline: 912bf3dbb4fe0e8462e2a0c50a8426cf1383c851.
+Baseline: c9cf589c32573d9af03ac89cf254b0a54178a36e on main.
 
-Start from latest clean origin/main. Work directly on main. Do not create a branch.
+Phase 2 implementation is structurally sound and inert, but independent review found two retrieval-contract gaps that must be closed before Phase 3 live integration.
 
-This phase implements local Interview Pack retrieval and conversational pack state only.
-Do NOT integrate the new retriever into AppCoordinator, PromptBuilder, Realtime, History UI or Active Interview UI. That is Phase 3.
-
-## 1. Read first
+Read first:
 - docs/INTERVIEW_PACK_DESIGN.md
-- current InterviewPack models/parser/store
-- TextNormalizer
-- QuestionRouter
-- existing legacy follow-up helpers only as reference; avoid coupling the new Pack retriever to Matrix retrieval.
+- docs/INTERVIEW_PACK_AUTHORING_TEMPLATE.md
+- docs/ARCHITECTURE.md
+- InterviewPackRetriever.swift
+- InterviewPackRuntimeState.swift
+- InterviewPack parser/store tests and retrieval fixture/tests.
 
-## 2. Goal
-Implement a deterministic local InterviewPackRetriever with four high-level outcomes:
-- PACK_EXACT
-- PACK_FOLLOWUP
-- PACK_BROAD
-- PACK_MISS
+Work directly on main. Do not create a branch.
 
-Prepared source kinds:
-- primary Q
-- Q follow-up
-- Technical Quick Answer
-- direct STAR
-- STAR follow-up
-- contextual continuation
-- broad bounded candidate set
+## 1. Preserve the current Phase 2 architecture
+Keep:
+- PACK_EXACT / PACK_FOLLOWUP / PACK_BROAD / PACK_MISS;
+- question and story family state;
+- direct STAR fallback;
+- <=3 broad candidates;
+- deterministic TextNormalizer/local scoring;
+- no Matrix/network/embeddings/LLM;
+- no AppCoordinator/PromptBuilder/Realtime/UI integration.
 
-No network, no vector DB, no embeddings, no LLM call in Phase 2.
-For ambiguous PACK_BROAD, return candidates only. LLM tie-break comes in Phase 3.
+Do not redesign the retriever from scratch.
 
-## 3. New runtime-state model
-Add InterviewPackRetriever.swift and InterviewPackRuntimeState.swift under the InterviewPack module.
+## 2. Fix globally searchable generic explicit follow-ups
+Current bug:
+- makeQuery marks turns such as 'What was the result?' and 'Can you give a real example?' as generic.
+- retrieve() currently returns PACK_MISS immediately for a generic turn with no current family, before global explicit follow-up search.
+- This violates the design rule that every explicit prepared follow-up is globally searchable when sufficiently unique/specific.
 
-State must support both question and story families:
-- InterviewPackFamilyRef.question(Qxx)
-- InterviewPackFamilyRef.story(STAR ID / Reserve STAR)
+The real FINAL pack contains unique explicit prepared follow-ups including:
+- Reserve STAR: 'What was the result?'
+- Q12: 'Can you give a real example?'
 
-InterviewPackRuntimeState should carry at minimum:
-- activePackID
-- currentFamily
-- lastMatchedItemID
-- lastMatchKind
+Required behaviour:
+1. Current-family explicit follow-up remains highest priority.
+2. With no current family, before generic-no-family miss, search exact/strong global explicit Q and STAR follow-ups.
+3. Resolve only when one follow-up clearly wins by exact/strong phrase plus margin.
+4. If the same generic follow-up wording exists in multiple families and cannot be disambiguated, do not guess. Return a safe unresolved result (PACK_MISS is acceptable in Phase 2; PACK_BROAD only if you deliberately model bounded follow-up ambiguity and test it).
+5. A generic turn with no unique explicit prepared follow-up still returns PACK_MISS.
 
-Do not model continuity only as currentPrimaryQuestionID. Direct Reserve STAR answers have their own prepared follow-ups.
+Add tests:
+- no family + exact 'Can you give a real example?' -> Q12.Fxx and family Q12;
+- no family + exact Reserve STAR 'What was the result?' -> Reserve STAR follow-up and story family, when unique in fixture;
+- duplicate identical 'What was the result?' under two families -> no arbitrary selection;
+- no family + bare 'Why?' with no unique explicit prepared child -> miss;
+- current family + generic wording still prefers that family over a global child elsewhere.
 
-Match/result types should distinguish:
-- primaryQuestion
-- questionFollowUp
-- quickAnswer
-- story
-- storyFollowUp
-- contextualFollowUp
-- broad
+## 3. Harden direct STAR personal-experience coverage
+Current direct STAR evaluation is gated mainly by broadIntent == pastExample.
+This is too narrow for natural personal-experience wording that does not literally use the existing cue phrases.
 
-Retrieval result must expose:
-- decision
-- selected candidate if resolved
-- broad candidates if ambiguous
-- broad intent (pastExample / approach) where applicable
-- proposed state
-- auditable diagnostics including score, margin and reason.
+Required examples that should be eligible for direct STAR fallback when no Q/Quick Answer strongly matches:
+- 'Have you used automation to improve a process?'
+- 'What automation have you done?'
+- 'What experience do you have with automation?'
+- 'Tell me about your automation experience.'
 
-## 4. Candidate priority
-Use this conceptual order:
-1. explicit follow-ups under current active family
-2. strong new-topic switch detection
-3. generic contextual continuation inside current family
-4. globally searchable explicit follow-ups
-5. primary Q title + Likely variants
-6. Technical Quick Answer title
-7. direct STAR fallback for behavioural/personal questions
-8. PACK_BROAD candidate formation
-9. PACK_MISS
+Do not simply classify every 'have you used X' as a behavioural STAR question if a stronger Q or Quick Answer exists.
+Priority remains:
+explicit follow-up > strong Q/variant/Quick Answer > direct STAR.
 
-## 5. Explicit follow-ups
-Examples:
-- current Q08 + 'How much did you save?' -> prepared Q08 follow-up, keep Q08 family.
-- current Reserve STAR + 'Did it change the database directly?' -> Reserve STAR.F01, keep story family.
-- no current family + 'Why Example Rail?' -> global Q01 follow-up and set Q01 family.
-- a sufficiently specific STAR follow-up may also match globally and set the corresponding story family.
+Implement the smallest deterministic personal-example/personal-experience intent expansion needed.
+You may extend query intent detection or reuse existing QuestionRouter semantics if doing so does not create undesirable coupling. Prefer a small local rule if sufficient.
 
-Never require the parent to have been asked first for an explicit prepared follow-up.
+Add negative/control tests:
+- 'Have you used SAP?' -> ERP/SAP Quick Answer, not STAR;
+- 'What is automation?' -> not a direct personal STAR;
+- 'How would you automate this future process?' -> scenario/general, not a past STAR unless a prepared Q/Quick Answer explicitly covers it.
 
-## 6. Generic contextual follow-up
-Recognise low-information turns such as:
-- Why?
-- What happened next?
-- What did you personally do?
-- What was your role?
-- What was the result?
-- What changed?
-- What did you learn?
-- How did you decide?
-- How did they respond?
-- Would you do anything differently?
-- Can you explain that?
-- Can you give me more detail?
+## 4. Validate the new authoring-template strategy
+docs/INTERVIEW_PACK_AUTHORING_TEMPLATE.md intentionally does NOT add a separate Broad Questions answer section.
 
-If there is an active family and no strong new-topic match, return PACK_FOLLOWUP / contextualFollowUp and preserve the family.
+Broad preparation uses existing runtime-supported fields:
+- generic past-example wording is deliberately placed in Likely variants of exactly one preferred Q;
+- broad approach/method wording is prepared as method-first Technical Quick Answers;
+- PACK_BROAD remains fallback for genuinely unmapped/ambiguous wording.
 
-Short strong topics must break continuity. Examples:
-- SAP?
-- Inventory accuracy?
-- First 90 days?
-- Freight?
-- Forecasting?
+Add focused retrieval tests proving this contract:
 
-## 7. Strong topic switch
-Continuity is a bonus, not a lock.
-Examples:
-- current Q06 + 'What ERP systems have you used?' -> ERP/WMS/SAP Quick Answer; clear Q06 family.
-- current Q02 + 'What KPIs would you use?' -> Q10.
+A. Deliberately mapped broad past example
+- Fixture: add 'Tell me about a challenge you faced.' as a Likely variant of exactly one chosen Q.
+- Query must return PACK_EXACT for that Q, not PACK_BROAD.
 
-A new-topic override needs a strong deterministic signal. Weak lexical noise must not break continuity.
+B. Deliberately prepared approach answer
+- Fixture: add Quick Answer 'Prioritisation Approach'.
+- 'How do you manage priorities?' should return that Quick Answer as PACK_EXACT rather than a STAR or broad candidate set.
 
-## 8. Primary questions
-Search primary Q title and Likely variants as the strongest normal retrieval signals.
-A strong title/variant match returns PACK_EXACT / primaryQuestion and sets question(Qxx) family.
-Panel Listening For is role-side context, not evidence; if used for retrieval at all it must be weak and never outrank title/variant evidence.
+C. Ambiguous/unmapped broad remains fallback
+- A different generic broad question not deliberately mapped still returns PACK_BROAD with <=3 candidates.
 
-## 9. Technical Quick Answers
-Quick Answer headings are first-class.
-Examples:
-- What ERP systems have you used? What about SAP?
-- Tell me about forecasting/reporting.
-- How do you manage inventory accuracy?
-- What would you focus on in your first 90 days?
+D. Duplicate authoring mistake
+- If the exact same generic Likely variant appears under two Qs, the retriever must not pick one merely by document order.
+- It should remain ambiguous / PACK_BROAD or miss according to existing decision semantics.
 
-A Quick Answer hit returns PACK_EXACT / quickAnswer and normally clears the previous question/story family.
-Short strong queries such as SAP? must work.
+Optional but recommended: add a parser warning for the same normalised Likely variant appearing under multiple Qs. If added, make it a warning, not a fatal error, and cover it with parser tests.
 
-## 10. Direct STAR fallback inside the Pack
-This is required.
-The STAR library is part of the active Markdown and can be a direct prepared answer source.
+## 5. Do not put full duplicate broad answers in the Markdown
+Do not introduce a new parsed 'Broad Question Playbook' model in this pass.
+The approved authoring policy is:
+- past-example broad wording -> map to one existing Q via Likely variants;
+- approach broad wording -> method-first Quick Answer;
+- unresolved broad -> bounded PACK_BROAD for Phase 3 LLM selection.
 
-Search STARs only after no strong explicit follow-up, Q title/variant or Quick Answer match.
-Signals may use STAR title, capabilities, evidence text and STAR follow-up question text.
-Require meaningful score and top-vs-second margin.
+This avoids duplicated answer text, fact drift and conflicting STAR ownership.
 
-Example: 'Tell me about a time you used automation to improve a repetitive manual process.'
-If Reserve Automation STAR is the only clearly relevant prepared event:
-- PACK_EXACT
-- kind = story
-- family = story(Reserve STAR)
+## 6. Re-check current family/state semantics
+Retain:
+- resolved primary Q -> question family;
+- resolved direct STAR -> story family;
+- explicit Q/STAR follow-up -> same family;
+- Quick Answer -> clears family;
+- unresolved broad -> no arbitrary family;
+- miss/new topic -> no stale family reuse.
 
-Then a prepared STAR follow-up such as 'What was the result?' stays in that story family.
-Direct STAR fallback must never beat a strong Q match.
-Never blend STARs.
+Add a regression test that a globally resolved generic explicit follow-up correctly establishes its parent family.
 
-## 11. PACK_BROAD
-Broad questions are a first-class outcome.
+## 7. Real FINAL structural/reference expectations
+Independent inspection of the current Sydney Trains FINAL source shows:
+- 12 Q sections;
+- 42 explicit Q follow-ups;
+- 9 STAR stories including Reserve STAR;
+- 4 Reserve STAR follow-ups;
+- 6 Technical Quick Answers;
+- 6 Do Not Overclaim boundaries.
 
-Examples:
-- Tell me about a challenge you faced.
-- Tell me about a difficult situation.
-- Tell me about a time you improved something.
-- How do you manage priorities?
-- How do you deal with pressure?
+If the real file is locally available, run read-only probes for:
+- no family + 'Can you give a real example?';
+- no family + 'What was the result?';
+- 'Have you used automation to improve a process?';
+- 'What ERP systems have you used?';
+- deliberately broad 'Tell me about a challenge you faced.' (note whether current source maps it or leaves it broad/miss);
+- 'How do you manage priorities?' (note current source behaviour; future generated packs will include approach Quick Answers).
 
-Broad past-example cues include tell me about a time / give me an example / describe a situation / when have you.
-Broad approach cues include how do you / what is your approach / how would you normally / what steps do you take.
-
-Rules:
-- follow-up continuity outranks broad handling;
-- strong exact/variant/quick/follow-up match outranks broad;
-- max broad candidates = 3;
-- candidates come only from the active Pack;
-- Q sections and direct STAR items may be broad candidates;
-- if one candidate clearly wins deterministically, selected may be populated;
-- if ambiguity remains, selected must be nil and bounded candidates returned;
-- no Matrix retrieval;
-- no LLM call;
-- no arbitrary story selection from document order;
-- if nothing meaningfully fits, return PACK_MISS.
-
-For unresolved PACK_BROAD, do not permanently advance currentFamily until Phase 3 chooses one.
-
-## 12. PACK_MISS
-Phase 2 returns a miss only.
-Do not invoke KnowledgeRetriever, Matrix fallback, PromptBuilder or LLM reasoning.
-A clear new-topic miss must not keep an unrelated old family as answer context.
-
-## 13. Deterministic scoring
-Reuse TextNormalizer. No embeddings.
-Use named constants and tests, not scattered magic numbers.
-Diagnostics must explain:
-- exact/phrase match
-- title/variant/follow-up-heading signal
-- meaningful token overlap
-- continuity bonus
-- new-topic signal
-- absolute score
-- top-vs-second margin
-- why exact / broad / miss was chosen.
-
-Do not force high confidence from one generic token. A wrong STAR is worse than a miss.
-
-## 14. State transitions
-- primary Q -> currentFamily question(Qxx), lastMatchedItemID Qxx
-- Q follow-up -> keep question(Qxx), lastMatchedItemID Qxx.Fnn
-- direct STAR -> currentFamily story(STAR ID)
-- STAR follow-up -> keep story(STAR ID)
-- Quick Answer -> currentFamily nil
-- contextual follow-up -> currentFamily unchanged
-- unresolved broad -> no arbitrary family assignment
-- active pack ID change -> reset family and last matched item.
-
-A small helper for applying a later broad selection is allowed, but no LLM is called in Phase 2.
-
-## 15. Acceptance fixture
-Add a synthetic retrieval acceptance fixture in the established FINAL Markdown style.
-It should structurally mirror the Sydney Trains pack without copying Fred's private full answers.
-
-Include:
-- Q01-Q12 question categories matching the production shapes
-- Likely variants
-- prepared Q follow-ups
-- STAR 1-8 plus Reserve Automation STAR
-- Reserve STAR sibling follow-ups
-- Technical Quick Answers
-- boundaries and timing.
-
-Answers can be short fictional placeholders.
-
-## 16. Required tests
-Primary/variant:
-- Q01-Q12 main prompts select intended Q.
-- representative Likely variants select intended Q.
-- weak unrelated question does not force a Q.
-
-Explicit follow-up:
-- current Q02 + How did you decide what to prioritise? -> Q02 follow-up.
-- current Q08 + How much did you save? -> Q08 follow-up.
-- no family + Why Example Rail? -> Q01 follow-up globally.
-- current Q12 + Can you give a real example? -> Q12 explicit follow-up.
-
-Generic continuation:
-- current Q06 + What did you personally do? -> contextual Q06.
-- current Q03 + Why? -> contextual Q03.
-- current family + generic result question with no explicit child -> same family.
-
-Topic switch:
-- current Q06 + What ERP systems have you used? -> ERP quick answer.
-- current Q03 + SAP? -> ERP quick answer.
-- current Q02 + What KPIs would you use? -> Q10.
-
-Direct STAR:
-- automation/manual-process question -> Reserve Automation STAR when clearly strongest.
-- current Reserve STAR + Did it change the database directly? -> Reserve STAR.F01.
-- no family + exact Reserve STAR follow-up -> global STAR follow-up and story family.
-- direct STAR never beats a strong Q match.
-
-Broad:
-- Tell me about a challenge you faced. -> PACK_BROAD, <=3 candidates.
-- Tell me about a difficult situation. -> PACK_BROAD, not arbitrary story.
-- How do you manage priorities? -> PACK_BROAD + approach intent.
-- Tell me about a time you improved something. -> PACK_BROAD + pastExample intent.
-- unresolved broad does not advance an arbitrary family.
-- current-family generic Why? remains follow-up, not broad.
-
-Miss:
-- clearly unrelated personal example -> PACK_MISS.
-- miss does not call Matrix/LLM.
-- clear new-topic miss does not reuse stale family.
-
-## 17. Real Sydney Trains structural expectations
-Independent source inspection of the actual FINAL pack shows:
-- 12 primary Q sections
-- 42 explicit Q follow-up questions
-- 9 STAR stories including Reserve STAR
-- 4 Reserve STAR follow-ups
-- 6 Technical Quick Answers
-- 6 Do Not Overclaim boundaries
-
-If the full real file is locally available, run read-only parser/retrieval probes against it. Do not commit it.
-Parser target: 0 structural warnings, 0 errors.
-Retrieval probes should include Q02, Q06, Q08 follow-up 'How much did you save?', Q12 -> 'Can you give a real example?', ERP question, a broad challenge question, and an automation/manual-process question.
+Do not commit the personal source file.
 If unavailable, report NOT EXECUTED.
 
-## 18. No live integration
-Do not wire InterviewPackRetriever into:
-- AppCoordinator
-- PromptBuilder
-- Realtime request flow
-- History
-- menu bar / Active Interview UI.
+## 8. Scope
+Expected changes are limited mainly to:
+- InterviewPackRetriever.swift;
+- InterviewPackRetrievalFixture.swift;
+- InterviewPackRetrieverTests.swift;
+- optionally InterviewPackParser.swift / parser tests only for duplicate-Likely-variant warning;
+- docs/ARCHITECTURE.md only if implementation semantics materially changed.
 
-Do not replace Interview Profiles yet.
-Do not implement Matrix fallback from Pack miss yet.
-Do not implement LLM tie-break for PACK_BROAD yet.
-This phase must remain inert in production runtime.
+Do not wire live runtime yet.
 
-## 19. Documentation
-After implementation, update docs/ARCHITECTURE.md only to list the new inert retriever/runtime-state subsystem.
-Do not describe Pack First as live until Phase 3.
-Do not recreate deleted legacy design docs.
+## 9. Gates
+Before editing:
+git checkout main
+git pull --ff-only origin main
+git status --short
+git rev-parse HEAD
 
-## 20. Gates
+Expected starting HEAD: c9cf589c32573d9af03ac89cf254b0a54178a36e unless origin/main intentionally advanced.
+
 Run focused Interview Pack parser/store/retriever tests.
-Then run xcodegen generate.
-Then full Debug xcodebuild test with fresh DerivedData/result bundle: required exit 0 and 0 failures.
+Then xcodegen generate.
+Then full Debug xcodebuild test with fresh DerivedData/result bundle: required exit 0, 0 failures.
 Then Release build with CODE_SIGNING_ALLOWED=NO: required exit 0.
-Then git diff --check and git status --short.
+Then git diff --check.
+
 Do not stage build stamps or local artifacts.
 
-## 21. Commit/push
-Work directly on main. Do not create a branch.
+## 10. Commit/push
+Work directly on main. No branch.
 Only commit/push after all gates pass.
-Suggested commit: Add Interview Pack retrieval and follow-up state
+Suggested commit: Harden Interview Pack broad and follow-up retrieval
 Push origin main.
-Stop after Phase 2. Do not continue into live runtime integration.
 
-## 22. Final report
+Stop after Phase 2.1. Do not begin AppCoordinator/PromptBuilder/Realtime/UI integration.
+
+## 11. Final report
 Report:
 1. starting/final SHA;
 2. changed files;
-3. retrieval result/state model;
-4. exact candidate priority order;
-5. follow-up continuity rule;
-6. strong topic-switch rule;
-7. direct STAR fallback rule;
-8. PACK_BROAD candidate/tie semantics;
-9. max broad candidate count;
-10. acceptance fixture structure;
+3. global generic explicit-follow-up fix;
+4. duplicate/ambiguous global follow-up behaviour;
+5. direct STAR personal-experience intent expansion;
+6. authoring-template contract tests;
+7. mapped broad -> PACK_EXACT result;
+8. approach Quick Answer -> PACK_EXACT result;
+9. unmapped broad -> PACK_BROAD result;
+10. duplicate Likely variant behaviour;
 11. focused test count/result;
-12. Q01-Q12 retrieval summary;
-13. explicit follow-up regressions;
-14. Reserve STAR direct/follow-up results;
-15. broad-question results;
-16. real Sydney Trains probe or NOT EXECUTED;
-17. full Debug total/failures;
-18. Release build result;
-19. git diff --check;
-20. confirmation no branch was created;
-21. confirmation AppCoordinator/PromptBuilder/UI/Realtime were not wired.
+12. real FINAL probe or NOT EXECUTED;
+13. full Debug total/failures;
+14. Release build result;
+15. git diff --check;
+16. confirmation no branch was created;
+17. confirmation live Phase 3 integration was not started.
 
 Stop after the report.
