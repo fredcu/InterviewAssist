@@ -261,7 +261,8 @@ private struct QuestionIntentSignals {
             "missing stock", "discrepancy", "incomplete", "halted", "shortage", "raw material shortage",
             "last minute", "unexpected issue", "unexpected problem", "unexpected operational change", "unexpected change",
             "changes your priorities", "priorities change", "changes unexpectedly", "change unexpectedly",
-            "customer demands", "before a deadline", "just before"
+            "customer demands", "before a deadline", "just before",
+            "safety requirement", "safety control", "unsafe activity", "production pressure"
         ])
     }
 
