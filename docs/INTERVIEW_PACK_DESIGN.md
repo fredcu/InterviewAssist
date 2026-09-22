@@ -294,6 +294,8 @@ struct InterviewPackRuntimeState {
 
 STAR is not a current family because STAR is not independently selected in normal Pack retrieval.
 
+Active-pack identity is part of the conversational state boundary. Activation, deactivation, deletion of the active pack, or replacement that changes the active pack's source fingerprint must reset the committed and pending Q/B family immediately. A deactivate -> reactivate of the same pack must never resurrect the previous family.
+
 ---
 
 ## 10. Retrieval outcomes
@@ -381,6 +383,8 @@ Instruction to LLM:
 - no changed metrics/actors/ownership;
 - do not select another Q/B/STAR.
 
+For standard interview mode, a prepared-pack hit should not inject the rolling recent transcript into the pack prompt. The selected Q/B block and parent-scoped follow-up state already provide the needed answer context, and omitting unrelated recent speech prevents accidental provenance mixing. Phone mode may include the bounded mixed conversation needed to identify the current interviewer prompt, but it must be labelled as conversational context only and never as personal evidence.
+
 ---
 
 ## 13. Pack miss fallback and generated reference
@@ -415,6 +419,7 @@ Requirements:
 - it must not be inserted into the Matrix, STAR Library or Interview Pack automatically;
 - it must not become evidence for later turns merely because it was generated once;
 - it must not contradict known hard boundaries;
+- if the uncovered personal-history question itself triggers an explicit verified hard boundary or gap-bridge condition (for example a confirmed no-direct-experience area), do **not** generate a fictional past-event story; return a boundary-safe verified/bridge answer instead;
 - avoid unnecessary invented employer names, exact metrics, named systems, authority or ownership;
 - prefer a concise, realistic example structure the user can adapt to facts they actually know;
 - the user decides whether and how to use it.
@@ -449,6 +454,10 @@ For non-personal questions:
 3. generated professional/general reference answer where appropriate.
 
 Matrix remains the global verified truth store, not the first search domain. Generated reference content is a separate provenance class and never silently becomes verified truth.
+
+For standard mode, generated AI-reference prompts should contain only the current turn, target-role context if needed, and applicable boundaries. Do not feed the rolling recent transcript into the fictional sample generator. Phone mode may retain the bounded mixed conversation solely to identify the current prompt.
+
+When a Q/B block links `Primary evidence` to the STAR Library, runtime must resolve that story by exact normalized story ID, not by string prefix. `STAR 1` must never accidentally resolve `STAR 10`, and vice versa.
 
 ---
 
