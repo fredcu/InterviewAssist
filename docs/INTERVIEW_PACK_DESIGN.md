@@ -270,9 +270,62 @@ Search candidates, in order of importance:
 
 Primary evidence STAR content supports an already selected question; it should not normally compete as a top-level live question.
 
-Do not use vector DB, cloud retrieval or an LLM to select sections.
+Do not use vector DB or cloud retrieval.
+
+For normal specific questions, section selection remains deterministic and local. A narrow exception exists for genuinely broad/ambiguous behavioural questions: after deterministic retrieval has reduced the pack to a small bounded candidate set, the LLM may choose **exactly one** prepared candidate. It must never search the unrestricted Matrix at that stage, invent a new event, or blend candidates.
 
 A wrong STAR is worse than a miss. Require both adequate absolute score and adequate top-vs-second margin.
+
+### Broad / ambiguous questions
+
+Broad questions need a separate runtime decision because their wording may legitimately fit several prepared answers.
+
+Examples:
+
+- `Tell me about a challenge you faced.`
+- `Tell me about a difficult situation.`
+- `How do you manage priorities?`
+- `Tell me about a time you improved something.`
+- `How do you deal with pressure?`
+
+Use four retrieval outcomes:
+
+```text
+PACK_EXACT
+PACK_FOLLOWUP
+PACK_BROAD
+PACK_MISS
+```
+
+Rules:
+
+1. Follow-up continuity has priority. If the turn is a generic continuation of the current question family, do not invoke broad selection.
+2. A strong title / Likely variant / explicit follow-up / Quick Answer match remains `PACK_EXACT`.
+3. `PACK_BROAD` applies only when the question is genuinely low-specificity and multiple prepared pack items are plausible.
+4. Local deterministic retrieval first narrows the set to at most **3** prepared candidates.
+5. If one candidate clearly wins, select it deterministically.
+6. If the top candidates remain materially ambiguous, the LLM may choose **exactly one** from the bounded candidate set.
+7. The LLM selection prompt must prohibit:
+   - inventing another event;
+   - merging two STARs;
+   - using unrestricted Matrix search merely because the pack question was broad;
+   - changing verified facts, metrics, actors, systems or ownership.
+8. If none of the prepared candidates meaningfully fits, return `PACK_MISS` and use the normal fallback stack.
+
+Broad behavioural wording and broad approach wording are different:
+
+- `Tell me about a time...`, `Give me an example...`, `Describe a situation...` -> one prepared past event.
+- `How do you...`, `What is your approach...`, `How would you normally...` -> explain the method first; optionally use one short prepared verified example when it materially helps.
+
+For an approach-style broad question, do not replay a full STAR by default.
+
+Suggested provenance for diagnostics/history:
+
+```text
+packBroad
+```
+
+When `packBroad` uses an LLM tie-break, diagnostics should record the bounded candidate IDs and the one selected ID. The spoken answer must not expose that machinery.
 
 ---
 
