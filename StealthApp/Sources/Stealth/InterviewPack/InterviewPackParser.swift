@@ -20,6 +20,10 @@ public struct InterviewPackDiagnostic: Sendable, Equatable {
         /// A `B..` block under `## Questions` or a `Q..` block under `## Broad Questions`.
         case wrongSectionID
         case missingAnswer
+        /// A normative Q/B block without a non-empty `**Possible phrasings:**` list.
+        case missingPossiblePhrasings
+        /// The same normalised title/phrasing owned by two different Q/B blocks anywhere in the pack.
+        case ambiguousSearchWording
         /// A follow-up heading that is not `<parent>.Fnn. Question`, names another parent, or repeats an ID.
         case malformedFollowUpID
         case duplicateStoryID
@@ -27,7 +31,6 @@ public struct InterviewPackDiagnostic: Sendable, Equatable {
         case emptyFollowUpAnswer
         case emptyStoryEvidence
         case malformedMetadata
-        case duplicatePossiblePhrasing
         case unresolvedEvidenceLink
         case unrecognisedContent
         case unrecognisedSection
@@ -37,7 +40,8 @@ public struct InterviewPackDiagnostic: Sendable, Equatable {
         public var severity: Severity {
             switch self {
             case .invalidEncoding, .noQuestions, .malformedQuestionHeading, .duplicateQuestionID,
-                 .wrongSectionID, .missingAnswer, .malformedFollowUpID, .duplicateStoryID:
+                 .wrongSectionID, .missingAnswer, .missingPossiblePhrasings, .ambiguousSearchWording,
+                 .malformedFollowUpID, .duplicateStoryID:
                 return .error
             default:
                 return .warning
@@ -239,8 +243,7 @@ public enum InterviewPackParser {
                 report(.noQuestions, line: nil, "No `## Questions` or `## Broad Questions` blocks found.")
             }
 
-            reportDuplicatePhrasings(questions, .questions)
-            reportDuplicatePhrasings(broadQuestions, .broad)
+            reportAmbiguousWording(questions + broadQuestions)
 
             let storyIDs = Set(stories.map(\.id))
             for question in questions + broadQuestions {
@@ -332,10 +335,14 @@ public enum InterviewPackParser {
                 }
             }
 
+            if fields.phrasings.isEmpty {
+                report(.missingPossiblePhrasings, line: block.line, "\(id) needs a non-empty `**Possible phrasings:**` list.")
+            }
             guard let answer, !answer.isEmpty else {
                 report(.missingAnswer, line: block.line, "\(id) has no `#### Answer` text.")
                 return nil
             }
+            guard !fields.phrasings.isEmpty else { return nil }
             return InterviewPackQuestion(
                 id: id, title: title, possiblePhrasings: fields.phrasings,
                 panelListeningFor: fields.values["panel is listening for"],
@@ -379,14 +386,14 @@ public enum InterviewPackParser {
             return result
         }
 
-        /// Warns when two blocks of one section share a normalised title/phrasing: a turn with
-        /// that wording could not be routed deterministically.
-        mutating func reportDuplicatePhrasings(_ blocks: [InterviewPackQuestion], _ kind: SearchSection) {
+        /// Every normalised title/phrasing must have exactly one owning block across both
+        /// sections; otherwise a turn with that wording could not be routed deterministically.
+        mutating func reportAmbiguousWording(_ blocks: [InterviewPackQuestion]) {
             var owner: [String: String] = [:]
             for block in blocks {
                 for text in Set(([block.title] + block.possiblePhrasings).map(TextNormalizer.normalize)) where !text.isEmpty {
                     if let first = owner[text], first != block.id {
-                        report(.duplicatePossiblePhrasing, line: nil, "`## \(kind.name)`: \(first) and \(block.id) share the phrasing \"\(text)\".")
+                        report(.ambiguousSearchWording, line: nil, "\(first) and \(block.id) both own the wording \"\(text)\"; every searchable wording needs one owner.")
                     } else {
                         owner[text] = block.id
                     }
@@ -417,9 +424,11 @@ public enum InterviewPackParser {
                     report(.unrecognisedContent, line: line.number, "\(id): text before \(subsection) is not a known metadata line and was ignored.")
                 }
             }
-            let phrasings = values["possible phrasings"].map {
-                $0.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            } ?? []
+            // Repeats inside one block are harmless: keep the first spelling of each normalised wording.
+            var seen = Set<String>()
+            let phrasings = (values["possible phrasings"] ?? "")
+                .split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty && seen.insert(TextNormalizer.normalize($0)).inserted }
             return (values, lines, phrasings)
         }
 

@@ -80,13 +80,14 @@ final class InterviewPackRetrieverTests: XCTestCase {
         assertSelects("First 90 days?", .exact, .question, "Q16")
     }
 
-    func testSpecificQuestionsSearchQuestionsOnly() {
+    func testSpecificQuestionsResolveInQuestionsLayer() {
         for text in ["What ERP systems have you used? What about SAP?",
                      "Tell me about a time you protected inventory accuracy during stocktake.",
                      "What would you do if a critical material was unavailable?",
                      "Which KPIs would you use to manage warehouse performance?"] {
-            XCTAssertEqual(retriever.domain(for: text), .questions, text)
-            XCTAssertEqual(ask(text).selected?.kind, .question, text)
+            let r = ask(text)
+            XCTAssertEqual(r.selected?.kind, .question, "\(text) → \(describe(r))")
+            XCTAssertEqual(r.diagnostics.domain, .questions, text)
         }
     }
 
@@ -102,11 +103,20 @@ final class InterviewPackRetrieverTests: XCTestCase {
         XCTAssertEqual(ask("How do you manage priorities?").proposedState.currentFamily, .broad("B02"))
     }
 
-    func testBroadClassificationIsDecidedBeforeScoring() {
+    func testBroadQuestionsAreReachedOnlyAfterQuestionsMisses() {
         for text in ["Tell me about a challenge you faced.", "Describe a difficult situation.", "How do you manage priorities?",
-                     "How do you work under pressure?", "How do you manage stakeholders?", "How do you solve problems?"] {
-            XCTAssertEqual(retriever.domain(for: text), .broadQuestions, text)
+                     "How do you work under pressure?", "How do you solve problems?"] {
+            let r = ask(text)
+            XCTAssertEqual(r.diagnostics.domain, .broadQuestions, "\(text) → \(describe(r))")
+            XCTAssertEqual(r.diagnostics.reason, "no Questions match; Broad Questions match", text)
         }
+    }
+
+    /// Every Broad Questions wording must be reachable: the Questions layer must not clear its
+    /// gates on it first.
+    func testNoBroadWordingIsShadowedByQuestionsLayer() {
+        let shadowed = retriever.shadowedBroadWordings()
+        XCTAssertTrue(shadowed.isEmpty, "\(shadowed)")
     }
 
     func testBroadQueryNeverSelectsQuestionOrStar() {
@@ -121,7 +131,7 @@ final class InterviewPackRetrieverTests: XCTestCase {
     func testUnmappedBroadWordingIsMiss() {
         assertMiss("Tell me about a time you failed.")
         assertMiss("What are your weaknesses?")
-        XCTAssertEqual(ask("What are your weaknesses?").diagnostics.domain, .broadQuestions)
+        XCTAssertEqual(ask("What are your weaknesses?").diagnostics.reason, "no Questions or Broad Questions match")
     }
 
     func testUnrelatedQuestionsMiss() {
@@ -167,8 +177,24 @@ final class InterviewPackRetrieverTests: XCTestCase {
         }
     }
 
-    func testDetailedTurnAboutParentStaysInParent() {
+    func testCuedProbeAboutParentStaysInParent() {
         assertSelects("What did you personally do about the negative stock?", in: .question("Q06"), .followUp, .contextualFollowUp, "Q06")
+        assertSelects("Tell me more about the batch picking.", in: .question("Q05"), .followUp, .contextualFollowUp, "Q05")
+    }
+
+    /// Word overlap with the previous answer alone must not keep an unprepared new question in
+    /// the old parent: it falls through Questions and Broad Questions to PACK_MISS.
+    func testUnpreparedNewQuestionIsNotSwallowedByStaleParent() {
+        let cases: [(String, InterviewPackFamilyRef)] = [
+            ("How would you handle inaccurate inventory records across several warehouses?", .question("Q06")),
+            ("Tell me about a time you dealt with a supplier safety incident.", .question("Q02")),
+            ("Tell me about a time you automated a repetitive manual process.", .broad("B02")),
+            ("How would you manage a supplier that repeatedly missed delivery dates?", .question("Q03")),
+        ]
+        for (text, parent) in cases {
+            assertMiss(text, in: parent)
+            XCTAssertEqual(ask(text, in: parent).diagnostics.domain, .broadQuestions, "both layers were searched: \(text)")
+        }
     }
 
     func testGenericTurnWithoutParentIsMiss() {
@@ -177,6 +203,25 @@ final class InterviewPackRetrieverTests: XCTestCase {
     }
 
     // MARK: - Topic change
+
+    func testPreparedQuestionsAndBroadHitsSwitchFamilyFromAParent() {
+        let q = ask("Which KPIs would you use to manage warehouse performance?", in: .question("Q06"))
+        XCTAssertEqual(q.selected?.itemID, "Q10", describe(q))
+        XCTAssertEqual(q.proposedState.currentFamily, .question("Q10"))
+
+        let b = ask("Tell me about a challenge you faced.", in: .question("Q06"))
+        XCTAssertEqual(b.selected?.itemID, "B01", describe(b))
+        XCTAssertEqual(b.diagnostics.domain, .broadQuestions)
+        XCTAssertEqual(b.proposedState.currentFamily, .broad("B01"))
+    }
+
+    func testSelectedItemIsNeverAStar() {
+        for text in ["Tell me about a challenge you faced.", "SAP?", "Tell me about a time you automated a repetitive manual process.",
+                     "Tell me about the forklift near miss.", "Dock Safety Under Competing Priorities"] {
+            XCTAssertFalse(ask(text).selected?.itemID.hasPrefix("STAR") ?? false, text)
+            XCTAssertFalse(ask(text).selected?.itemID.hasPrefix("Reserve") ?? false, text)
+        }
+    }
 
     func testNewFullQuestionBreaksContinuity() {
         assertSelects("SAP?", in: .question("Q06"), .exact, .question, "Q13")

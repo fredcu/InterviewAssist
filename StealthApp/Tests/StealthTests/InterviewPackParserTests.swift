@@ -18,9 +18,11 @@ final class InterviewPackParserTests: XCTestCase {
         return try XCTUnwrap(result.pack)
     }
 
-    private func block(_ id: String, _ title: String = "Question", phrasings: String? = nil, extra: String = "",
+    /// A block with a unique default title and phrasing, so only what a test varies can clash.
+    private func block(_ id: String, _ title: String? = nil, phrasings: String? = "", extra: String = "",
                        answer: String? = "Answer.", followUps: String = "") -> String {
-        var lines = ["### \(id). \(title)"]
+        let phrasings = phrasings == "" ? "Phrasing for \(id)" : phrasings
+        var lines = ["### \(id). \(title ?? "Question \(id)")"]
         if let phrasings { lines.append("**Possible phrasings:** \(phrasings)") }
         if !extra.isEmpty { lines.append(extra) }
         if let answer { lines += ["", "#### Answer", "", answer] }
@@ -84,10 +86,32 @@ final class InterviewPackParserTests: XCTestCase {
     }
 
     func testMissingOptionalFieldsAreAllowed() {
-        let result = parse("## Broad Questions\n" + block("B01"))
-        XCTAssertEqual(result.diagnostics, [])
+        let result = parse("## Broad Questions\n" + block("B01", phrasings: "One phrasing"))
+        XCTAssertEqual(result.diagnostics, [], "one phrasing is enough; evidence, panel and broad type are optional")
         XCTAssertNil(result.pack?.broadQuestions.first?.broadType)
-        XCTAssertEqual(result.pack?.broadQuestions.first?.possiblePhrasings, [])
+        XCTAssertEqual(result.pack?.broadQuestions.first?.possiblePhrasings, ["One phrasing"])
+    }
+
+    // MARK: - Possible phrasings are required
+
+    func testMissingPossiblePhrasingsIsFatal() {
+        let q = parse("## Questions\n" + block("Q01", phrasings: nil))
+        XCTAssertNil(q.pack)
+        XCTAssertEqual(codes(q), [.missingPossiblePhrasings])
+
+        let b = parse("## Broad Questions\n" + block("B01", phrasings: nil))
+        XCTAssertNil(b.pack)
+        XCTAssertEqual(codes(b), [.missingPossiblePhrasings])
+    }
+
+    func testBlankPossiblePhrasingsIsFatal() {
+        let blankValue = parse("## Questions\n" + block("Q01", phrasings: nil, extra: "**Possible phrasings:**"))
+        XCTAssertNil(blankValue.pack)
+        XCTAssertTrue(codes(blankValue).contains(.missingPossiblePhrasings))
+
+        let onlySeparators = parse("## Questions\n" + block("Q01", phrasings: " |  | "))
+        XCTAssertNil(onlySeparators.pack)
+        XCTAssertEqual(codes(onlySeparators), [.missingPossiblePhrasings])
     }
 
     func testTwoSectionFormatIsNotFlaggedLegacy() {
@@ -162,14 +186,29 @@ final class InterviewPackParserTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(result.pack).questions[0].followUps.map(\.id), ["Q01.F02"])
     }
 
-    func testDuplicatePossiblePhrasingInOneSectionWarns() {
-        let sameSection = parse("## Questions\n" + block("Q01", "First", phrasings: "SAP?") + block("Q02", "Second", phrasings: "sap"))
-        XCTAssertNotNil(sameSection.pack)
-        XCTAssertEqual(codes(sameSection), [.duplicatePossiblePhrasing])
+    // MARK: - One owner per searchable wording
 
-        let acrossSections = parse("## Questions\n" + block("Q01", "First", phrasings: "Pressure?")
-                                   + "## Broad Questions\n" + block("B01", "Second", phrasings: "Pressure?"))
-        XCTAssertEqual(codes(acrossSections), [], "each section is searched on its own")
+    func testSameWordingInTwoBlocksIsFatalAcrossAndWithinSections() {
+        let cases: [(String, String)] = [
+            ("Q01/Q02", "## Questions\n" + block("Q01", phrasings: "SAP?") + block("Q02", phrasings: "SAP?")),
+            ("B01/B02", "## Broad Questions\n" + block("B01", phrasings: "Pressure?") + block("B02", phrasings: "Pressure?")),
+            ("Q01/B01", "## Questions\n" + block("Q01", phrasings: "Pressure?") + "## Broad Questions\n" + block("B01", phrasings: "Pressure?")),
+            ("title vs phrasing", "## Questions\n" + block("Q01", "How do you manage priorities?")
+                + "## Broad Questions\n" + block("B01", phrasings: "How do you manage priorities?")),
+            ("normalisation", "## Questions\n" + block("Q01", phrasings: "What about SAP?")
+                + block("Q02", phrasings: "what ABOUT sap")),
+        ]
+        for (name, markdown) in cases {
+            let result = parse(markdown)
+            XCTAssertNil(result.pack, name)
+            XCTAssertEqual(codes(result), [.ambiguousSearchWording], name)
+        }
+    }
+
+    func testRepeatedWordingInsideOneBlockIsDeduplicated() throws {
+        let result = parse("## Questions\n" + block("Q01", "SAP experience?", phrasings: "SAP? | sap | SAP experience? | Have you used SAP?"))
+        XCTAssertEqual(result.diagnostics, [])
+        XCTAssertEqual(try XCTUnwrap(result.pack).questions[0].possiblePhrasings, ["SAP?", "SAP experience?", "Have you used SAP?"])
     }
 
     func testBroadTypeRules() {

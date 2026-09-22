@@ -34,7 +34,7 @@ final class InterviewPackStoreTests: XCTestCase {
         return try XCTUnwrap(store.packs.first { $0.sourceFileName == name })
     }
 
-    private static let minimal = "## Questions\n\n### Q01. Replacement question\n\n#### Answer\n\nNew answer.\n"
+    private static let minimal = "## Questions\n\n### Q01. Replacement question\n**Possible phrasings:** Replacement?\n\n#### Answer\n\nNew answer.\n"
 
     func testPersistenceDefaultsToApplicationSupport() {
         // Guard: tests must never use this path; the store under test always gets a temp dir.

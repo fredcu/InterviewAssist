@@ -8,7 +8,7 @@ public enum InterviewPackDecision: String, Sendable, Equatable {
     case miss = "PACK_MISS"
 }
 
-/// The one searchable section a new question is looked up in.
+/// A searchable section: `Questions` is searched first, `Broad Questions` only after it misses.
 public enum InterviewPackSearchDomain: String, Sendable, Equatable {
     case questions
     case broadQuestions
@@ -32,7 +32,7 @@ public struct InterviewPackRetrievalDiagnostics: Sendable, Equatable {
     /// Top minus the next block (or sibling follow-up); `nil` when there was none.
     public let margin: Double?
     public let matchedTokens: [String]
-    /// Section a new question was classified into; `nil` when no new-question search decided it.
+    /// Last section the new-question cascade searched; `nil` when a parent follow-up decided it.
     public let domain: InterviewPackSearchDomain?
     public let newTopic: Bool
 }
@@ -50,50 +50,45 @@ public enum InterviewPackRetrievalTuning {
     public static let exactScore = 1.0
     /// A prepared phrase (3+ words) contained in the turn, or the turn inside it.
     public static let phraseScore = 0.9
-    /// A 1–2 word turn ("SAP?", "Freight?") fully covered by one text scores `topicBase` plus
-    /// `topicSpan` × the share of that text's weight it covers, so shorter texts win.
+    /// A 1–2 word turn ("SAP?", "Freight?") fully covered by a short text (at most
+    /// `topicMaxTextTokens` content words) scores `topicBase` plus `topicSpan` × the share of
+    /// that text's weight it covers. Long titles never get a topic hit: two generic words
+    /// inside a seven-word question are not a strong match.
     public static let topicBase = 0.7
     public static let topicSpan = 0.3
+    public static let topicMaxTextTokens = 3
     /// A weighted (non-exact, non-phrase, non-topic) match needs this many shared content
     /// words, so one generic word can never produce a hit.
     public static let weightedMinimumTokens = 2
-    /// Minimum score for a new-question hit.
-    public static let exactMinimum = 0.55
+    /// Minimum score for a new-question hit in either layer. High enough that a partial
+    /// overlap with a long specific question does not shadow a Broad Questions wording.
+    public static let exactMinimum = 0.7
     /// Minimum score for an explicit follow-up of the current parent.
     public static let followUpMinimum = 0.5
     /// A hit must beat the next block (or sibling follow-up) by this much.
     public static let minimumMargin = 0.08
-    /// A new question must beat the best follow-up of the current parent by this much.
-    public static let topicSwitchMargin = 0.1
-    /// Share of a turn's weight the current parent's own text must cover to count as a
-    /// detailed continuation rather than an unrelated new topic.
-    public static let continuationMinimumCoverage = 0.3
-    /// A turn is broad only if it has at most this many content words, all generic.
-    public static let broadMaxContentTokens = 4
+    /// A cued contextual probe ("What did you personally do about the negative stock?") stays
+    /// in the current parent only if the parent's own text covers this share of its topic words.
+    public static let probeParentCoverage = 0.5
 }
 
 /// Deterministic, local retrieval over one compiled `InterviewPack`. No network, no
 /// embeddings, no LLM, no Matrix, no STAR search. Inert until Phase 3 wires it in.
 ///
-/// With a current parent block:
-/// 1. a strong new full question (outside the parent) switches to it;
-/// 2. otherwise the parent's own explicit follow-ups (never another parent's);
-/// 3. a generic probe ("Why?") stays in the parent;
-/// 4. a turn about the parent's own content stays in the parent;
-/// 5. otherwise PACK_MISS, clearing the family.
-///
-/// For a new question: classify specific vs broad first (`domain(for:)`), then search only
-/// `## Questions` or only `## Broad Questions` — canonical question and possible phrasings —
-/// requiring an absolute score and a margin over the next block. No document-order winner.
+/// A. With a current parent, first resolve a genuine parent-scoped turn: an explicit follow-up
+///    of that parent (never another parent's), a generic probe ("Why?"), or a cued probe
+///    ("What did you personally do about…", "Tell me more about…") about the parent's own
+///    topic. Word overlap with the parent alone never keeps a new question in it.
+/// B–D. Otherwise it is a new question: `Questions`, then `Broad Questions`, then PACK_MISS
+///    (clearing the family). Each layer needs its own absolute score and margin; Q and B are
+///    never ranked together, and a weak Q never blocks a strong B. No document-order winner.
 public struct InterviewPackRetriever: Sendable {
     public let pack: InterviewPack
 
     private let blocks: [Entry]
     private let followUps: [Entry]
-    /// Per parent: every stem of its title, phrasings, answer and follow-ups.
+    /// Per parent: every stem of its title, phrasings, answer, follow-ups and linked Primary-evidence STAR.
     private let parentText: [InterviewPackFamilyRef: Set<String>]
-    /// Normalised canonical questions / phrasings per section, for the authored-domain rule.
-    private let authoredText: [InterviewPackSearchDomain: Set<String>]
     private let idf: [String: Double]
     private let unseenIDF: Double
 
@@ -102,15 +97,16 @@ public struct InterviewPackRetriever: Sendable {
         var blocks: [Entry] = []
         var followUps: [Entry] = []
         var parentText: [InterviewPackFamilyRef: Set<String>] = [:]
-        var authoredText: [InterviewPackSearchDomain: Set<String>] = [:]
 
         for (domain, section) in [(InterviewPackSearchDomain.questions, pack.questions), (.broadQuestions, pack.broadQuestions)] {
             for block in section {
                 let family: InterviewPackFamilyRef = domain == .questions ? .question(block.id) : .broad(block.id)
                 let texts = [block.title] + block.possiblePhrasings
                 blocks.append(Entry(itemID: block.id, family: family, domain: domain, order: blocks.count, texts: texts))
-                authoredText[domain, default: []].formUnion(texts.map(TextNormalizer.normalize))
                 var own = Set((texts + [block.answer]).flatMap(Self.stems))
+                if let star = pack.starStories.first(where: { block.primaryEvidence?.hasPrefix($0.id) == true }) {
+                    own.formUnion(Self.stems(star.title + " " + star.evidenceText))
+                }
                 for f in block.followUps {
                     followUps.append(Entry(itemID: f.id, family: family, domain: domain, order: followUps.count, texts: [f.question]))
                     own.formUnion(Self.stems(f.question + " " + f.answer))
@@ -121,7 +117,6 @@ public struct InterviewPackRetriever: Sendable {
         self.blocks = blocks
         self.followUps = followUps
         self.parentText = parentText
-        self.authoredText = authoredText
 
         var df: [String: Int] = [:]
         for entry in blocks + followUps {
@@ -137,64 +132,55 @@ public struct InterviewPackRetriever: Sendable {
         let query = makeQuery(text)
         guard !query.norm.isEmpty else { return miss(state, "empty turn", domain: nil) }
 
-        let domain = domain(for: query)
-        let newQuestion = query.isGeneric ? nil : bestBlock(query, in: domain)
-
-        guard let parent = state.currentFamily else {
-            if query.isGeneric { return miss(state, "generic follow-up with no current parent", domain: nil) }
-            guard let hit = newQuestion else { return miss(state, "no \(domain.rawValue) block matches strongly enough", domain: domain) }
-            return resolve(hit.top, .exact, state, margin: hit.margin, domain: domain, reason: "best \(domain.rawValue) match")
+        // A. A genuine parent-scoped turn.
+        if let parent = state.currentFamily {
+            let own = followUps.filter { $0.family == parent }.map { score(query, $0) }
+            if let top = ranked(own).first, top.score >= InterviewPackRetrievalTuning.followUpMinimum {
+                let margin = own.filter { $0.entry.itemID != top.entry.itemID }.map(\.score).max().map { top.score - $0 }
+                if margin.map({ $0 >= InterviewPackRetrievalTuning.minimumMargin }) ?? true {
+                    return resolve(top, .followUp, state, margin: margin, domain: nil, reason: "explicit follow-up of current parent")
+                }
+            }
+            if query.isGeneric {
+                return contextual(parent, state, reason: "generic probe stays in current parent")
+            }
+            if isCuedProbe(query, about: parent) {
+                return contextual(parent, state, reason: "cued probe about the current parent's topic")
+            }
+        } else if query.isGeneric {
+            return miss(state, "generic probe with no current parent", domain: nil)
         }
 
-        let own = followUps.filter { $0.family == parent }.map { score(query, $0) }
-        let bestOwn = ranked(own).first
-
-        // 1. A strong new full question outside the current parent.
-        if let hit = newQuestion, hit.top.entry.family != parent,
-           hit.top.score >= (bestOwn?.score ?? 0) + InterviewPackRetrievalTuning.topicSwitchMargin {
-            return resolve(hit.top, .exact, state, margin: hit.margin, domain: domain,
-                           reason: "new \(domain.rawValue) question outside current parent", newTopic: true)
+        // B–D. New question: Questions -> Broad Questions -> PACK_MISS.
+        if let hit = bestBlock(query, in: .questions) {
+            return resolve(hit.top, .exact, state, margin: hit.margin, domain: .questions, reason: "Questions match",
+                           newTopic: state.currentFamily != nil && hit.top.entry.family != state.currentFamily)
         }
+        if let hit = bestBlock(query, in: .broadQuestions) {
+            return resolve(hit.top, .exact, state, margin: hit.margin, domain: .broadQuestions, reason: "no Questions match; Broad Questions match",
+                           newTopic: state.currentFamily != nil && hit.top.entry.family != state.currentFamily)
+        }
+        return miss(state, "no Questions or Broad Questions match", domain: .broadQuestions)
+    }
 
-        // 2. Explicit follow-up of the current parent only.
-        if let top = bestOwn, top.score >= InterviewPackRetrievalTuning.followUpMinimum {
-            let margin = own.filter { $0.entry.itemID != top.entry.itemID }.map(\.score).max().map { top.score - $0 }
-            if margin.map({ $0 >= InterviewPackRetrievalTuning.minimumMargin }) ?? true {
-                return resolve(top, .followUp, state, margin: margin, domain: nil, reason: "explicit follow-up of current parent")
+    /// Broad Questions wordings (titles and phrasings) that can never be reached because the
+    /// `Questions` layer already clears its gates on them. Deterministic authoring check.
+    public func shadowedBroadWordings() -> [(broadID: String, wording: String, questionID: String)] {
+        pack.broadQuestions.flatMap { block in
+            ([block.title] + block.possiblePhrasings).compactMap { wording in
+                bestBlock(makeQuery(wording), in: .questions).map { (block.id, wording, $0.top.entry.itemID) }
             }
         }
-
-        // The current parent's own question asked again.
-        if let hit = newQuestion, hit.top.entry.family == parent {
-            return resolve(hit.top, .exact, state, margin: hit.margin, domain: domain, reason: "current parent's question asked again")
-        }
-
-        // 3–4. Generic probe, or a turn about the parent's own content.
-        if query.isGeneric {
-            return contextual(parent, state, reason: "generic follow-up stays in current parent")
-        }
-        if coverage(query, parentText[parent] ?? []) >= InterviewPackRetrievalTuning.continuationMinimumCoverage {
-            return contextual(parent, state, reason: "turn overlaps current parent's content")
-        }
-        return miss(state, "new topic with no \(domain.rawValue) match", domain: domain)
     }
 
-    /// Specific vs broad, decided before any scoring. A turn written exactly as an authored
-    /// canonical question / phrasing belongs to that section. Otherwise it is broad when it
-    /// has 1...`broadMaxContentTokens` content words and every one is generic ("challenge",
-    /// "priorities", "stakeholders", "pressure"...); anything naming a system, process,
-    /// metric or other concrete topic is specific.
-    public func domain(for text: String) -> InterviewPackSearchDomain {
-        domain(for: makeQuery(text))
-    }
-
-    private func domain(for query: Query) -> InterviewPackSearchDomain {
-        if authoredText[.broadQuestions]?.contains(query.norm) == true { return .broadQuestions }
-        if authoredText[.questions]?.contains(query.norm) == true { return .questions }
-        let broad = !query.content.isEmpty
-            && query.content.count <= InterviewPackRetrievalTuning.broadMaxContentTokens
-            && query.content.isSubset(of: Self.broadStems)
-        return broad ? .broadQuestions : .questions
+    /// A probe cue plus topic words the current parent's own text covers.
+    private func isCuedProbe(_ query: Query, about parent: InterviewPackFamilyRef) -> Bool {
+        let padded = " \(query.norm) "
+        guard Self.contextualProbeCues.contains(where: { padded.contains(" \($0) ") }) else { return false }
+        let topic = query.content.subtracting(Self.genericStems)
+        let total = topic.reduce(0) { $0 + weight($1) }
+        let covered = topic.intersection(parentText[parent] ?? []).reduce(0) { $0 + weight($1) }
+        return total > 0 && covered / total >= InterviewPackRetrievalTuning.probeParentCoverage
     }
 
     // MARK: - Outcomes
@@ -299,7 +285,8 @@ public struct InterviewPackRetriever: Sendable {
             }
             let shared = matched.reduce(0) { $0 + weight($1) }
             let textWeight = text.stems.reduce(0) { $0 + weight($1) }
-            if (1...2).contains(query.content.count), query.content.isSubset(of: text.stems), textWeight > 0 {
+            if (1...2).contains(query.content.count), query.content.isSubset(of: text.stems),
+               text.stems.count <= InterviewPackRetrievalTuning.topicMaxTextTokens, textWeight > 0 {
                 consider(InterviewPackRetrievalTuning.topicBase + InterviewPackRetrievalTuning.topicSpan * shared / textWeight, "topic")
             }
             let total = query.content.reduce(0) { $0 + weight($1) } + textWeight
@@ -309,12 +296,6 @@ public struct InterviewPackRetriever: Sendable {
             if score > best.score { best = Scored(entry: entry, score: score, signal: signal, matched: matched) }
         }
         return best
-    }
-
-    /// Share of the turn's token weight found in `tokens`.
-    private func coverage(_ query: Query, _ tokens: Set<String>) -> Double {
-        let total = query.content.reduce(0) { $0 + weight($1) }
-        return total > 0 ? query.content.intersection(tokens).reduce(0) { $0 + weight($1) } / total : 0
     }
 
     // MARK: - Text
@@ -340,19 +321,13 @@ public struct InterviewPackRetriever: Sendable {
         "real", "further", "go", "went", "actually", "part", "contribution", "own", "doing", "done", "then",
     ].map(stem))
 
-    /// Generic, low-specificity words: a turn made only of these is a broad question.
-    /// ponytail: fixed English word list; extend when real interview probes show misses.
-    private static let broadStems = Set([
-        "challenge", "challenging", "difficult", "difficulty", "problem", "problems", "issue", "issues",
-        "priorities", "priority", "prioritise", "prioritize", "competing", "pressure", "stress", "stressful",
-        "stakeholder", "stakeholders", "different", "expectations", "manage", "managing", "handle", "handling",
-        "deal", "work", "working", "under", "solve", "solving", "face", "faced", "overcome", "mistake",
-        "failure", "fail", "failed", "weakness", "weaknesses", "strength", "strengths", "team", "teamwork",
-        "deadline", "deadlines", "conflict", "improve", "improved", "improvement", "success", "successful",
-        "proud", "achievement", "lead", "leadership", "communicate", "communication", "decisions",
-        "feedback", "approach", "style", "colleague", "colleagues", "people", "others", "busy", "several",
-        "multiple", "urgent", "things", "tasks", "workload", "organise", "organize", "adapt", "normally",
-    ].map(stem))
+    /// Phrases that mark a turn as probing the answer just given rather than asking anew.
+    private static let contextualProbeCues = [
+        "personally", "your role", "your part", "your contribution", "you yourself",
+        "tell me more", "tell us more", "more about", "more detail", "elaborate",
+        "about that", "about it", "about this", "on that", "that decision", "that situation",
+        "at that point", "at that time", "in that case", "in that situation",
+    ]
 
     /// Content stems: normalised tokens without stop words or framing words.
     static func stems(_ text: String) -> [String] {
