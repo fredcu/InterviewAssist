@@ -360,6 +360,17 @@ final class AppCoordinatorRegressionTests: XCTestCase {
         XCTAssertTrue(coordinator.statusMessage.contains("Audio capture stopped"))
     }
 
+    func testRecoveredSystemRealtimeClearsStaleTransportError() {
+        coordinator.debugSimulateSuggestionError("The operation couldn’t be completed. Socket is not connected")
+        XCTAssertNotNil(coordinator.suggestion.error)
+
+        coordinator.systemRealtime.debugSetState(.connecting)
+        XCTAssertNotNil(coordinator.suggestion.error)
+
+        coordinator.systemRealtime.debugSetState(.connected)
+        XCTAssertNil(coordinator.suggestion.error)
+    }
+
     func testConnectingStateIsVisibleAndDoesNotConsumeQuestion() {
         coordinator.debugDisableRealtimeSend = false
         coordinator.systemRealtime.debugSetState(.connecting)
