@@ -15,7 +15,7 @@ final class BehaviouralPrimaryProductionBenchmarkTests: XCTestCase {
             "Supply TFLE materials accurately and on time so production stakeholders can achieve work plans.",
             "Supervise warehouse flow, staffing, equipment, safety, inventory accuracy, reporting and continuous improvement."
         ],
-        interviewNotes: "Behavioural answers: use one verified STAR only and target an initial 60-90 seconds, then let the panel probe. Keep answers factual and concise.",
+        interviewNotes: "Behavioural answers: use one verified STAR only; target an initial 60-90 seconds, then let the panel probe.\nKPI memory: Safety -> Service -> Accuracy -> Productivity -> Cost. TFLE top three: Material availability -> Inventory accuracy -> Safety.\nDo not claim direct SAP or rail/heavy-industry experience, unvalidated freight savings, or technical ownership of ERP fixes.",
         focusItemIDs: [
             "warehouse.safety-priorities",
             "warehouse.resource-allocation",
