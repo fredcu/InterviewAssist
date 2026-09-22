@@ -1,224 +1,478 @@
-# Next Execute Prompt — Interview Pack Phase 5.1: Provenance Test-Isolation Hardening
+# Next Execute Prompt — Interview Pack Phase 6A: Retire Interview Profile / JD Runtime
 
-Baseline: latest clean `origin/main`.
+Baseline: `1360e04e106eb669180f373bd0d6caf208475642` on `main`.
 
-Phase 5 implementation at `d9b046d65ecb8f04c8f1c8727bfb4aea05497d7c` is structurally sound, but independent review found one clear blocker and one provenance-lifecycle edge case that must be fixed before final Phase 5 acceptance.
+Accepted state:
+
+- Phase 3 / 3.1 Pack-First runtime: ACCEPTED.
+- Phase 4 Active Interview UI: FINAL ACCEPTED, manual smoke 10/10.
+- Phase 5 / 5.1 History provenance + test isolation: ACCEPTED.
+
+The approved target design says Phase 6 removes the legacy Interview Profile / JD-analyzer path and obsolete compatibility code after regression coverage exists.
+
+This pass is intentionally **Phase 6A only**:
+
+> Retire Interview Profile / JD Analyzer from production runtime and UI, and make no-Pack operation a simple global-Matrix fallback.
+
+Do **not** remove old Markdown-pack compatibility in this pass. Legacy Pack parser/import cleanup is deferred to Phase 6B so two independent migration risks are not mixed together.
 
 Work directly on `main`.
 Do not create a branch.
-Do not change Pack retrieval, PromptBuilder behavior, Matrix ranking, AI Reference policy, audio models, VAD, or Phase 4 UI structure.
 
 ---
 
-## 1. Blocker: AppCoordinator tests must never write to the real user History directory
+## 1. Read first
 
-Current production code owns:
+Before editing, read:
 
-```swift
-let sessions = SessionStore()
-```
+- `docs/INTERVIEW_PACK_DESIGN.md`
+- `docs/INTERVIEW_PACK_AUTHORING_TEMPLATE.md`
+- `docs/README.md`
+- `docs/ARCHITECTURE.md`
+- `README.md`
+- `StealthApp/Sources/Stealth/StealthApp.swift`
+- `StealthApp/Sources/Stealth/Stores/AppCoordinator.swift`
+- `StealthApp/Sources/Stealth/Interview/PromptBuilder.swift`
+- `StealthApp/Sources/Stealth/Knowledge/KnowledgeRetriever.swift`
+- all files under `StealthApp/Sources/Stealth/InterviewProfile/`
+- Reference models/store/generator where legacy profile metadata is still persisted
+- all Interview Profile / AppCoordinator / PromptBuilder / KnowledgeRetriever tests
 
-inside `AppCoordinator`.
+Treat `docs/INTERVIEW_PACK_DESIGN.md` as product authority.
 
-Phase 5 added `AppCoordinatorSessionProvenanceTests.testStopArchivesSnapshotAndSuggestionsIntoSessionStore()`, which creates real transcript content and calls:
+---
 
-```swift
-await coordinator.stop()
-```
+# Part A — Final runtime model after Phase 6A
 
-Because `SessionStore` is not injectable, that test writes a synthetic session into the production path:
+## 2. Target product behavior
+
+After this pass the production answer model is:
 
 ```text
-~/Library/Application Support/Stealth/sessions/
+Active Interview Pack exists
+    -> current parent follow-up
+    -> Questions
+    -> Broad Questions
+    -> PACK_MISS
+         -> global VERIFIED Matrix / boundary-safe bridge
+         -> AI REFERENCE — UNVERIFIED when policy allows
+
+No Active Interview Pack
+    -> global VERIFIED Matrix + professional/general reasoning
 ```
 
-on the developer/user Mac.
+There is no Interview Profile relevance layer anymore.
 
-This is unacceptable test pollution.
+There is no JD analysis/runtime role-context layer anymore.
 
-### Required fix
+The Matrix remains Fred's verified truth store.
 
-Make `SessionStore` injectable into `AppCoordinator`.
+The Markdown Pack is the only interview-specific context.
 
-Preferred contract:
+---
+
+## 3. Remove Interview Profile from AppCoordinator
+
+Remove production ownership/dependency on:
 
 ```swift
-let sessions: SessionStore
-
-init(
-    knowledgeStore: KnowledgeStore = KnowledgeStore(),
-    profileStore: InterviewProfileStore? = nil,
-    referenceStore: ReferenceStore? = nil,
-    referenceGenerator: (any ReferenceGenerating)? = nil,
-    interviewPackStore: InterviewPackStore? = nil,
-    sessionStore: SessionStore? = nil
-) {
-    ...
-    self.sessions = sessionStore ?? SessionStore()
-}
+InterviewProfileStore
+ActiveInterviewContext
+profileStore.runtimeSnapshot()
 ```
 
-Exact parameter ordering/name is flexible.
+from `AppCoordinator`.
 
-Production default behavior/path must remain unchanged.
+The coordinator initializer should no longer require or accept an Interview Profile store.
 
-### Test isolation rule
-
-Every test suite that constructs `AppCoordinator` and can call `stop()`, generate session History, or otherwise touch SessionStore must inject a temp-isolated SessionStore.
-
-Use a test-owned temporary directory, e.g.:
+Current logic equivalent to:
 
 ```swift
-SessionStore(baseDirectory: tempDirectory.appendingPathComponent("sessions"))
+let interviewContext = packMiss == nil ? profileStore.runtimeSnapshot() : nil
 ```
 
-At minimum audit:
+must disappear.
 
-- `SessionHistoryProvenanceTests.swift`
-- `AppCoordinatorRegressionTests.swift`
-- `InterviewPackCoordinatorTests.swift`
-- `ReferenceCoordinatorRegressionTests.swift`
-- any other test that creates `AppCoordinator`
+Instead, normal Matrix retrieval always uses the global Matrix retrieval contract.
 
-Do not rely on “this test currently does not save lines”; isolation should be explicit for coordinator test fixtures where practical.
+### With active Pack
 
-### Required regression
+Preserve accepted Pack behavior exactly.
 
-Add a focused test proving:
+### With no active Pack
 
-- injected SessionStore receives the archived record;
-- the test uses only the temporary directory;
-- no production SessionStore instance is required by AppCoordinator under test.
+Use global Matrix retrieval with no role/profile boost or top-up.
 
-Do not write a test that deletes or probes the real user History folder.
+Do not introduce a replacement profile abstraction.
+
+Do not make Active Interview Pack optional metadata flow through the old Profile API.
 
 ---
 
-## 2. Provenance lifecycle edge: failed startup must not pin a stale Pack snapshot
+# Part B — KnowledgeRetriever cleanup
 
-Current `start()` calls `beginNewSession()` before audio startup fully succeeds.
+## 4. Remove Profile-specific retrieval behavior
 
-If initial audio startup fails:
+Remove `ActiveInterviewContext` from `KnowledgeRetriever.retrieve(...)`.
+
+Delete Profile-specific ranking/top-up logic, including:
+
+- Focus boost;
+- Support boost;
+- open-ended profile top-up;
+- scenario/hypothetical profile top-up;
+- profile-specific candidate injection.
+
+Keep all global Matrix behavior:
+
+- lexical/topic retrieval;
+- explicit boundary triggers;
+- deterministic fallback;
+- behavioural primary selection;
+- previous-context continuity;
+- evidence/outcome/bridge/boundary handling.
+
+### profile.core is not an Interview Profile
+
+The Matrix item ID:
 
 ```text
-Pack A active
--> Start
--> session snapshot = Pack A
--> audio startup fails
--> isRunning becomes false
--> user activates Pack B
--> Start again
+profile.core
 ```
 
-`sessionStartedAt` can remain non-nil, so the second Start may reuse Pack A's stale `sessionInterviewSnapshot`.
+is a verified global Matrix item and may remain.
 
-That would archive a successful Pack B interview under the wrong Pack identity.
+If a runtime variable is currently named:
 
-### Required behavior
+```swift
+profileFallbackItemID
+```
 
-A failed **initial startup attempt** must not leave a half-open History session.
+rename it to something semantically accurate such as:
 
-If a fresh Start attempt opened the session and then fails before listening is established:
+```swift
+generalFallbackItemID
+```
 
-- clear `sessionStartedAt`;
-- clear `sessionInterviewSnapshot`;
-- clear `sessionSuggestions`;
-- clear pending suggestion provenance / conversational state as appropriate;
-- leave no saved History record.
+while preserving the actual Matrix item ID `profile.core`.
 
-Then a later successful Start snapshots the currently active Pack.
-
-Do not redesign reconnect behavior for an already-running interview.
-Do not add deactivate/reactivate observers or live pack switching.
-
-### Required tests
-
-1. Pack A active -> fresh session bookkeeping -> simulate initial startup failure cleanup -> activate Pack B -> begin new successful session -> snapshot is Pack B.
-2. Failed fresh startup produces no SessionRecord.
-3. Normal successful session snapshot remains unchanged for the duration of that session.
-
-Use the smallest clean helper if necessary.
+Do not rename persisted Matrix IDs.
 
 ---
 
-## 3. History labels: add direct regression coverage
+# Part C — PromptBuilder cleanup
 
-Phase 5 production code has user-facing archival labels:
+## 5. Remove ActiveInterviewContext / Active Role prompt sections
 
-- Prepared Pack
-- Verified Matrix
-- AI REFERENCE — UNVERIFIED
-- Legacy / General
-- Recap
-- Follow-up
+Remove production support for:
 
-Add simple unit tests for `SessionSuggestionSource.label`, especially:
+- `ActiveInterviewContext`;
+- `ACTIVE INTERVIEW ROLE`;
+- `ROLE CONTEXT — JOB-SIDE INFORMATION`;
+- `INTERVIEW NOTES — ROLE/PANEL CONTEXT`;
+- `maxRoleContextChars`;
+- `hasActiveProfile`;
+- Profile/JD-specific prompt policy.
+
+The standard Matrix prompt should be built from:
+
+- current interviewer turn;
+- route;
+- retrieved VERIFIED Matrix evidence;
+- boundaries;
+- professional reasoning rules;
+- bounded recent conversational context where the existing non-Pack contract allows it.
+
+Prepared Pack and AI Reference prompt builders remain unchanged.
+
+### AnswerRequest diagnostics
+
+If `AnswerRequest.roleContextChars` exists only for the retired Profile feature, remove it and update tests/callers.
+
+Do not replace it with Pack-specific diagnostics unless a current requirement already needs that.
+
+---
+
+# Part D — Remove Interview Profile UI and persistence
+
+## 6. Delete legacy production Profile feature
+
+Remove the production Interview Profile subsystem:
+
+- `InterviewProfile.swift`
+- `InterviewProfileStore.swift`
+- `InterviewProfilePersistence.swift`
+- `JDProfileAnalyzer.swift`
+- `InterviewProfileManagerView.swift`
+- `InterviewProfileEditorView.swift`
+- `ProfileItemSelectorView.swift`
+- any other source file whose sole purpose is Interview Profile/JD management.
+
+Remove the menu path:
 
 ```text
-aiReferenceUnverified -> AI REFERENCE — UNVERIFIED
+Legacy / Advanced
+-> Interview Profiles…
 ```
 
-This is a safety label and should not be untested.
+Remove corresponding window/controller state from `StealthApp.swift`.
 
-Do not build brittle SwiftUI pixel tests.
+After Phase 6A there should be no user-facing Interview Profile feature.
 
----
-
-## 4. Preserve accepted Phase 5 behavior
-
-Do not change:
-
-- `SessionRecord` backward-compatible decoding;
-- session-level Active Interview snapshot shape;
-- successful-only suggestion archival;
-- selected Q/B/follow-up item ID archival;
-- Pack/profile isolation;
-- no-Pack legacy Profile compatibility;
-- History Transcript / Replies UI;
-- stale import-error cleanup;
-- archived History remaining non-evidentiary.
-
-Do not rename source values already persisted in Phase 5 unless there is a migration reason.
-
----
-
-## 5. Optional local cleanup check
-
-Because the Phase 5 test suite may already have written synthetic records to the real History directory during development, do **not** automatically delete user files.
-
-In the final report, state that the previous unisolated test could have created synthetic History records and identify the likely production directory:
+Do not delete the user's existing:
 
 ```text
-~/Library/Application Support/Stealth/sessions/
+~/Library/Application Support/InterviewAssist/Profiles/
 ```
 
-Do not mutate that directory in code/tests.
+files from disk.
 
-The owner can inspect/delete any obvious synthetic test session manually if desired.
-
----
-
-## 6. Tests
-
-Run focused suites including:
-
-- SessionHistoryProvenanceTests
-- AppCoordinatorRegressionTests
-- InterviewPackCoordinatorTests
-- ReferenceCoordinatorRegressionTests
-- ActiveInterviewViewModelTests
-- SessionRecord/SessionStore tests
-- relevant Profile/Reference isolation tests
-
-Required focused result: 0 failures.
-
-Then run the complete Debug suite.
+Retirement means the app stops reading/using them; it does not destroy user files.
 
 ---
 
-## 7. Full gates
+# Part E — Historical Reference compatibility
 
-Before editing:
+## 7. Preserve old Reference files safely
+
+Some existing `UnverifiedReference` records contain optional legacy metadata:
+
+- `profileID`;
+- `profileName`;
+- company / role fields associated with that historical profile.
+
+Do not break decoding of old `references.json`.
+
+It is acceptable — and preferred in this pass — to keep legacy optional persisted fields in `ReferenceModels.swift` solely for backward compatibility.
+
+Historical Reference UI may continue displaying stored old profile/company/role metadata if present.
+
+### New runtime
+
+New live requests must no longer source any data from InterviewProfileStore.
+
+If `ReferenceGenerationRequest` still has optional profile-related fields solely because of older Reference contracts/tests, either:
+
+A. keep them temporarily but always pass nil/empty from the new runtime; or
+
+B. remove them only if backward compatibility and all Reference tests remain clean.
+
+Prefer the smaller-risk option A for Phase 6A.
+
+Do not perform a Reference schema migration unless necessary.
+
+---
+
+# Part F — History provenance
+
+## 8. Preserve Phase 5 History schema
+
+Do not change the accepted History provenance model unnecessarily.
+
+Keep:
+
+- Active Interview Pack snapshot;
+- Prepared Pack source;
+- Verified Matrix source;
+- AI REFERENCE — UNVERIFIED source;
+- Recap;
+- Follow-up;
+- successful-only transaction semantics;
+- old-session JSON compatibility.
+
+### legacyOrGeneral
+
+`SessionSuggestionSource.legacyOrGeneral` may remain as a persisted compatibility enum value for old History files.
+
+Do not rename persisted enum raw values in Phase 6A.
+
+For new no-Pack replies, continuing to archive this source is acceptable in this pass.
+
+If the user-facing label is changed, it must remain backward-compatible and must not make old content look verified when it was not.
+
+Do not make History live evidence.
+
+---
+
+# Part G — Tests
+
+## 9. Remove Profile-only tests intentionally
+
+The following categories are obsolete after production Profile removal and should be deleted rather than artificially rewritten:
+
+- InterviewProfile persistence tests;
+- InterviewProfile store tests;
+- JDProfileAnalyzer tests;
+- Profile editor/validation tests;
+- Profile-specific PromptBuilder tests;
+- Profile-specific retrieval boost/top-up tests.
+
+Likely files include:
+
+```text
+InterviewProfilePersistenceTests.swift
+InterviewProfileStoreTests.swift
+InterviewProfileValidationTests.swift
+InterviewProfilePromptTests.swift
+InterviewProfileRetrievalTests.swift
+JDProfileAnalyzerTests.swift
+```
+
+Audit actual files before deleting.
+
+Every deleted test must correspond to deleted production behavior.
+
+Do not delete general Matrix/PromptBuilder/AppCoordinator tests merely because they currently instantiate a Profile helper.
+
+---
+
+## 10. Rewrite mixed tests around the new truth
+
+Tests that combine Profile and otherwise-live behavior must be rewritten to assert the final runtime contract.
+
+Required new/updated regressions:
+
+### No Pack
+
+1. no Active Pack -> global Matrix retrieval still answers verified ERP/system questions;
+2. no Active Pack -> global explicit SAP boundary still fires;
+3. no Active Pack -> broad/open-ended fallback still has the global `profile.core` Matrix anchor where current retrieval policy requires it;
+4. no Active Pack -> no role/company/JD section appears in the prompt.
+
+### Active Pack
+
+5. Pack exact hit unchanged;
+6. Pack follow-up unchanged;
+7. Questions -> Broad Questions -> PACK_MISS unchanged;
+8. PACK_MISS Matrix fallback unchanged;
+9. Pack AI Reference still uses Company/Role from the Pack;
+10. no old Profile/JD sentinel can appear anywhere in an active-Pack prompt.
+
+### PromptBuilder
+
+11. standard Matrix prompt has no `ACTIVE INTERVIEW ROLE`;
+12. standard Matrix prompt has no `INTERVIEW NOTES`;
+13. standard Matrix prompt remains correctly grounded in evidence/boundaries;
+14. Phone mode mixed-conversation behavior remains unchanged.
+
+### Reference compatibility
+
+15. old Reference JSON containing `profileID/profileName/company/roleTitle` still decodes;
+16. new Reference generation from live runtime does not require InterviewProfileStore.
+
+### History
+
+17. old Phase 5 History still decodes;
+18. Pack session snapshot still works;
+19. no-Pack session snapshot remains nil.
+
+---
+
+# Part H — Codebase residue audit
+
+## 11. Search for retired production references
+
+After implementation, audit:
+
+```sh
+grep -R "InterviewProfile" StealthApp/Sources/Stealth
+grep -R "ActiveInterviewContext" StealthApp/Sources/Stealth
+grep -R "JDProfileAnalyzer" StealthApp/Sources/Stealth
+grep -R "profileStore" StealthApp/Sources/Stealth
+grep -R "ACTIVE INTERVIEW ROLE" StealthApp/Sources/Stealth
+grep -R "INTERVIEW NOTES" StealthApp/Sources/Stealth
+```
+
+Expected:
+
+- no live production InterviewProfile/JD implementation remains;
+- legacy persisted Reference metadata names may remain only where explicitly justified;
+- historical docs are not part of this grep target.
+
+If any production reference remains, explain why.
+
+Do not rename unrelated uses of the ordinary English word “profile” when they refer to the global Matrix `profile.core` item.
+
+---
+
+# Part I — Documentation
+
+## 12. Update current-authority docs
+
+Update `docs/ARCHITECTURE.md` to describe the final Phase 6A runtime:
+
+```text
+Active Pack -> Pack-first
+Pack miss -> global Matrix
+No Pack -> global Matrix
+```
+
+Remove the section that presents Interview Profiles as a live compatibility subsystem.
+
+Update `README.md`:
+
+- remove `Legacy / Advanced -> Interview Profiles…`;
+- remove JD Analyzer / Focus / Support workflow descriptions;
+- describe Active Interview Markdown as the sole interview-specific setup.
+
+Update `docs/README.md` approved direction if it still describes migration as ongoing.
+
+Do not rewrite historical validation/design documents whose purpose is historical evidence.
+
+Do not restore deleted old Profile design docs.
+
+---
+
+# Part J — Explicit Phase 6B deferral
+
+## 13. Do not remove old Pack format compatibility yet
+
+Phase 6A must **not** change:
+
+- `InterviewPackParser` legacy FINAL-format support;
+- `InterviewPackSourceFormat.legacy`;
+- persisted legacy pack loading;
+- `Ready — Legacy Format`;
+- legacy pack parser tests;
+- Phase-4 pack metadata recovery.
+
+Those will be audited separately in Phase 6B after Profile removal is accepted.
+
+Do not combine the two cleanups.
+
+---
+
+# Part K — Runtime invariants that are frozen
+
+## 14. Do not change
+
+Do not alter:
+
+- Pack parser normative two-section contract;
+- `Possible phrasings` requirement;
+- parent-scoped follow-ups;
+- Questions -> Broad Questions -> PACK_MISS;
+- retrieval tuning/thresholds;
+- exact Primary STAR linking;
+- Matrix truth/boundary content;
+- AI Reference trigger/boundary policy;
+- standard Pack prompt recent-context isolation;
+- Phone mode routing;
+- audio capture;
+- VAD;
+- Realtime model/provider;
+- Active Interview Phase-4 UI structure;
+- Phase-5 History provenance semantics.
+
+If removal of Profile code appears to require changing one of these, stop and report instead of silently redesigning.
+
+---
+
+# Part L — Build/test gates
+
+## 15. Before editing
+
+Run:
 
 ```sh
 git checkout main
@@ -227,19 +481,51 @@ git status --short
 git rev-parse HEAD
 ```
 
-Use the actual latest clean `origin/main`.
+Expected starting HEAD:
 
-Then:
+```text
+1360e04e106eb669180f373bd0d6caf208475642
+```
+
+If `origin/main` intentionally advanced, inspect and use the actual latest clean main.
+
+Never reset newer work.
+
+---
+
+## 16. Focused tests
+
+Run the relevant surviving suites after refactor, including at minimum:
+
+- InterviewPack parser/retriever/state tests;
+- InterviewPackAnswerPathTests;
+- InterviewPackCoordinatorTests;
+- ActiveInterviewViewModelTests;
+- AppCoordinatorRegressionTests;
+- PromptBuilderTests;
+- KnowledgeRetrieverTests;
+- BehaviouralPrimaryProductionBenchmarkTests;
+- Reference generation/store/persistence/manager/isolation tests;
+- SessionHistoryProvenanceTests.
+
+All focused tests must pass.
+
+Record deleted test files and resulting focused test count honestly.
+
+---
+
+## 17. Full Debug
+
+From `StealthApp`:
 
 ```sh
-cd StealthApp
 xcodegen generate
 
-rm -rf /tmp/InterviewAssist-pack-phase5-1-tests /tmp/InterviewAssist-pack-phase5-1-tests.xcresult
+rm -rf /tmp/InterviewAssist-phase6a-tests /tmp/InterviewAssist-phase6a-tests.xcresult
 xcodebuild -project Stealth.xcodeproj -scheme Stealth -destination 'platform=macOS' \
   -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-pack-phase5-1-tests \
-  -resultBundlePath /tmp/InterviewAssist-pack-phase5-1-tests.xcresult \
+  -derivedDataPath /tmp/InterviewAssist-phase6a-tests \
+  -resultBundlePath /tmp/InterviewAssist-phase6a-tests.xcresult \
   CODE_SIGNING_ALLOWED=NO test
 ```
 
@@ -250,13 +536,15 @@ exit 0
 0 failures
 ```
 
-Release:
+---
+
+## 18. Release build
 
 ```sh
-rm -rf /tmp/InterviewAssist-pack-phase5-1-release
+rm -rf /tmp/InterviewAssist-phase6a-release
 xcodebuild -project Stealth.xcodeproj -scheme Stealth \
   -configuration Release \
-  -derivedDataPath /tmp/InterviewAssist-pack-phase5-1-release \
+  -derivedDataPath /tmp/InterviewAssist-phase6a-release \
   CODE_SIGNING_ALLOWED=NO build
 ```
 
@@ -269,49 +557,86 @@ git diff --check
 git status --short
 ```
 
-Do not stage DerivedData, result bundles, build artifacts, personal interview packs, or user History files.
+Do not stage:
+
+- DerivedData;
+- xcresult;
+- build stamps;
+- personal interview packs;
+- user Profiles directory;
+- user History;
+- unrelated files.
 
 ---
 
-## 8. Commit / push
+# Part M — Manual smoke
+
+## 19. Short smoke only
+
+After automated gates, launch the installed app if practical and verify:
+
+1. menu has Active Interview and no Interview Profiles / Legacy Profile UI;
+2. existing Sydney Trains normative Pack still shows Ready;
+3. Start Listening with the Pack still works;
+4. Reply still uses prepared Pack path;
+5. Stop/History still works;
+6. with Active Interview deactivated, app can still produce a global Matrix fallback reply;
+7. no Profile/JD setup is required.
+
+Do not repeat the full Phase 4 ten-item gate.
+
+If provider/live audio makes an item impractical, report it as not executed.
+
+---
+
+# Part N — Commit / push
+
+## 20. Commit only when green
 
 Work directly on `main`.
-Do not create a branch.
 
-Only commit/push if all gates pass.
+Do not create a branch.
 
 Suggested commit:
 
 ```text
-Isolate Phase 5 History persistence in tests
+Retire legacy Interview Profile runtime
 ```
 
 Push `origin/main`.
 
-Stop after Phase 5.1.
-Do not start Phase 6.
+Stop after Phase 6A.
+
+Do not start Phase 6B automatically.
 
 ---
 
-## 9. Final report
+# Part O — Final report
+
+## 21. Report
 
 Report:
 
 1. starting/final SHA;
-2. changed files;
-3. AppCoordinator SessionStore injection design;
-4. which coordinator test fixtures now inject isolated SessionStore;
-5. proof no Phase 5 coordinator test requires the real user History path;
-6. fresh-start failure cleanup behavior;
-7. Pack A -> failed start -> Pack B snapshot regression result;
-8. SessionSuggestionSource label regression result;
-9. focused test count/result;
-10. full Debug total/failures;
-11. Release build result;
-12. `git diff --check`;
-13. confirmation no branch;
-14. confirmation no user History directory was modified by the repair;
-15. note about possible synthetic History records from the previous unisolated Phase 5 test run;
-16. confirmation Phase 6 was not started.
+2. production files deleted;
+3. tests deleted and why each was obsolete;
+4. AppCoordinator final dependency list;
+5. KnowledgeRetriever final no-Profile signature/behavior;
+6. PromptBuilder Profile/JD removal;
+7. menu/UI Profile removal;
+8. no-Pack global Matrix regressions;
+9. active-Pack regressions;
+10. Reference backward-compatibility result;
+11. History compatibility result;
+12. residue grep results;
+13. focused test count/result;
+14. full Debug total/failures;
+15. Release result;
+16. `git diff --check`;
+17. manual smoke result;
+18. confirmation user Profile files were not deleted;
+19. confirmation no branch;
+20. confirmation legacy Pack-format compatibility was not changed;
+21. confirmation Phase 6B was not started.
 
 Stop after the report.
