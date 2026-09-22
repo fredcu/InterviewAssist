@@ -31,6 +31,10 @@ final class SuggestionStore: ObservableObject {
         error = message
     }
 
+    func clearError() {
+        error = nil
+    }
+
     func reset() {
         text = ""
         isLoading = false
