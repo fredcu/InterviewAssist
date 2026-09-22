@@ -15,7 +15,7 @@
 
 ---
 
-> **Development direction (Interview Pack First):** the current code still contains the legacy Interview Profile / Focus-Support runtime. The next refactor is governed by [docs/INTERVIEW_PACK_DESIGN.md](docs/INTERVIEW_PACK_DESIGN.md) and [next-execute-prompt.md](next-execute-prompt.md). Do not use removed historical Profile-first design documents as implementation authority.
+> **Interview Pack First:** import and activate one FINAL Markdown pack through **Active Interview…** before listening. Legacy Interview Profiles remain available under **Legacy / Advanced** during migration.
 
 Stealth is a **native macOS meeting assistant** ("AI meeting copilot") that listens to both sides of a live call, **live-transcribes** the conversation, and — on a hotkey — suggests a **natural-English reply** you can say out loud. The floating overlay is **invisible to screen recording and screen sharing** (that's the "stealth"), so it never shows up when you share your screen on Zoom, Google Meet, Microsoft Teams, or a native call.
 
@@ -58,7 +58,7 @@ Swift SwiftUI menu bar app, Zoom Google Meet Teams transcription, interview copi
 - 🔐 **Key stays in the Keychain** — your OpenAI API key is stored in the macOS Keychain, never on disk or in the repo.
 - 🗂️ **Session history** — past meeting transcripts are kept locally so you can review them.
 - 🧾 **In-app Knowledge Manager** — add/edit verified facts and runtime-item metadata from the menu bar (no Terminal/Xcode/rebuild); existing item IDs stay fixed and runtime items cannot be deleted here. Generate JSON compiles and hot-reloads the live knowledge base immediately.
-- 🎯 **Interview preparation runtime** — the current build still exposes legacy Interview Profiles. The approved refactor replaces that user workflow with an **Active Interview Markdown Pack**: import the FINAL `.md`, activate it, search prepared primary questions/follow-ups first, then fall back to verified Matrix truth only when the pack does not cover the turn.
+- 🎯 **Active Interview Pack** — import a FINAL `.md`, confirm Ready, and use prepared questions/follow-ups first; uncovered turns fall back to verified Matrix truth.
 - ⚡ **Native performance** — Swift/SwiftUI + ScreenCaptureKit + AVAudioEngine. No browser, no Electron, no Node.
 
 ## How it works
@@ -135,8 +135,8 @@ Then:
 | **Review past sessions** | Settings → **History** |
 | **Add/edit interview facts** | Menu bar → **Knowledge Manager…** → Add Fact → choose Evidence/Boundary/Outcome/Bridge → select one or more runtime items → **Generate JSON** |
 | **Add/edit runtime metadata** | Menu bar → **Knowledge Manager…** → Runtime Items → Add Runtime Item or select an item → **Generate JSON** |
-| **Set up an interview** | Menu bar → **Interview Profiles…** → fill Company/Role, paste the JD, **Analyse JD Locally** → **Save & Activate** |
-| **Switch active interview** | Menu bar → **Active Interview: … ▸** → pick a profile or **None** |
+| **Set up an interview** | Menu bar → **Active Interview…** → **Import Markdown**; a valid pack becomes active immediately |
+| **Switch active interview** | Menu bar → **Active Interview…** → select a recent pack, or **Deactivate** |
 
 In Standard Mode the transcript shows **You** (blue) and **Them** (green). In Phone Mode mic lines are shown as **Phone** because either person may be speaking. Each line is timestamped `HH:mm`. Transcription is **sentence-chunked**, not word-by-word (that's `gpt-transcribe` behavior).
 
@@ -146,15 +146,13 @@ The Knowledge Manager (menu bar → **Knowledge Manager…**) is how you maintai
 facts, boundaries, outcomes, and bridges the interview assistant grounds its answers in —
 entirely inside the app.
 
-### Interview Profiles
+### Active Interview
 
-**Interview Profiles…** (menu bar) let the same verified Matrix support different
-interviews without duplicating or editing your facts. Each profile stores a company, role
-title, and the full JD locally; **Analyse JD Locally** runs a deterministic, fully-offline
-analyzer (no OpenAI call) that suggests which Matrix items to emphasize as Focus/Support and
-drafts a short extractive role-context summary you can edit before saving. A JD requirement
-can shape emphasis and ordering, but it never becomes personal experience — the full JD is
-never sent to the model.
+**Active Interview…** imports `.md` / `.markdown` packs, shows Company, Role, source file and
+Q/B/follow-up counts, and keeps recent packs for quick activation. Pack changes are locked
+while listening. Invalid imports preserve the current active pack. Older FINAL Markdown stays
+usable and is labelled **Ready — Legacy Format**. The former Interview Profile editor remains
+under **Legacy / Advanced** for migration compatibility.
 
 - The editable source lives at `~/Library/Application Support/InterviewAssist/Knowledge/matrix.json`.
 - **Generate JSON** deterministically compiles it (native Swift, no LLM, no network call) into
@@ -208,6 +206,7 @@ Stealth/
     │   ├── Knowledge/              ← KnowledgeItem, KnowledgeStore, KnowledgeRetriever, EditableMatrixDocument, MatrixCompiler, MatrixPersistence, MatrixStore
     │   ├── KnowledgeManager/       ← in-app Knowledge Manager UI (menu: Knowledge Manager…)
     │   ├── InterviewProfile/       ← InterviewProfile, InterviewProfileStore, JDProfileAnalyzer, Interview Profiles UI
+    │   ├── InterviewPack/          ← Active Interview UI, parser/store/retriever/runtime state
     │   ├── Interview/              ← QuestionAssembler, QuestionRouter, PromptBuilder
     │   ├── Realtime/               ← OpenAI Realtime WebSocket client
     │   ├── Stores/                 ← AppCoordinator + transcript/suggestion/session state

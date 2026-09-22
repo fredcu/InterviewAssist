@@ -722,9 +722,9 @@ final class AppCoordinator: ObservableObject {
             packMiss = (pack, guardBoundaries)
         }
 
-        // One in-memory snapshot per answer request — no disk I/O and no full JD access
-        // here; switching profiles takes effect on the very next request.
-        let interviewContext = profileStore.runtimeSnapshot()
+        // A Pack-driven interview must not inherit hidden Focus/Support bias from a legacy
+        // Profile after PACK_MISS. With no active Pack, legacy behavior stays unchanged.
+        let interviewContext = packMiss == nil ? profileStore.runtimeSnapshot() : nil
         let retrieved = knowledgeRetriever.retrieve(
             question: assembledForRouting,
             route: route,

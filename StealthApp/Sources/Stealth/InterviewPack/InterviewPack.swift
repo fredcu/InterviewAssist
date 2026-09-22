@@ -9,6 +9,11 @@ import Foundation
 /// Exactly two sections are searchable prepared answers: `questions` (`## Questions`, Qxx) and
 /// `broadQuestions` (`## Broad Questions`, Bxx). `starStories` is supporting evidence that a
 /// Q/B block may link through Primary evidence / Backup; it is never searched directly.
+public enum InterviewPackSourceFormat: String, Codable, Sendable, Equatable {
+    case twoSection
+    case legacy
+}
+
 public struct InterviewPack: Codable, Sendable, Equatable, Identifiable {
     public let id: UUID
     public var title: String
@@ -26,6 +31,67 @@ public struct InterviewPack: Codable, Sendable, Equatable, Identifiable {
     /// Lowercase hex SHA-256 of the exact imported Markdown bytes.
     public var sourceFingerprint: String
     public var importedAt: Date
+    /// Persisted parser result for deterministic UI status; never inferred from counts.
+    public var sourceFormat: InterviewPackSourceFormat?
+    /// Human-readable nonfatal parser warnings captured at import time.
+    public var importWarnings: [String]
+
+    public init(
+        id: UUID,
+        title: String,
+        company: String?,
+        roleTitle: String?,
+        questions: [InterviewPackQuestion],
+        broadQuestions: [InterviewPackQuestion],
+        starStories: [InterviewPackStory],
+        globalBoundaries: [String],
+        timingGuidance: [String],
+        sourceFileName: String,
+        sourceFingerprint: String,
+        importedAt: Date,
+        sourceFormat: InterviewPackSourceFormat? = nil,
+        importWarnings: [String] = []
+    ) {
+        self.id = id
+        self.title = title
+        self.company = company
+        self.roleTitle = roleTitle
+        self.questions = questions
+        self.broadQuestions = broadQuestions
+        self.starStories = starStories
+        self.globalBoundaries = globalBoundaries
+        self.timingGuidance = timingGuidance
+        self.sourceFileName = sourceFileName
+        self.sourceFingerprint = sourceFingerprint
+        self.importedAt = importedAt
+        self.sourceFormat = sourceFormat
+        self.importWarnings = importWarnings
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, company, roleTitle, questions, broadQuestions, starStories
+        case globalBoundaries, timingGuidance, sourceFileName, sourceFingerprint, importedAt
+        case sourceFormat, importWarnings
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        title = try values.decode(String.self, forKey: .title)
+        company = try values.decodeIfPresent(String.self, forKey: .company)
+        roleTitle = try values.decodeIfPresent(String.self, forKey: .roleTitle)
+        questions = try values.decode([InterviewPackQuestion].self, forKey: .questions)
+        broadQuestions = try values.decode([InterviewPackQuestion].self, forKey: .broadQuestions)
+        starStories = try values.decode([InterviewPackStory].self, forKey: .starStories)
+        globalBoundaries = try values.decode([String].self, forKey: .globalBoundaries)
+        timingGuidance = try values.decode([String].self, forKey: .timingGuidance)
+        sourceFileName = try values.decode(String.self, forKey: .sourceFileName)
+        sourceFingerprint = try values.decode(String.self, forKey: .sourceFingerprint)
+        importedAt = try values.decode(Date.self, forKey: .importedAt)
+        // Persistence resolves missing metadata from the fingerprint-checked Markdown.
+        sourceFormat = try values.decodeIfPresent(InterviewPackSourceFormat.self, forKey: .sourceFormat)
+        importWarnings = try values.decodeIfPresent([String].self, forKey: .importWarnings) ?? []
+    }
 }
 
 extension InterviewPack {

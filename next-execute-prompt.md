@@ -2,6 +2,11 @@
 
 Baseline: latest clean `origin/main`.
 
+Owner update: manual smoke testing (§21) is deferred by explicit user instruction.
+Complete the Phase 4 corrections and automated gates, then commit and push to `main`.
+Record manual smoke as **NOT EXECUTED — deferred by owner**; do not claim live/UI
+acceptance. This overrides the manual-smoke prerequisite in §25 only.
+
 Phase 3 / Phase 3.1 Pack-First runtime is accepted. Do not redesign its retrieval, grounding, fallback, boundary, or AI-reference behavior.
 
 The real product workflow is intentionally simple:
@@ -856,7 +861,8 @@ Work directly on `main`.
 
 Do not create a feature branch.
 
-Only commit/push after all required gates and the manual smoke test pass.
+Only commit/push after all automated gates pass. Manual smoke testing is deferred by
+the owner update above and remains required before claiming live/UI acceptance.
 
 Suggested commit:
 
@@ -905,3 +911,34 @@ Report evidence for:
 23. confirmation Phase 5/6 work was not started.
 
 Stop after the report.
+
+## Phase 4 implementation report — 2026-09-22
+
+- Starting HEAD: `68839c492f9babcd491965c7f43950cbe42dabdf`, on `main`; no branch created.
+  The resulting implementation commit contains this report.
+- Added the reusable native Active Interview window and Pack-backed menu label; legacy
+  Profiles remain under Legacy / Advanced, with their source, persistence and tests intact.
+- Import uses the existing parser/store, persists and activates the returned pack, retains
+  previous packs, and preserves the active selection on invalid Markdown. Recent packs,
+  confirmed deletion, deactivation and listening-time mutation guards are implemented.
+- Summary shows company, role, filename, readiness, warnings, Q/B counts and only Q/B-parent
+  follow-ups. Missing format metadata is recovered from fingerprint-checked saved Markdown
+  using the existing parser, without rewriting stored files or guessing legacy status.
+  Load warnings do not expose internal UUIDs or compiled-format details.
+- Active-Pack misses use global VERIFIED Matrix evidence without legacy Profile Focus/Support;
+  no-Pack operation preserves Profile behavior. Tests cover both Focus and Support plus
+  activation blocking while listening, format recovery and user-facing load warnings.
+- Automated evidence root: `/tmp/InterviewAssist-phase4-fix.YGHD1B/`.
+  `xcodegen generate` exited 0. Focused tests: 155, 0 failures, exit 0
+  (`02-focused-retry.log`, `focused-retry.xcresult`). Full Debug tests: 659, 0 failures,
+  exit 0 (`03-full-tests.log`, `full-tests.xcresult`). Release build: exit 0
+  (`04-release.log`). Initial sandboxed compilation could not start the SwiftUI macro
+  plugin; the successful runs used the required external permissions.
+- `git diff --check` passed. Changed scope: Active Interview UI/tests, Pack model/parser/
+  persistence/store, menu/window wiring, coordinator isolation/tests, README, architecture
+  and this handoff. No personal Markdown, build products, stamps or result bundles included.
+- Manual smoke: **NOT EXECUTED — deferred by owner**. Automated results do not establish
+  live/UI acceptance. No app installation or provider/audio validation was performed in
+  this correction pass. Complete §21 separately before claiming that acceptance.
+- No legacy Profile deletion or Phase 5/6 work. Stop after committing/pushing this Phase 4
+  change; the remaining work is the deferred manual smoke test.

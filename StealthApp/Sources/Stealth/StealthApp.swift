@@ -12,6 +12,7 @@ struct StealthApp: App {
                         openSettings: appDelegate.openSettings,
                         openHistory: appDelegate.openHistory,
                         openKnowledgeManager: appDelegate.openKnowledgeManager,
+                        openActiveInterview: appDelegate.openActiveInterview,
                         openInterviewProfiles: appDelegate.openInterviewProfiles,
                         toggleOverlay: appDelegate.toggleOverlay)
         }
@@ -21,10 +22,11 @@ struct StealthApp: App {
 /// The menu-bar dropdown.
 private struct MenuContent: View {
     @ObservedObject var coordinator: AppCoordinator
-    @ObservedObject var profileStore: InterviewProfileStore
+    @ObservedObject var interviewPackStore: InterviewPackStore
     let openSettings: () -> Void
     let openHistory: () -> Void
     let openKnowledgeManager: () -> Void
+    let openActiveInterview: () -> Void
     let openInterviewProfiles: () -> Void
     let toggleOverlay: () -> Void
 
@@ -33,14 +35,16 @@ private struct MenuContent: View {
         openSettings: @escaping () -> Void,
         openHistory: @escaping () -> Void,
         openKnowledgeManager: @escaping () -> Void,
+        openActiveInterview: @escaping () -> Void,
         openInterviewProfiles: @escaping () -> Void,
         toggleOverlay: @escaping () -> Void
     ) {
         self.coordinator = coordinator
-        self.profileStore = coordinator.profileStore
+        self.interviewPackStore = coordinator.interviewPackStore
         self.openSettings = openSettings
         self.openHistory = openHistory
         self.openKnowledgeManager = openKnowledgeManager
+        self.openActiveInterview = openActiveInterview
         self.openInterviewProfiles = openInterviewProfiles
         self.toggleOverlay = toggleOverlay
     }
@@ -68,29 +72,12 @@ private struct MenuContent: View {
 
         Divider()
 
-        Menu("Active Interview: \(profileStore.activeProfile?.name ?? "None")") {
-            Button {
-                profileStore.activate(nil)
-            } label: {
-                if profileStore.activeProfileID == nil {
-                    Label("None", systemImage: "checkmark")
-                } else {
-                    Text("None")
-                }
-            }
-            ForEach(profileStore.profiles) { profile in
-                Button {
-                    profileStore.activate(profile.id)
-                } label: {
-                    if profile.id == profileStore.activeProfileID {
-                        Label(profile.name, systemImage: "checkmark")
-                    } else {
-                        Text(profile.name)
-                    }
-                }
-            }
+        Text(ActiveInterviewSummary.menuTitle(for: interviewPackStore.activePack()))
+        Button("Active Interview…") { openActiveInterview() }
+
+        Menu("Legacy / Advanced") {
+            Button("Interview Profiles…") { openInterviewProfiles() }
         }
-        Button("Interview Profiles…") { openInterviewProfiles() }
 
         Divider()
 
@@ -116,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var historyWindow: NSWindow?
     private var knowledgeManagerWindow: NSWindow?
     private var matrixStore: MatrixStore?
+    private var activeInterviewWindow: NSWindow?
     private var interviewProfileWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -205,6 +193,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         self.knowledgeManagerWindow = window
+    }
+
+    func openActiveInterview() {
+        if let activeInterviewWindow {
+            activeInterviewWindow.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        let hosting = NSHostingController(rootView: ActiveInterviewView(coordinator: coordinator))
+        let window = NSWindow(contentViewController: hosting)
+        window.title = "InterviewAssist — Active Interview"
+        window.styleMask = [.titled, .closable, .resizable]
+        window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: 620, height: 580))
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        self.activeInterviewWindow = window
     }
 
     func openInterviewProfiles() {

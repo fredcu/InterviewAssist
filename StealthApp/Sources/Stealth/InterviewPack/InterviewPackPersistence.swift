@@ -67,18 +67,29 @@ public final class InterviewPackPersistence: Sendable {
             guard let dirID = UUID(uuidString: entry.lastPathComponent) else { continue }
             let packURL = entry.appendingPathComponent("pack.json")
             guard let data = try? Data(contentsOf: packURL),
-                  let pack = try? Self.decoder.decode(InterviewPack.self, from: data),
+                  var pack = try? Self.decoder.decode(InterviewPack.self, from: data),
                   pack.id == dirID else {
                 DebugLog.log("PACK load_failed id=\(dirID.uuidString)")
-                warnings.append("Interview pack \(dirID.uuidString) could not be loaded (unreadable or an older compiled format) and was skipped. Re-import its Markdown.")
+                warnings.append("An interview pack could not be loaded. Re-import its Markdown.")
                 continue
             }
             // pack.json is only trusted while it was compiled from the managed source.md as it is now.
             guard let source = try? Data(contentsOf: entry.appendingPathComponent("source.md")),
                   InterviewPackParser.fingerprint(of: source) == pack.sourceFingerprint else {
                 DebugLog.log("PACK integrity_failed id=\(dirID.uuidString)")
-                warnings.append("Interview pack \"\(pack.title)\" was skipped: its source.md is missing or no longer matches. Re-import it.")
+                warnings.append("Interview pack \"\(pack.title)\" could not be loaded because its saved Markdown is missing or changed. Re-import it.")
                 continue
+            }
+            if pack.sourceFormat == nil {
+                guard let parsed = InterviewPackParser.parse(
+                    source, sourceFileName: pack.sourceFileName,
+                    packID: pack.id, importedAt: pack.importedAt
+                ).pack else {
+                    warnings.append("Interview pack \"\(pack.title)\" needs to be imported again to check its format.")
+                    continue
+                }
+                pack.sourceFormat = parsed.sourceFormat
+                pack.importWarnings = parsed.importWarnings
             }
             packs.append(pack)
         }
@@ -92,7 +103,7 @@ public final class InterviewPackPersistence: Sendable {
                 activePackID = index.activePackID
             } else {
                 DebugLog.log("PACK index_load_failed")
-                warnings.append("Interview pack index could not be read; no pack is active.")
+                warnings.append("The saved Active Interview selection could not be restored. Select an interview pack again.")
             }
         }
         if let id = activePackID, !packs.contains(where: { $0.id == id }) {

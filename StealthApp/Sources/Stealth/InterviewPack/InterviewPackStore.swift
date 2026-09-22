@@ -17,8 +17,8 @@ public enum InterviewPackStoreError: Error, Equatable, LocalizedError {
     }
 }
 
-/// Observable store for imported Interview Packs. Inert in Phase 1: nothing in the live
-/// answer path reads it yet. Every mutation persists first and publishes only on success,
+/// Observable store for imported Interview Packs used by the Active Interview UI and live
+/// Pack-First answer path. Every mutation persists first and publishes only on success,
 /// so a failed write leaves in-memory state unchanged. Never reads or writes
 /// Matrix/Knowledge/Profile files, and never modifies the user's original Markdown.
 @MainActor

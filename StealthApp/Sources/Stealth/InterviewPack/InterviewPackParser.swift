@@ -269,7 +269,9 @@ public enum InterviewPackParser {
                 timingGuidance: timing,
                 sourceFileName: sourceFileName,
                 sourceFingerprint: InterviewPackParser.fingerprint(of: data),
-                importedAt: importedAt
+                importedAt: importedAt,
+                sourceFormat: usedLegacyFormat ? .legacy : .twoSection,
+                importWarnings: diagnostics.filter { $0.severity == .warning }.map(\.message)
             )
         }
 

@@ -188,6 +188,54 @@ final class InterviewPackCoordinatorTests: XCTestCase {
         XCTAssertFalse(input.contains("PREPARED ANSWER"))
     }
 
+    func testActivePackMissIgnoresLegacyProfileButKeepsGlobalMatrix() throws {
+        var profile = InterviewProfile(name: "Legacy Profile", company: "PROFILE_SENTINEL", roleTitle: "Legacy Role")
+        profile.focusItemIDs = ["automation.bom-kit"]
+        XCTAssertTrue(profiles.saveAndActivate(profile))
+
+        let request = try XCTUnwrap(ask("Tell me about a time when you had to deal with a critical system issue that affected inventory operations."))
+        XCTAssertEqual(coordinator.suggestion.source, .matrixFallback)
+        XCTAssertTrue(request.inputText.contains("PRIMARY VERIFIED EXAMPLE\nID: erp.stocktake-p0"), "global Matrix remains available")
+        XCTAssertFalse(request.inputText.contains("PROFILE_SENTINEL"))
+        XCTAssertFalse(request.retrievedItemIDs.contains("automation.bom-kit"), "legacy Focus is not injected")
+    }
+
+    func testNoPackStillUsesLegacyProfileContext() throws {
+        var profile = InterviewProfile(name: "Legacy Profile", company: "PROFILE_SENTINEL", roleTitle: "Legacy Role")
+        profile.focusItemIDs = ["automation.bom-kit"]
+        profile.supportingItemIDs = ["automation.replenishment-app"]
+        XCTAssertTrue(profiles.saveAndActivate(profile))
+        try packs.deactivate()
+
+        let request = try XCTUnwrap(ask("Tell me about yourself."))
+        XCTAssertTrue(request.inputText.contains("PROFILE_SENTINEL"))
+        XCTAssertTrue(request.retrievedItemIDs.contains("automation.bom-kit"))
+        XCTAssertTrue(request.retrievedItemIDs.contains("automation.replenishment-app"))
+    }
+
+    func testPackMissDoesNotAugmentBroadQuestionWithProfileFocusOrSupport() throws {
+        let narrowPack = try importPack("""
+        # Example - Warehouse Manager
+        ## Questions
+        ### Q01. What ERP systems have you used?
+        **Possible phrasings:** Which ERP software have you used?
+        #### Answer
+        I have used Pronto.
+        """, name: "narrow.md")
+        try packs.activate(packID: narrowPack.id)
+        var profile = InterviewProfile(name: "Legacy", company: "PROFILE_SENTINEL", roleTitle: "Legacy Role")
+        profile.focusItemIDs = ["automation.bom-kit"]
+        profile.supportingItemIDs = ["automation.replenishment-app"]
+        XCTAssertTrue(profiles.saveAndActivate(profile))
+
+        let request = try XCTUnwrap(ask("Tell me about yourself."))
+        XCTAssertEqual(coordinator.suggestion.source, .matrixFallback)
+        XCTAssertFalse(request.inputText.contains("PROFILE_SENTINEL"))
+        XCTAssertFalse(request.retrievedItemIDs.contains("automation.bom-kit"))
+        XCTAssertFalse(request.retrievedItemIDs.contains("automation.replenishment-app"))
+        XCTAssertTrue(request.retrievedItemIDs.contains("profile.core"))
+    }
+
     func testMissWithoutUsableVerifiedExampleUsesAIReference() throws {
         let request = try XCTUnwrap(ask("Tell me about a time you painted a fence purple during an unexpected hailstorm."))
         XCTAssertEqual(coordinator.suggestion.source, .aiReferenceUnverified)
