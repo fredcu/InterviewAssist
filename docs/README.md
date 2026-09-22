@@ -5,11 +5,12 @@ This directory intentionally separates **current implementation evidence**, **ap
 ## Read order for new implementation work
 
 1. **`INTERVIEW_PACK_DESIGN.md`** — approved target architecture for the Interview Pack First refactor.
-2. **`../next-execute-prompt.md`** — the exact next implementation task and stop/gate conditions.
-3. **`ARCHITECTURE.md`** — current code baseline only; use it to understand what exists before refactoring.
-4. **`ANSWER_POLICY_AND_MODEL_UPGRADE.md`** — supporting grounding/answer-policy invariants where they do not conflict with the Interview Pack target.
-5. **`MATRIX_GENERATOR_DESIGN.md`** — supporting Matrix/verified-truth subsystem design; Matrix remains the fallback personal-truth store.
-6. **`UNVERIFIED_REFERENCE_DESIGN.md` / validation docs** — supporting truth-isolation evidence. Unverified References must remain outside the new primary live-answer path.
+2. **`INTERVIEW_PACK_AUTHORING_TEMPLATE.md`** — normative Markdown generation template for future FINAL interview packs, including broad-question preparation rules.
+3. **`../next-execute-prompt.md`** — the exact next implementation task and stop/gate conditions.
+4. **`ARCHITECTURE.md`** — current code baseline only; use it to understand what exists before refactoring.
+5. **`ANSWER_POLICY_AND_MODEL_UPGRADE.md`** — supporting grounding/answer-policy invariants where they do not conflict with the Interview Pack target.
+6. **`MATRIX_GENERATOR_DESIGN.md`** — supporting Matrix/verified-truth subsystem design; Matrix remains the fallback personal-truth store.
+7. **`UNVERIFIED_REFERENCE_DESIGN.md` / validation docs** — supporting truth-isolation evidence. Unverified References must remain outside the new primary live-answer path.
 
 ## Approved product direction
 
@@ -23,7 +24,7 @@ FINAL interview Markdown
     -> LLM professional reasoning for uncovered scenarios/general questions
 ```
 
-The imported Markdown style already used by FINAL interview packs is the source-format contract. **Do not introduce a required YAML/frontmatter schema.**
+The imported Markdown style already used by FINAL interview packs is the source-format contract. **Do not introduce a required YAML/frontmatter schema.** New packs should follow `INTERVIEW_PACK_AUTHORING_TEMPLATE.md`.
 
 Explicit `### Likely follow-ups` entries are first-class searchable answer items. Generic follow-ups continue within the current primary-question family; a clear new topic triggers a fresh whole-pack search.
 
