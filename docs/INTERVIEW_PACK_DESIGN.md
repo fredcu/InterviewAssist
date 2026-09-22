@@ -160,29 +160,28 @@ B04. How do you solve operational problems?
 
 ---
 
-## 6. Retrieval classification
+## 6. Retrieval cascade
 
 For each new interviewer turn:
 
 ```text
-current follow-up?
+current parent follow-up?
     -> current parent block only
 
-otherwise classify:
-    specific question
-        -> search Questions only
-    broad question
-        -> search Broad Questions only
+otherwise:
+    search Questions
+        -> strong Q match: use Q
+        -> no strong Q match:
+             search Broad Questions
+                 -> strong B match: use B
+                 -> no strong B match:
+                      PACK_MISS
+                      -> Phase 3 fallback stack
 ```
 
-If the selected domain has no sufficiently strong match:
+There is no specific-vs-broad classifier before retrieval. `Questions` is the primary prepared-answer layer; `Broad Questions` is the second prepared-answer fallback layer.
 
-```text
-PACK_MISS
--> Phase 3 fallback stack
-```
-
-There is no cross-domain rescue where a broad question searches all Qs/STARs.
+Broad Questions still never search STAR Library directly. STAR remains supporting evidence only.
 
 ---
 
@@ -309,9 +308,9 @@ PACK_MISS
 
 `PACK_BROAD` as a cross-Q candidate-selection mode is no longer part of the target design.
 
-A broad question is not "ambiguous search across everything"; it is a normal lookup inside the dedicated Broad Questions section.
+A broad question is not "ambiguous search across everything". It reaches the dedicated `Broad Questions` section only after no sufficiently strong Q match exists.
 
-If no broad entry matches, return PACK_MISS.
+If no Broad Questions entry matches, return PACK_MISS.
 
 ---
 
@@ -319,28 +318,34 @@ If no broad entry matches, return PACK_MISS.
 
 For an active parent:
 
-1. detect whether the turn is a self-contained new full question versus a contextual probe;
-2. if it is a new full question, search the appropriate Questions/Broad Questions domain;
-3. if a prepared block matches strongly, switch to it;
-4. if no prepared block matches, return PACK_MISS so Phase 3 can generate the correct fallback/reference;
-5. only contextual/probing turns may search explicit follow-ups inside the current parent or continue from the parent.
+1. first resolve a genuine parent-scoped explicit follow-up or generic contextual probe;
+2. otherwise treat the turn as a new question;
+3. search `Questions` first;
+4. if no sufficiently strong Q match exists, search `Broad Questions`;
+5. if no sufficiently strong B match exists, return `PACK_MISS` so Phase 3 can generate the correct fallback/reference.
 
 Lexical overlap with the current answer alone is not sufficient to turn a self-contained new question into a follow-up.
 
-For a new full question:
+For each new-question search layer:
 
-1. classify specific vs broad;
-2. search only that section;
-3. title / exact possible phrasing;
-4. strong phrase/paraphrase score;
-5. require absolute score and top-vs-second margin;
-6. otherwise PACK_MISS.
+1. canonical title / exact possible phrasing;
+2. strong phrase/paraphrase score;
+3. require absolute score and top-vs-second margin;
+4. otherwise continue to the next layer.
 
 Do not:
 - globally search follow-ups;
 - search STAR Library as a primary source;
-- search both Questions and Broad Questions and pick whichever scores highest;
+- compare Q and B candidates in one common ranking;
 - let document order choose an ambiguous match.
+
+The order is deliberate:
+
+```text
+Questions -> Broad Questions -> PACK_MISS
+```
+
+A weak Q candidate must not block a strong Broad Questions match. Only a Q result that independently clears the Questions threshold/margin ends the cascade.
 
 ---
 
@@ -432,14 +437,16 @@ These can be answered from professional reasoning/general knowledge plus applica
 
 For personal-history questions:
 
-1. prepared Q/B answer;
-2. relevant VERIFIED Matrix example;
-3. unverified AI reference story.
+1. prepared Questions answer;
+2. prepared Broad Questions answer;
+3. relevant VERIFIED Matrix example;
+4. unverified AI reference story.
 
 For non-personal questions:
 
-1. prepared Q/B answer;
-2. generated professional/general reference answer where appropriate.
+1. prepared Questions answer;
+2. prepared Broad Questions answer;
+3. generated professional/general reference answer where appropriate.
 
 Matrix remains the global verified truth store, not the first search domain. Generated reference content is a separate provenance class and never silently becomes verified truth.
 
