@@ -1,254 +1,182 @@
-# Next Execute Prompt — Post-Refactor UAT Hotfix 1: Deictic Pack Follow-Up Continuity
+# Next Execute Prompt — Post-Refactor UAT Hotfix 1.1: Prevent Deictic Rule from Swallowing Short Topic Switches
 
 Baseline: latest clean origin/main.
 
-Current accepted architecture:
-- Interview Pack refactor is FINAL COMPLETE through Phase 6B.1.
-- Do not create a new architecture phase.
-- This task is a narrow post-refactor UAT bug fix only.
+Hotfix 1 implementation commit:
+  b41f033d2d704dcef06fb5dac2baa3877582cbff
+  Fix deictic Pack follow-up continuity
 
-Observed real UAT on Sydney Trains Pack:
+Independent audit result:
+- original UAT bug ('How would you learn that quickly?' -> Verified Matrix) is addressed;
+- positive deictic follow-up coverage exists;
+- AppCoordinator integration coverage exists;
+- frozen subsystems were respected;
+- BUT final acceptance is HOLD because the new heuristic can swallow a legitimate one-topic new question.
 
-1. 'Do you have SAP experience?'
-   -> History source badge: Prepared Pack
-   -> expected Q13 hit
-
-2. Immediately after, with Q13 as the committed parent:
-   'How would you learn that quickly?'
-   -> History source badge: Verified Matrix
-   -> expected contextual Pack follow-up
-
-This proves a routing bug:
-
-    current parent Q13
-    + deictic contextual follow-up ('that')
-    -> wrongly enters new-question cascade
-    -> Questions miss
-    -> Broad Questions miss
-    -> PACK_MISS
-    -> Verified Matrix
-
-Work directly on main.
-Do not create a branch.
+This is a narrow correction to Hotfix 1. Do not create a new architecture phase.
+Work directly on main. Do not create a branch.
 
 ---
 
-## 1. Read before editing
+## 1. Specific regression in current implementation
 
-Read:
-- StealthApp/Sources/Stealth/InterviewPack/InterviewPackRetriever.swift
-- StealthApp/Sources/Stealth/InterviewPack/InterviewPackRuntimeState.swift
-- StealthApp/Sources/Stealth/InterviewPack/InterviewPackAnswerContext.swift
-- StealthApp/Sources/Stealth/Stores/AppCoordinator.swift
-- StealthApp/Tests/StealthTests/InterviewPackRetrieverTests.swift
-- StealthApp/Tests/StealthTests/InterviewPackCoordinatorTests.swift
-- docs/INTERVIEW_PACK_DESIGN.md
-- docs/ARCHITECTURE.md
+Current isDeicticProbe computes:
+  topic = query.content - genericStems - deicticStems
+  return topic.count < InterviewPackRetrievalTuning.weightedMinimumTokens
 
-Preserve all accepted Pack-first invariants.
+weightedMinimumTokens == 2.
 
----
+This is not a safe definition of 'no independent topic'. It is only the threshold for the weighted-match branch. The new-question cascade separately supports 1–2 word topic matches.
 
-## 2. Root cause to address
+Therefore a turn such as:
+  Current parent: Q06
+  Interviewer: 'What about that SAP?'
 
-Current InterviewPackRetriever parent continuity accepts:
-- explicit prepared follow-up match;
-- query.isGeneric;
-- isCuedProbe(...).
+has one real independent topic token: SAP.
 
-The UAT turn:
+The current deictic rule sees topic.count == 1 and returns contextualFollowUp BEFORE the Questions search can switch to Q13.
 
-    How would you learn that quickly?
+That violates the existing invariant already tested by:
+  SAP? from another parent -> Q13
 
-falls through because:
-- 'learn' is generic;
-- 'quickly' leaves the query non-generic;
-- bare deictic reference 'that' is not itself a contextual cue;
-- it is therefore treated as a new question and misses the Pack.
-
-Do not solve this by making every sentence containing 'that', 'it', or 'this' a follow-up.
+and violates the design rule that a clear new topic must break continuity.
 
 ---
 
-## 3. Add a narrow deterministic deictic-context rule
+## 2. Required behavior
 
-Add a parent-scoped rule for turns that clearly refer back to the immediately current Pack parent through a deictic reference.
+Preserve the successful Hotfix-1 UAT case:
+  Q13 committed
+  'How would you learn that quickly?'
+  -> contextualFollowUp
+  -> Q13
+  -> Prepared Pack
 
-Required target examples:
+Also preserve:
+  'Which part of it would you learn first?'
+  -> contextualFollowUp
 
-    How would you learn that quickly?
-    Which part of it would you learn first?
-    Can you explain that in more detail?
-    What would you do with that?
+  'Can you explain that in more detail?'
+  -> contextualFollowUp
 
-When a currentFamily exists, these should remain in that parent as contextualFollowUp if the turn is primarily a contextual probe rather than a self-contained new topic.
+But a short, strong topic switch must NOT be swallowed merely because only one independent topic token remains.
 
-Preferred implementation direction:
-- detect deictic tokens/references such as that / it / this / those / these only in a contextual-probe pattern;
-- remove framing/generic probe intent before evaluating whether meaningful independent topic content remains;
-- if the remaining non-generic topic content is empty or too weak to define a new topic, treat it as a contextual follow-up;
-- keep the rule deterministic and local to InterviewPackRetriever.
+Required examples:
+  Current parent Q06 + 'What about that SAP?'
+  -> must switch through normal new-question search to Q13
 
-Exact helper/function names are implementation choices.
+  Current parent Q06 + 'What about this SAP?'
+  -> must switch to Q13
 
-Do not use the LLM, embeddings, transcript history, or Matrix to decide this.
+  Current parent Q06 + 'SAP?'
+  -> must still switch to Q13
 
----
-
-## 4. Protect new-topic behavior
-
-The fix must NOT swallow legitimate self-contained new questions.
-
-These must continue through the normal Questions -> Broad Questions -> PACK_MISS cascade as appropriate:
-
-    What would you focus on first?
-    How would you manage SAP inventory?
-    What would you do if a supplier failed at the last minute?
-    How do you manage competing priorities?
-
-Presence of 'that/it/this' alone is insufficient.
-
-Add negative tests proving the rule does not trap clearly independent topic questions inside the old parent.
+Presence of that/this/it is not enough to override a strong prepared-topic hit.
 
 ---
 
-## 5. Preserve explicit follow-up precedence
+## 3. Implementation constraint
 
-Existing prepared follow-up matching remains first priority.
+Do NOT fix this by changing weightedMinimumTokens.
+Do NOT lower or raise retrieval thresholds.
+Do NOT globally search follow-ups.
+Do NOT add LLM/embedding/transcript classification.
 
-Required ordering with currentFamily:
+Use a deterministic local rule.
 
-    explicit prepared follow-up match
-    -> generic contextual probe
-    -> deictic contextual probe
-    -> existing cued contextual probe
-    -> otherwise new-question cascade
+Preferred design principle:
+  a deictic continuity candidate must not pre-empt a strong normal Questions/Broad Questions hit that clearly identifies another prepared family.
 
-If implementation naturally combines generic/deictic/cued logic without changing behavior, that is acceptable.
+One acceptable approach:
+- after explicit prepared follow-up / purely generic probe handling;
+- detect a possible deictic contextual probe;
+- if the turn contains independent topic content, allow the normal Q/B search to prove a strong new-family match first;
+- if there is no strong prepared new-family hit and the turn is otherwise a low-information deictic probe, keep the current parent;
+- preserve PACK_MISS for genuinely self-contained unprepared new questions instead of automatically forcing every deictic sentence into the old parent.
 
-Do not lower followUpMinimum or new-question thresholds.
+Another deterministic implementation is acceptable if all positive and negative regressions below pass.
 
-Do not globally search follow-ups.
-
----
-
-## 6. Runtime/provenance expectations
-
-For the UAT sequence:
-
-    Do you have SAP experience?
-    How would you learn that quickly?
-
-the second turn must:
-- stay in currentFamily Q13;
-- return decision .followUp;
-- select kind .contextualFollowUp unless it matches an explicit Q13 follow-up;
-- keep suggestion source as Prepared Pack;
-- build a Pack prompt, not Matrix fallback;
-- not create PreviousRetrievalContext from Matrix for that turn;
-- not generate AI REFERENCE.
-
-History provenance should therefore record Prepared Pack for the second answer.
-
-Do not change History schema or source labels.
+Do not couple the fix to Q13 specifically.
 
 ---
 
-## 7. Required retriever tests
+## 4. Required retriever regression tests
 
-Add focused tests in InterviewPackRetrieverTests.
+Keep all Hotfix-1 tests, and add at minimum:
 
-Required positives with a committed current parent:
-1. 'How would you learn that quickly?' -> contextualFollowUp, same parent;
-2. 'Which part of it would you learn first?' -> contextualFollowUp, same parent;
-3. 'Can you explain that in more detail?' -> contextualFollowUp, same parent;
-4. equivalent 'it' / 'this' wording remains parent-scoped when no independent topic exists.
+Positive continuity:
+1. Q13 + 'How would you learn that quickly?' -> contextualFollowUp Q13;
+2. Q13 + 'Which part of it would you learn first?' -> contextualFollowUp Q13;
+3. Q13 + 'Can you explain that in more detail?' -> contextualFollowUp Q13.
 
-Required negatives:
-5. 'What would you focus on first?' is not forced into the parent merely because there is a currentFamily;
-6. 'How would you manage SAP inventory?' remains eligible for normal new-question search;
-7. a clearly different prepared question can still switch family;
-8. with no currentFamily, deictic/generic low-information probes still miss rather than inventing a parent.
+Short prepared-topic switches:
+4. Q06 + 'What about that SAP?' -> exact/question Q13, not contextualFollowUp;
+5. Q06 + 'What about this SAP?' -> exact/question Q13, not contextualFollowUp;
+6. Q06 + 'SAP?' -> exact/question Q13.
 
-Also preserve existing tests:
-- explicit follow-ups are parent-scoped;
-- follow-ups are never globally searched;
-- generic probes stay in current parent;
-- cued probes stay in current parent;
-- word overlap with previous answer alone does not force continuity;
-- SAP? can switch from another parent to Q13.
+Independent new-question protection:
+7. Q13 + 'What would you focus on first?' -> not contextualFollowUp;
+8. Q13 + 'How would you manage SAP inventory?' -> normal new-question cascade, not contextualFollowUp;
+9. a clearly different prepared question still switches family;
+10. no current parent + low-information deictic probe -> PACK_MISS.
+
+Add a direct regression demonstrating that a single meaningful topic token is not automatically classified as 'too little topic content'.
 
 ---
 
-## 8. Required AppCoordinator integration test
+## 5. AppCoordinator integration
 
-Add one real coordinator regression using the active Pack and committed state:
+Retain the existing Hotfix-1 coordinator test proving:
+  Q13 -> 'How would you learn that quickly?' -> Prepared Pack / contextualFollowUp.
 
-Sequence:
-1. ask 'Do you have SAP experience?' (or the canonical Q13 wording);
-2. simulate response.done so Q13 becomes committed currentFamily;
-3. ask 'How would you learn that quickly?'.
+Add one coordinator-level topic-switch regression if practical:
+  commit Q06;
+  ask 'What about that SAP?';
+  assert Prepared Pack;
+  assert pending family Q13;
+  assert lastMatchKind is question, not contextualFollowUp;
+  assert the Q13 prepared answer context is sent.
 
-Assert second turn:
-- coordinator suggestion source == .preparedPack;
-- debug pending Pack state currentFamily == .question('Q13');
-- lastMatchKind == .contextualFollowUp (unless an explicit prepared follow-up is intentionally matched);
-- generated request contains ACTIVE INTERVIEW PACK MATCH / PREPARED ANSWER context;
-- generated request does not take the normal Matrix fallback path;
-- no AI Reference pending context is created.
-
-Use the existing test helpers/state transaction pattern.
+Do not change History/provenance schema.
 
 ---
 
-## 9. Prompt grounding must remain unchanged
-
-Do not rewrite PromptBuilder or InterviewPackAnswerContext unless a compile-only signature adjustment is absolutely necessary.
-
-This bug is routing/classification, not answer-generation policy.
-
-Do not strengthen or weaken prepared-answer adaptation instructions in this task.
-
----
-
-## 10. Frozen subsystems
+## 6. Frozen subsystems
 
 Do not modify:
-- Interview Pack parser or format contract;
-- persistence/store format migration;
+- parser or Pack format contract;
+- persistence/store migration;
 - Active Interview UI;
-- Matrix content/retrieval scoring;
+- Matrix retrieval/scoring/content;
+- PromptBuilder;
+- InterviewPackAnswerContext unless compile-only necessity;
 - AI Reference policy;
-- PromptBuilder behavior;
-- History schema/provenance labels;
+- History schema/source labels;
 - Reference subsystem;
 - Phone mode;
-- audio capture;
-- VAD;
-- Realtime provider/model;
-- Phase 6A/6B documentation authority except a minimal architecture note if necessary.
+- audio/VAD/Realtime.
 
-Do not reopen retired Profile/JD or legacy Markdown compatibility.
+Do not reopen Profile/JD or legacy Markdown support.
 
 ---
 
-## 11. Documentation
+## 7. Documentation
 
-Only if behavior documentation is now incomplete, make a very small update to docs/ARCHITECTURE.md or docs/INTERVIEW_PACK_DESIGN.md clarifying that low-information deictic probes tied to the current parent remain parent-scoped.
+Only adjust docs/ARCHITECTURE.md if the Hotfix-1 wording becomes inaccurate.
 
-Do not create a new phase section.
+The documentation must not imply that any deictic sentence with fewer than two topic tokens is automatically parent-scoped.
 
 ---
 
-## 12. Tests and gates
+## 8. Gates
 
 Before editing:
-    git checkout main
-    git pull --ff-only origin main
-    git status --short
-    git rev-parse HEAD
+  git checkout main
+  git pull --ff-only origin main
+  git status --short
+  git rev-parse HEAD
 
-Run focused suites at minimum:
+Focused tests at minimum:
 - InterviewPackRetrieverTests
 - InterviewPackCoordinatorTests
 - InterviewPackAnswerPathTests
@@ -257,61 +185,59 @@ Run focused suites at minimum:
 Required: 0 failures.
 
 Then full Debug from StealthApp:
-
-    xcodegen generate
-    rm -rf /tmp/InterviewAssist-uat-hotfix1-tests /tmp/InterviewAssist-uat-hotfix1-tests.xcresult
-    xcodebuild -project Stealth.xcodeproj -scheme Stealth -destination 'platform=macOS' -configuration Debug -derivedDataPath /tmp/InterviewAssist-uat-hotfix1-tests -resultBundlePath /tmp/InterviewAssist-uat-hotfix1-tests.xcresult CODE_SIGNING_ALLOWED=NO test
+  xcodegen generate
+  rm -rf /tmp/InterviewAssist-uat-hotfix11-tests /tmp/InterviewAssist-uat-hotfix11-tests.xcresult
+  xcodebuild -project Stealth.xcodeproj -scheme Stealth -destination 'platform=macOS' -configuration Debug -derivedDataPath /tmp/InterviewAssist-uat-hotfix11-tests -resultBundlePath /tmp/InterviewAssist-uat-hotfix11-tests.xcresult CODE_SIGNING_ALLOWED=NO test
 
 Required: exit 0, 0 failures.
 
 Release:
-
-    rm -rf /tmp/InterviewAssist-uat-hotfix1-release
-    xcodebuild -project Stealth.xcodeproj -scheme Stealth -configuration Release -derivedDataPath /tmp/InterviewAssist-uat-hotfix1-release CODE_SIGNING_ALLOWED=NO build
+  rm -rf /tmp/InterviewAssist-uat-hotfix11-release
+  xcodebuild -project Stealth.xcodeproj -scheme Stealth -configuration Release -derivedDataPath /tmp/InterviewAssist-uat-hotfix11-release CODE_SIGNING_ALLOWED=NO build
 
 Required: exit 0.
 
 Then:
-    git diff --check
-    git status --short
+  git diff --check
+  git status --short
 
-Do not stage build artifacts, xcresult files, personal interview Markdown, user InterviewPacks, History, or unrelated files.
+Do not stage build artifacts, xcresult files, personal interview Markdown, InterviewPacks, History, or unrelated files.
 
 ---
 
-## 13. Commit / push
+## 9. Commit / push
 
 Work directly on main.
 Do not create a branch.
 
 Suggested commit:
-    Fix deictic Pack follow-up continuity
+  Protect short topic switches from deictic continuity
 
 Push origin/main.
-
-Stop after this hotfix.
-Do not start another refactor phase.
+Stop after Hotfix 1.1.
 
 ---
 
-## 14. Final report
+## 10. Final report
 
 Report:
 1. starting/final SHA;
-2. production files changed;
-3. exact deictic classification rule added;
-4. positive retriever cases;
-5. negative/new-topic protection cases;
-6. AppCoordinator integration result;
-7. confirmation second SAP turn stays Prepared Pack;
-8. confirmation no Matrix fallback/AI Reference on that turn;
-9. focused test count/result;
-10. full Debug total/failures;
-11. Release result;
-12. git diff --check;
-13. documentation change, if any;
-14. confirmation no frozen subsystem changed;
-15. confirmation no branch;
-16. confirmation no personal interview Markdown committed.
+2. changed production files;
+3. corrected deictic decision rule;
+4. original Sydney Trains UAT case result;
+5. 'What about that SAP?' result;
+6. 'What about this SAP?' result;
+7. SAP? topic-switch regression result;
+8. independent new-question protection results;
+9. coordinator integration results;
+10. focused tests;
+11. full Debug result;
+12. Release result;
+13. git diff --check;
+14. documentation adjustment, if any;
+15. confirmation thresholds unchanged;
+16. confirmation frozen subsystems unchanged;
+17. confirmation no branch;
+18. confirmation no personal interview Markdown committed.
 
 Stop after the report.
