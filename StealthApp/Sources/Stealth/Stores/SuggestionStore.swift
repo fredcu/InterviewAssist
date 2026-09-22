@@ -1,6 +1,24 @@
 import Foundation
 import Combine
 
+/// Where a Reply suggestion's content came from. Set before streaming begins; any new request,
+/// reset or error replaces it, so a badge can never outlive its answer.
+enum SuggestionSource: String, Equatable {
+    /// Recap / Follow-up modes, or Reply with no active Interview Pack (legacy path).
+    case none
+    /// PACK_EXACT / PACK_FOLLOWUP: the prepared Q/B answer.
+    case preparedPack
+    /// PACK_MISS answered by the existing VERIFIED Matrix path (incl. professional reasoning).
+    case matrixFallback
+    /// PACK_MISS personal-history question with no usable verified example: a sample story.
+    case aiReferenceUnverified
+
+    /// Visible badge text, or `nil` when no badge is shown.
+    var badge: String? {
+        self == .aiReferenceUnverified ? "AI REFERENCE — UNVERIFIED" : nil
+    }
+}
+
 /// Holds the latest suggested reply plus loading / error state for the overlay card.
 @MainActor
 final class SuggestionStore: ObservableObject {
@@ -9,9 +27,11 @@ final class SuggestionStore: ObservableObject {
     @Published private(set) var error: String?
     /// Which kind of suggestion is currently shown (for the card header).
     @Published private(set) var mode: SuggestionMode = .reply
+    @Published private(set) var source: SuggestionSource = .none
 
-    func begin(mode: SuggestionMode = .reply) {
+    func begin(mode: SuggestionMode = .reply, source: SuggestionSource = .none) {
         self.mode = mode
+        self.source = source
         isLoading = true
         error = nil
         text = ""
@@ -29,6 +49,7 @@ final class SuggestionStore: ObservableObject {
     func fail(_ message: String) {
         isLoading = false
         error = message
+        source = .none
     }
 
     func clearError() {
@@ -39,5 +60,6 @@ final class SuggestionStore: ObservableObject {
         text = ""
         isLoading = false
         error = nil
+        source = .none
     }
 }

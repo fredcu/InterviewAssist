@@ -1,4 +1,5 @@
 import Foundation
+@testable import Stealth
 
 /// Compact representative pack in the FINAL interview Markdown style: an opening Q, a
 /// behavioural Q with Primary + Backup evidence, multi-paragraph answers, 3 explicit
@@ -236,4 +237,15 @@ enum InterviewPackFixtures {
     - 3-25 min: behavioural questions.
     - 25-30 min: questions for the panel.
     """
+}
+
+extension InterviewPackStore {
+    /// A store over a directory that never exists: no active pack, and nothing on disk is read
+    /// or written — so coordinator tests never see Fred's real Application Support packs.
+    @MainActor
+    static func isolatedEmpty() -> InterviewPackStore {
+        InterviewPackStore(persistence: InterviewPackPersistence(
+            baseDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("no-packs-\(UUID().uuidString)")
+        ))
+    }
 }

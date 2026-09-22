@@ -167,7 +167,7 @@ enum InterviewPackRetrievalFixture {
 
     #### Answer
 
-    Placeholder STAR 6 answer.
+    Placeholder STAR 6 answer: developers coded the fixes and I retested them.
 
     ### Q08. Tell us about a time you used financial or performance information to take corrective action.
     **Possible phrasings:** Describe reducing freight costs. | How have you used data to control warehouse costs?

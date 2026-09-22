@@ -294,9 +294,12 @@ struct OverlayView: View {
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         } else if suggestion.isLoading && suggestion.text.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                Label(suggestion.mode.label, systemImage: suggestion.mode.systemImage)
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.tertiary)
+                HStack(spacing: 6) {
+                    Label(suggestion.mode.label, systemImage: suggestion.mode.systemImage)
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.tertiary)
+                    sourceBadge
+                }
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Thinking…").font(.system(size: 12)).foregroundStyle(.secondary)
@@ -309,6 +312,7 @@ struct OverlayView: View {
                     Label(suggestion.mode.label, systemImage: suggestion.mode.systemImage)
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(.tertiary)
+                    sourceBadge
                     Spacer()
                     Button {
                         NSPasteboard.general.clearContents()
@@ -330,6 +334,20 @@ struct OverlayView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .layoutPriority(1)
+        }
+    }
+
+    /// Provenance badge (only for an unverified AI reference); never part of the copied text.
+    @ViewBuilder
+    private var sourceBadge: some View {
+        if let badge = suggestion.source.badge {
+            Text(badge)
+                .font(.system(size: 9, weight: .heavy))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(Capsule().fill(Color.orange))
+                .accessibilityLabel("AI reference, unverified")
         }
     }
 

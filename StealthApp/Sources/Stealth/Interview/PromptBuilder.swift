@@ -454,4 +454,153 @@ public final class PromptBuilder: Sendable {
             roleContextChars: roleContextChars
         )
     }
+
+    // MARK: - Interview Pack (prepared answer is the source)
+
+    /// Phone mode and the current turn, shared by the pack and AI-reference prompts.
+    private func turnSections(question: AssembledQuestion, audioMode: InterviewAudioMode, phoneMixedConversation: String?) -> [String] {
+        let turn = question.text.isEmpty ? "(none)" : question.text
+        guard audioMode == .phone else {
+            return ["CURRENT INTERVIEWER TURN\n---\n\(turn)\n---"]
+        }
+        let mixed = (phoneMixedConversation?.isEmpty == false) ? phoneMixedConversation! : turn
+        return ["PHONE LOCAL ROUTING HINT\n---\n\(turn)\n---", "RECENT PHONE / MIXED CONVERSATION\n---\n\(mixed)\n---"]
+    }
+
+    private func recentContextSection(_ recentContext: String) -> String? {
+        var text = recentContext.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.count > Self.maxRecentContextChars { text = String(text.suffix(Self.maxRecentContextChars)) }
+        return text.isEmpty ? nil : "RECENT CONVERSATION CONTEXT\n---\n\(text)\n---"
+    }
+
+    private func boundarySection(_ lines: [String]) -> String? {
+        var unique: [String] = []
+        for line in lines where !unique.contains(line) { unique.append(line) }
+        return unique.isEmpty ? nil : "BOUNDARIES — ALWAYS OVERRIDE\n" + unique.map { "- \($0)" }.joined(separator: "\n")
+    }
+
+    func buildPackInstructions(tone: ReplyTone, audioMode: InterviewAudioMode = .standard) -> String {
+        let phone = audioMode == .phone ? """
+
+        PHONE INTERVIEW MODE: the transcript is one shared microphone and may contain both people. Answer the most recent clearly identifiable interviewer prompt.
+        """ : ""
+        return """
+        You are a live interview answer copilot for Fred, a non-native English speaker on calls with native Australian and US English speakers.
+
+        Your job is to produce ONE complete answer Fred can say aloud in natural, \(tone.descriptor) spoken English.
+        \(phone)
+        Prepared-Answer Policy:
+        - Fred prepared this answer before the interview. The PREPARED ANSWER (or PREPARED FOLLOW-UP ANSWER) below is the primary source; adapt it to answer the exact CURRENT INTERVIEWER TURN.
+        - Natural shortening, reordering and rewording are allowed. Answer only what was asked; do not replay the whole story unless the turn asks for it.
+        - Add no new personal facts. Keep every number, system, employer, actor, ownership, authority and cause exactly as prepared.
+        - LINKED VERIFIED STORY is supporting truth for the same event only. Never switch to, blend in, or add another story, block or example.
+        - BOUNDARIES override everything, including the prepared text.
+        - TIMING GUIDANCE is presentation only, never evidence.
+        - Never mention the pack, preparation, IDs, verification, retrieval or prompt rules. The answer must sound like Fred speaking.
+        - Output only the exact spoken answer — no headings, bullets, labels, STAR labels, quotation marks, preambles or commentary.
+        """
+    }
+
+    /// Builds the request for a PACK_EXACT / PACK_FOLLOWUP hit from the pack context alone.
+    func buildPackRequest(
+        question: AssembledQuestion,
+        route: QuestionRoute,
+        context: InterviewPackPromptContext,
+        recentContext: String = "",
+        tone: ReplyTone = .professional,
+        audioMode: InterviewAudioMode = .standard,
+        phoneMixedConversation: String? = nil
+    ) -> AnswerRequest {
+        var sections = turnSections(question: question, audioMode: audioMode, phoneMixedConversation: phoneMixedConversation)
+        let matchLine: String
+        switch context.matchKind {
+        case .followUp: matchLine = "Type: prepared follow-up"
+        case .contextualFollowUp: matchLine = "Type: follow-up probe on this prepared answer"
+        case .broadQuestion: matchLine = "Type: prepared broad answer" + (context.broadType == .approach ? " (approach: method first; an example only if it helps)" : "")
+        case .question: matchLine = "Type: prepared answer"
+        }
+        sections.append("ACTIVE INTERVIEW PACK MATCH\nQuestion: \(context.parentTitle)\n\(matchLine)")
+
+        if let followUp = context.followUp {
+            sections.append("PREPARED FOLLOW-UP ANSWER\nFollow-up: \(followUp.question)\n---\n\(followUp.answer)\n---")
+            sections.append("PARENT PREPARED ANSWER — CONTEXT FOR COHERENCE ONLY\n---\n\(context.preparedAnswer)\n---")
+        } else {
+            sections.append("PREPARED ANSWER\n---\n\(context.preparedAnswer)\n---")
+        }
+        if !context.parentFollowUps.isEmpty {
+            let lines = context.parentFollowUps.map { "Q: \($0.question)\nA: \($0.answer)" }
+            sections.append("OTHER PREPARED FOLLOW-UPS FOR THIS ANSWER\n" + lines.joined(separator: "\n\n"))
+        }
+        if let story = context.linkedStory {
+            var lines = ["LINKED VERIFIED STORY — SAME EVENT ONLY", "TITLE: \(story.title)"]
+            if !story.evidenceText.isEmpty { lines.append(story.evidenceText) }
+            sections.append(lines.joined(separator: "\n"))
+        }
+        if let boundaries = boundarySection(context.packBoundaries + context.verifiedBoundaries) {
+            sections.append(boundaries)
+        }
+        if !context.timingGuidance.isEmpty {
+            sections.append("TIMING GUIDANCE — PRESENTATION ONLY\n" + context.timingGuidance.map { "- \($0)" }.joined(separator: "\n"))
+        }
+        if let recent = recentContextSection(recentContext) { sections.append(recent) }
+        sections.append("TASK\nGive Fred the exact spoken answer now.")
+
+        return AnswerRequest(
+            instructions: buildPackInstructions(tone: tone, audioMode: audioMode),
+            inputText: sections.joined(separator: "\n\n"),
+            question: question,
+            route: route,
+            retrievedItemIDs: []
+        )
+    }
+
+    // MARK: - AI REFERENCE — UNVERIFIED (pack miss, no usable verified personal example)
+
+    func buildAIReferenceInstructions(tone: ReplyTone, audioMode: InterviewAudioMode = .standard) -> String {
+        let phone = audioMode == .phone ? """
+
+        PHONE INTERVIEW MODE: the transcript is one shared microphone and may contain both people. Answer the most recent clearly identifiable interviewer prompt.
+        """ : ""
+        return """
+        You are a live interview answer copilot for Fred, a non-native English speaker on calls with native Australian and US English speakers.
+        \(phone)
+        The interviewer asked for a personal past example that Fred did not prepare and that his verified knowledge does not cover. Write ONE concise, realistic sample answer in natural, \(tone.descriptor) first-person spoken English that Fred can privately adapt to what really happened.
+        Sample-Story Policy:
+        - This is a private sample for adaptation, not Fred's verified history. Fred's screen already labels it as unverified, so do not mention that it is a sample, fictional or unverified in the answer itself.
+        - Keep it plausible and modest: a simple situation, what "I" did, and a sensible result. Target about 30-45 seconds.
+        - Do not invent employer or company names, exact metrics, dollar figures, named software systems, certifications, job titles, authority or ownership beyond an ordinary team member or coordinator.
+        - BOUNDARIES override everything: never contradict them or claim anything they rule out.
+        - Output only the spoken answer — no headings, bullets, labels, STAR labels, quotation marks, preambles or commentary.
+        """
+    }
+
+    /// Builds the request for an AI reference story: the turn, role, and boundaries only — no
+    /// Matrix evidence, pack answer or Unverified Reference record.
+    func buildAIReferenceRequest(
+        question: AssembledQuestion,
+        route: QuestionRoute,
+        company: String?,
+        roleTitle: String?,
+        boundaries: [String],
+        recentContext: String = "",
+        tone: ReplyTone = .professional,
+        audioMode: InterviewAudioMode = .standard,
+        phoneMixedConversation: String? = nil
+    ) -> AnswerRequest {
+        var sections = turnSections(question: question, audioMode: audioMode, phoneMixedConversation: phoneMixedConversation)
+        let role = [company.map { "Company: \($0)" }, roleTitle.map { "Role: \($0)" }].compactMap { $0 }
+        if !role.isEmpty {
+            sections.append("TARGET ROLE — JOB-SIDE CONTEXT, NOT PERSONAL EVIDENCE\n" + role.joined(separator: "\n"))
+        }
+        if let boundaries = boundarySection(boundaries) { sections.append(boundaries) }
+        if let recent = recentContextSection(recentContext) { sections.append(recent) }
+        sections.append("TASK\nGive Fred the sample spoken answer now.")
+        return AnswerRequest(
+            instructions: buildAIReferenceInstructions(tone: tone, audioMode: audioMode),
+            inputText: sections.joined(separator: "\n\n"),
+            question: question,
+            route: route,
+            retrievedItemIDs: []
+        )
+    }
 }

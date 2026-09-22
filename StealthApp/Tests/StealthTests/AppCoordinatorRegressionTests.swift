@@ -22,7 +22,8 @@ final class AppCoordinatorRegressionTests: XCTestCase {
             knowledgeStore: store,
             profileStore: profiles,
             referenceStore: refStore,
-            referenceGenerator: fakeGenerator
+            referenceGenerator: fakeGenerator,
+            interviewPackStore: .isolatedEmpty()
         )
         coordinator.isRunning = true
         coordinator.debugDisableRealtimeSend = true

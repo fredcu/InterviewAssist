@@ -112,6 +112,12 @@ public enum InterviewDiagnostics {
         DebugLog.log("ANSWER profile=\(profileID) profile_mode=\(mode) role_context_chars=\(roleContextChars)")
     }
 
+    // MARK: - Interview Pack (IDs only; never answer text)
+
+    public static func logPackAnswer(packID: String, decision: String, itemID: String?, source: String, matrixFallback: Bool) {
+        DebugLog.log("PACK answer pack=\(packID) decision=\(decision) item=\(itemID ?? "none") source=\(source) matrix_fallback=\(matrixFallback)")
+    }
+
     private static func shortHash(of text: String) -> String {
         let digest = Insecure.SHA1.hash(data: Data(text.utf8))
         return digest.prefix(4).map { String(format: "%02x", $0) }.joined()

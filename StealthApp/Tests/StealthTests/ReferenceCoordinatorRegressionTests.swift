@@ -187,7 +187,8 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
             knowledgeStore: store,
             profileStore: profiles,
             referenceStore: refStore,
-            referenceGenerator: fakeGenerator
+            referenceGenerator: fakeGenerator,
+            interviewPackStore: .isolatedEmpty()
         )
         coordinator.isRunning = true
         coordinator.debugDisableRealtimeSend = true
@@ -622,7 +623,8 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
             knowledgeStore: coordinator.knowledgeStore,
             profileStore: coordinator.profileStore,
             referenceStore: refStore,
-            referenceGenerator: fakeGenerator
+            referenceGenerator: fakeGenerator,
+            interviewPackStore: .isolatedEmpty()
         )
         coordinator.isRunning = true
         coordinator.debugDisableRealtimeSend = true
@@ -1224,7 +1226,8 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
             knowledgeStore: coordinator.knowledgeStore,
             profileStore: coordinator.profileStore,
             referenceStore: coordinator.referenceStore,
-            referenceGenerator: fakeGen2
+            referenceGenerator: fakeGen2,
+            interviewPackStore: .isolatedEmpty()
         )
         coordinator.isRunning = true
         coordinator.debugDisableRealtimeSend = true
@@ -1401,7 +1404,8 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
             knowledgeStore: coordinator.knowledgeStore,
             profileStore: coordinator.profileStore,
             referenceStore: readOnlyStore,
-            referenceGenerator: fakeGenerator
+            referenceGenerator: fakeGenerator,
+            interviewPackStore: .isolatedEmpty()
         )
         coordinatorWithReadOnly.isRunning = true
         coordinatorWithReadOnly.debugDisableRealtimeSend = true
@@ -1432,7 +1436,8 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
             knowledgeStore: coordinator.knowledgeStore,
             profileStore: coordinator.profileStore,
             referenceStore: busyStore,
-            referenceGenerator: fakeGenerator
+            referenceGenerator: fakeGenerator,
+            interviewPackStore: .isolatedEmpty()
         )
         coordinatorWithBusy.isRunning = true
         coordinatorWithBusy.debugDisableRealtimeSend = true
@@ -1527,7 +1532,8 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
             knowledgeStore: coordinator.knowledgeStore,
             profileStore: coordinator.profileStore,
             referenceStore: fullStore,
-            referenceGenerator: fakeGenerator
+            referenceGenerator: fakeGenerator,
+            interviewPackStore: .isolatedEmpty()
         )
         coordinatorFull.isRunning = true
         coordinatorFull.debugDisableRealtimeSend = true
@@ -1611,7 +1617,8 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
             knowledgeStore: coordinator.knowledgeStore,
             profileStore: coordinator.profileStore,
             referenceStore: fullStore,
-            referenceGenerator: fakeGenerator
+            referenceGenerator: fakeGenerator,
+            interviewPackStore: .isolatedEmpty()
         )
         coordinatorFull.isRunning = true
         coordinatorFull.debugDisableRealtimeSend = true
@@ -1682,7 +1689,8 @@ final class ReferenceCoordinatorRegressionTests: XCTestCase {
             knowledgeStore: fixtureStore,
             profileStore: coordinator.profileStore,
             referenceStore: coordinator.referenceStore,
-            referenceGenerator: fakeGenerator
+            referenceGenerator: fakeGenerator,
+            interviewPackStore: .isolatedEmpty()
         )
         coordinatorWithFixture.isRunning = true
         coordinatorWithFixture.debugDisableRealtimeSend = true

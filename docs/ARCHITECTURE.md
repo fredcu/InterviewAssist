@@ -107,7 +107,7 @@ All source lives under `StealthApp/Sources/Stealth/`.
 | `InterviewProfileStore.swift` | `@MainActor` `ObservableObject`: profiles, active profile, save/activate/delete, and `runtimeSnapshot()` — the one in-memory snapshot taken per answer request. |
 | `JDProfileAnalyzer.swift` | Deterministic, local, offline JD analysis: scores `KnowledgeItem` metadata (title/category/topics/aliases only — never evidence/outcomes/boundaries/bridges) against the JD text, and extracts up to 6 role-context lines as exact JD wording, restored to source order. No LLM, no embeddings, no network. |
 | **InterviewProfile/ UI** | `InterviewProfileManagerView`, `InterviewProfileEditorView`, `ProfileItemSelectorView` — the `Interview Profiles…` window and its tri-state (None/Focus/Support) Matrix-item selector. |
-| **InterviewPack/** | **Inert (Phases 1–2.2 of `INTERVIEW_PACK_DESIGN.md`).** Not wired into `AppCoordinator`, `PromptBuilder`, Realtime, History or UI; the live answer path still uses Interview Profiles. |
+| **InterviewPack/** | **Live (Phase 3 of `INTERVIEW_PACK_DESIGN.md`) when a pack is active; no import/activate UI yet (Phase 4).** With no active pack the Reply path is unchanged. |
 | `InterviewPack.swift` | Codable models: `InterviewPack` (`questions` = `## Questions` Qxx, `broadQuestions` = `## Broad Questions` Bxx, supporting `starStories`), `InterviewPackQuestion` (canonical title, `possiblePhrasings`, answer, optional evidence / `broadType`, parent-scoped follow-ups), `InterviewPackFollowUp`, `InterviewPackStory`. IDs (`Q01`, `B02`, `Q02.F01`, `STAR 1`) derive from source text only. |
 | `InterviewPackParser.swift` | Deterministic offline parser for the two-section template (`docs/INTERVIEW_PACK_AUTHORING_TEMPLATE.md`); no YAML, no LLM. SHA-256 source fingerprint. Errors (no pack): duplicate Q/B/STAR ID, Q/B ID in the wrong section, missing Answer, missing/empty Possible phrasings on a two-section block, the same normalised title/phrasing owned by two blocks anywhere in the pack, follow-up ID not `<parent>.Fnn` or repeated, malformed block heading, no questions, non-UTF-8. Warnings: empty follow-up, malformed metadata, unresolved STAR link, unrecognised content/section. The older FINAL format still parses (Technical Quick Answers become Q blocks after the last Q, without invented phrasings; no broad entries inferred) with one `legacyFormat` warning. |
 | `InterviewPackPersistence.swift` | `~/Library/Application Support/InterviewAssist/InterviewPacks/` → `index.json` (active ID) + `<UUID>/source.md` + `<UUID>/pack.json`. Each pack directory is staged then moved/swapped in. Unreadable pack → skipped; bad index → no active pack; never blocks launch. A `pack.json` compiled by the pre-two-section model no longer decodes and is skipped with a "re-import its Markdown" warning (no pack had been imported outside tests, since the store is not yet wired to UI). |
@@ -117,11 +117,11 @@ All source lives under `StealthApp/Sources/Stealth/`.
 | **Interview/** | |
 | `QuestionAssembler.swift` | Reconstructs conversational turns and multi-line scenarios across VAD transcript chunks. |
 | `QuestionRouter.swift` | Rule-based classifier mapping question intent to `QuestionRoute` with strict precedence. |
-| `PromptBuilder.swift` | Centralized prompt construction using only retrieved evidence, boundaries, and transferable bridges. |
+| `PromptBuilder.swift` | Centralized prompt construction. `buildRequest` uses only retrieved evidence, boundaries and transferable bridges; `buildPackRequest` uses only an `InterviewPackPromptContext` (prepared answer / follow-up, linked Primary-evidence STAR, pack + VERIFIED boundaries, timing); `buildAIReferenceRequest` uses only the turn, target role and boundaries. |
 | **Stores/** | |
-| `AppCoordinator.swift` | Pipeline wiring + lifecycle. Coordinates `QuestionAssembler -> QuestionRouter -> InterviewProfileStore.runtimeSnapshot() -> KnowledgeRetriever -> PromptBuilder -> RealtimeClient`. No disk I/O and no full-JD access inside `requestSuggestion`. |
+| `AppCoordinator.swift` | Pipeline wiring + lifecycle. Reply takes one active-pack snapshot: pack follow-up → Questions → Broad Questions (`InterviewPackRetriever`), and on a hit answers from the pack alone; on PACK_MISS (or no active pack) it runs `QuestionAssembler -> QuestionRouter -> InterviewProfileStore.runtimeSnapshot() -> KnowledgeRetriever -> PromptBuilder -> RealtimeClient`. Pack family state commits only on `response.done`. No disk I/O and no full-JD access inside `requestSuggestion`. |
 | `TranscriptStore.swift` | `[TranscriptLine{speaker, at, content}]` plus per-speaker streaming partials. Updated immutably. |
-| `SuggestionStore.swift` | Latest suggested reply + loading / error state. |
+| `SuggestionStore.swift` | Latest suggested reply + loading / error state + `SuggestionSource` (`none` / `preparedPack` / `matrixFallback` / `aiReferenceUnverified`), set before streaming and cleared by any new request, reset or error. |
 | `SessionStore.swift` / `SessionRecord.swift` | Local history of past listening sessions. |
 | **Audio/** | |
 | `AudioCaptureManager.swift` | System audio via ScreenCaptureKit → 24 kHz PCM16, emitted via `onPCM16`. |
@@ -189,6 +189,17 @@ Only `systemRealtime` (`handlesSuggestions: true`) generates suggestions, includ
 Modes (`SuggestionMode`): **reply**, **recap**, **followUp**. Tone (`ReplyTone`): **professional**, **casual**.
 
 Phone requests add a mode-only instruction clarifying that the routing hint is a local relevance hint only, and instructing the model to identify the latest interviewer prompt from the mixed conversation. Matrix evidence and boundaries remain authoritative; the mixed transcript is context only. Automatic Unverified Reference generation is disabled in Phone Mode because the source segment does not provide a clean interviewer question.
+
+## Interview Pack First (live Reply path)
+
+When `InterviewPackStore` has an active pack, each Reply request takes one snapshot of it:
+
+1. `InterviewPackRetriever` resolves the turn against the committed `InterviewPackRuntimeState`: the current Q/B parent's own follow-ups or probes, else `## Questions`, else `## Broad Questions`, else PACK_MISS.
+2. **Hit (PACK_EXACT / PACK_FOLLOWUP):** `PromptBuilder.buildPackRequest` gets the prepared answer (or exact prepared follow-up), the block's Primary-evidence STAR only, the pack's `Do Not Overclaim`, and VERIFIED hard-boundary lines from `KnowledgeRetriever.boundaryGuard(for:)` (dedicated `boundaries.*` items fired by `boundaryTriggers`; never evidence). No Matrix story selection, Interview Profile Focus/Support, previous Matrix context or Unverified Reference is involved. Source `preparedPack`.
+3. **Miss:** the existing Matrix path runs. If the route asks for personal past experience (behavioural / personalExperience) and `InterviewPackMissFallback` finds no usable VERIFIED example (grouped fallback pools and the profile fallback do not count), `buildAIReferenceRequest` produces a clearly badged sample story from the turn, target role and boundaries only (`aiReferenceUnverified`, shown as **AI REFERENCE — UNVERIFIED**; Copy copies only the answer). Otherwise the normal verified / professional-reasoning prompt answers (`matrixFallback`).
+4. The proposed pack state (and a clear of `previousRetrievalContext` for pack hits and AI references) commits only on `response.done`; errors discard it. Changing the active pack or its source, or stopping the session, resets the family. AI references never trigger post-success Unverified Reference generation and are never saved to the Matrix, pack or reference store.
+
+Diagnostics: `PACK answer pack=… decision=… item=… source=… matrix_fallback=…` in the debug log (never in answer text).
 
 ## Interview Profiles — Legacy Current Implementation
 

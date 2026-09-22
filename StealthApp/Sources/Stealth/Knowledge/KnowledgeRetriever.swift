@@ -72,6 +72,28 @@ public final class KnowledgeRetriever: Sendable {
         self.profileFallbackItemID = profileFallbackItemID
     }
 
+    /// Item IDs force-included by `boundaryTriggers` phrases in the question or any subquery.
+    static func triggeredItemIDs(normQuestion: String, subqueryNorms: [String]) -> Set<String> {
+        var ids = Set<String>()
+        for entry in boundaryTriggers
+        where ([normQuestion] + subqueryNorms).contains(where: { TextNormalizer.phraseMatches(phrase: entry.trigger, in: $0) }) {
+            ids.formUnion(entry.itemIDs)
+        }
+        return ids
+    }
+
+    /// Boundary-only guard for Interview Pack hits: the boundary lines of dedicated VERIFIED
+    /// hard-boundary items (`boundaries.*`) that `boundaryTriggers` fires on for `text`.
+    /// Never returns evidence, never scores stories, never changes which prepared block answers.
+    public func boundaryGuard(for text: String) -> (itemIDs: [String], boundaries: [String]) {
+        let norms = Self.extractSubqueries(from: text).map(TextNormalizer.normalize)
+        let ids = Self.triggeredItemIDs(normQuestion: TextNormalizer.normalize(text), subqueryNorms: norms)
+        let items = ids.sorted().compactMap { store.index.byID[$0] }.filter(\.isBoundary)
+        var lines: [String] = []
+        for line in items.flatMap(\.boundaries) where !lines.contains(line) { lines.append(line) }
+        return (items.map(\.id), lines)
+    }
+
     /// Splits an assembled question into subqueries based on lines, sentences, and major clause delimiters.
     public static func extractSubqueries(from text: String) -> [String] {
         let lines = text.components(separatedBy: .newlines)
@@ -412,22 +434,7 @@ public final class KnowledgeRetriever: Sendable {
         }
 
         // Step 1: Detect explicit boundary triggers
-        var forceIncludedIDs = Set<String>()
-        for entry in Self.boundaryTriggers {
-            if TextNormalizer.phraseMatches(phrase: entry.trigger, in: normQuestion) {
-                for id in entry.itemIDs {
-                    forceIncludedIDs.insert(id)
-                }
-            } else {
-                for sub in subqueryData {
-                    if TextNormalizer.phraseMatches(phrase: entry.trigger, in: sub.norm) {
-                        for id in entry.itemIDs {
-                            forceIncludedIDs.insert(id)
-                        }
-                    }
-                }
-            }
-        }
+        let forceIncludedIDs = Self.triggeredItemIDs(normQuestion: normQuestion, subqueryNorms: subqueryData.map(\.norm))
 
         // Step 2: Score all items deterministically
         struct ScoredItem {

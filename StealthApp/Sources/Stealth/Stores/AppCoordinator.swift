@@ -60,6 +60,7 @@ final class AppCoordinator: ObservableObject {
     let knowledgeRetriever: KnowledgeRetriever
     let profileStore: InterviewProfileStore
     let referenceStore: ReferenceStore
+    let interviewPackStore: InterviewPackStore
     private let referenceGenerator: any ReferenceGenerating
     let questionAssembler = QuestionAssembler()
     let questionRouter = QuestionRouter()
@@ -121,6 +122,16 @@ final class AppCoordinator: ObservableObject {
     /// In-memory state retained from previous successful retrieval turn for follow-up continuity.
     private var previousRetrievalContext: PreviousRetrievalContext?
 
+    /// Committed Interview Pack conversation state (current Q/B family). Advanced only when a
+    /// Reply completes successfully, mirroring `previousRetrievalContext`.
+    private var packState = InterviewPackRuntimeState()
+    /// Proposed pack state for the Reply currently streaming; discarded on error.
+    private var pendingPackState: InterviewPackRuntimeState?
+    /// `id|sourceFingerprint` of the pack `packState` belongs to; any change resets the state.
+    private var packStateKey: String?
+    /// Retriever for the active pack, rebuilt when the pack or its source changes.
+    private var packRetriever: (key: String, retriever: InterviewPackRetriever)?
+
     private struct PendingReferenceContext: Sendable {
         let attemptID: UUID
         let originalQuestion: String
@@ -169,6 +180,9 @@ final class AppCoordinator: ObservableObject {
         pendingRetrievalDisposition = nil
         previousRetrievalContext = nil
         pendingReferenceContext = nil
+        packState = InterviewPackRuntimeState()
+        pendingPackState = nil
+        packStateKey = nil
     }
 
     private func applyPendingRetrievalDispositionOnSuccess() {
@@ -194,6 +208,10 @@ final class AppCoordinator: ObservableObject {
             break
         }
         pendingRetrievalDisposition = nil
+        if let pending = pendingPackState {
+            packState = pending
+        }
+        pendingPackState = nil
     }
 
     private func failSuggestion(_ message: String) {
@@ -202,9 +220,12 @@ final class AppCoordinator: ObservableObject {
         pendingConsumedMarker = nil
         pendingRetrievalDisposition = nil
         pendingReferenceContext = nil
+        pendingPackState = nil
     }
 
     #if DEBUG
+    var debugPackState: InterviewPackRuntimeState { packState }
+    var debugPendingPackState: InterviewPackRuntimeState? { pendingPackState }
     var debugLastStartupPlan: StartupAudioPlan?
     var debugOverrideMicCapturing: Bool?
     var debugOverrideSystemAudioCapturing: Bool?
@@ -309,11 +330,13 @@ final class AppCoordinator: ObservableObject {
         knowledgeStore: KnowledgeStore = KnowledgeStore(),
         profileStore: InterviewProfileStore? = nil,
         referenceStore: ReferenceStore? = nil,
-        referenceGenerator: (any ReferenceGenerating)? = nil
+        referenceGenerator: (any ReferenceGenerating)? = nil,
+        interviewPackStore: InterviewPackStore? = nil
     ) {
         self.knowledgeStore = knowledgeStore
         self.profileStore = profileStore ?? InterviewProfileStore()
         self.referenceStore = referenceStore ?? ReferenceStore()
+        self.interviewPackStore = interviewPackStore ?? InterviewPackStore()
         self.referenceGenerator = referenceGenerator ?? ReferenceGenerator()
         self.knowledgeRetriever = KnowledgeRetriever(store: knowledgeStore)
         if case .failed(let reason) = knowledgeStore.state {
@@ -591,6 +614,7 @@ final class AppCoordinator: ObservableObject {
         if mode != .reply {
             cancelActiveReferenceJob(clearPresentation: true)
             pendingRetrievalDisposition = nil
+            pendingPackState = nil
             suggestion.begin(mode: mode)
             statusMessage = "Generating \(mode.label.lowercased())…"
             #if DEBUG
@@ -657,6 +681,48 @@ final class AppCoordinator: ObservableObject {
         cancelActiveReferenceJob(clearPresentation: true)
 
         let route = questionRouter.classify(assembledForRouting.text)
+        let marker = (id: markerLine.id, at: markerLine.at)
+        let recentContext = audioMode == .phone ? "" : transcript.recentContext()
+
+        // Interview Pack first: one active-pack snapshot per request. A prepared hit answers
+        // from the pack alone; a miss continues into the VERIFIED Matrix path below.
+        var packMiss: (pack: InterviewPack, guardBoundaries: [String])?
+        if let pack = interviewPackStore.activePack() {
+            let key = "\(pack.id.uuidString)|\(pack.sourceFingerprint)"
+            if packStateKey != key {
+                packState = InterviewPackRuntimeState(activePackID: pack.id)
+                pendingPackState = nil
+                packStateKey = key
+            }
+            if packRetriever?.key != key {
+                packRetriever = (key, InterviewPackRetriever(pack: pack))
+            }
+            let result = packRetriever!.retriever.retrieve(assembledForRouting.text, state: packState)
+            pendingPackState = result.proposedState
+            let guardBoundaries = knowledgeRetriever.boundaryGuard(for: assembledForRouting.text).boundaries
+
+            if let selected = result.selected,
+               let context = InterviewPackPromptContext(pack: pack, candidate: selected, verifiedBoundaries: guardBoundaries) {
+                let request = promptBuilder.buildPackRequest(
+                    question: assembledForRouting,
+                    route: route,
+                    context: context,
+                    recentContext: recentContext,
+                    tone: tone,
+                    audioMode: audioMode,
+                    phoneMixedConversation: phoneMixedConversation?.text
+                )
+                // A prepared answer never feeds Matrix follow-up continuity or reference generation.
+                pendingReferenceContext = nil
+                pendingRetrievalDisposition = .clearPreviousOnSuccess
+                InterviewDiagnostics.logPackAnswer(packID: pack.id.uuidString, decision: result.decision.rawValue,
+                                                   itemID: selected.itemID, source: SuggestionSource.preparedPack.rawValue, matrixFallback: false)
+                sendReply(request, marker: marker, source: .preparedPack)
+                return
+            }
+            packMiss = (pack, guardBoundaries)
+        }
+
         // One in-memory snapshot per answer request — no disk I/O and no full JD access
         // here; switching profiles takes effect on the very next request.
         let interviewContext = profileStore.runtimeSnapshot()
@@ -673,20 +739,40 @@ final class AppCoordinator: ObservableObject {
             isSafeMode = false
         }
 
+        // PACK_MISS on a personal-history question with no usable verified example: a
+        // clearly-badged sample story instead of a gap-safe non-answer. Never saved anywhere.
+        if let miss = packMiss, InterviewPackMissFallback.decide(route: route, retrieved: retrieved) == .aiReferenceUnverified {
+            let request = promptBuilder.buildAIReferenceRequest(
+                question: assembledForRouting,
+                route: route,
+                company: miss.pack.company,
+                roleTitle: miss.pack.roleTitle,
+                boundaries: miss.pack.globalBoundaries + miss.guardBoundaries + retrieved.hardBoundaries,
+                recentContext: recentContext,
+                tone: tone,
+                audioMode: audioMode,
+                phoneMixedConversation: phoneMixedConversation?.text
+            )
+            pendingReferenceContext = nil
+            pendingRetrievalDisposition = .clearPreviousOnSuccess
+            InterviewDiagnostics.logQuestionRouted(route: route)
+            InterviewDiagnostics.logPackAnswer(packID: miss.pack.id.uuidString, decision: InterviewPackDecision.miss.rawValue,
+                                               itemID: nil, source: SuggestionSource.aiReferenceUnverified.rawValue, matrixFallback: true)
+            sendReply(request, marker: marker, source: .aiReferenceUnverified)
+            return
+        }
+
         let request = promptBuilder.buildRequest(
             question: assembledForRouting,
             route: route,
             retrieved: retrieved,
-            recentContext: audioMode == .phone ? "" : transcript.recentContext(),
+            recentContext: recentContext,
             tone: tone,
             isSafeMode: isSafeMode,
             interviewContext: interviewContext,
             audioMode: audioMode,
             phoneMixedConversation: phoneMixedConversation?.text
         )
-        #if DEBUG
-        debugLastAnswerRequest = request
-        #endif
 
         let knowledgeAvailable: Bool
         if case .ready = knowledgeStore.state {
@@ -736,7 +822,7 @@ final class AppCoordinator: ObservableObject {
                 roleTitle: interviewContext?.roleTitle,
                 roleSummaryLines: interviewContext?.roleContextLines ?? [],
                 profileNotes: interviewContext?.interviewNotes,
-                consumedMarker: (id: markerLine.id, at: markerLine.at)
+                consumedMarker: marker
             )
         } else {
             self.pendingReferenceContext = nil
@@ -776,12 +862,21 @@ final class AppCoordinator: ObservableObject {
             mode: profileMode(route: route, hasContext: interviewContext != nil, retrieved: retrieved),
             roleContextChars: request.roleContextChars
         )
+        if let miss = packMiss {
+            InterviewDiagnostics.logPackAnswer(packID: miss.pack.id.uuidString, decision: InterviewPackDecision.miss.rawValue,
+                                               itemID: nil, source: SuggestionSource.matrixFallback.rawValue, matrixFallback: true)
+        }
 
-        pendingConsumedMarker = (audioMode, markerLine.id, markerLine.at)
+        sendReply(request, marker: marker, source: packMiss == nil ? .none : .matrixFallback)
+    }
 
-        suggestion.begin(mode: .reply)
+    /// Marks the turn as pending-consumed and streams `request`; `source` is set before any token.
+    private func sendReply(_ request: AnswerRequest, marker: (id: UUID, at: Date), source: SuggestionSource) {
+        pendingConsumedMarker = (audioMode, marker.id, marker.at)
+        suggestion.begin(mode: .reply, source: source)
         statusMessage = "Generating reply…"
         #if DEBUG
+        debugLastAnswerRequest = request
         if debugDisableRealtimeSend {
             return
         }
