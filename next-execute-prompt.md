@@ -97,38 +97,52 @@ Tests:
 - same normalized wording repeated inside Q01 itself -> accepted / de-duplicated;
 - casing/punctuation-only differences count as the same normalized wording.
 
-## 4. Do not let stale parent overlap swallow an unprepared new question
+## 4. Parent-scoped follow-up first, then Questions -> Broad Questions -> PACK_MISS
 
-This is the most important runtime issue.
+This is the core runtime contract.
 
-Current retriever behavior contains a general fallback:
+Current retriever behavior still has two concepts that must be removed/rewritten:
+- domain(for:) specific-vs-broad classification before retrieval;
+- generic parentText lexical-overlap continuation that can swallow a new question.
 
-current parent
--> no strong prepared new block
--> if query overlaps enough words with parentText
--> contextual follow-up
+Required order:
 
-That can misclassify a self-contained, genuinely new but unprepared question as a continuation merely because it mentions inventory, safety, stakeholders, etc.
+A. If there is a current parent, resolve only a genuine parent-scoped follow-up/contextual probe first.
 
-This would prevent PACK_MISS and therefore block the Phase 3 Matrix / AI-reference fallback that exists specifically for unprepared questions.
+Examples:
+- current Q06 + "Why?" -> contextual Q06
+- current Q06 + "What did you personally do about the negative stock?" -> contextual Q06
+- current B02 + "Can you explain that?" -> contextual B02
+- current Q08 + "How much did you save?" -> Q08.Fxx
 
-Required behavior:
+B. Otherwise treat the turn as a new full question and search Questions first.
 
-A. Parent-scoped explicit follow-up remains first-class.
+C. If no Q independently clears the Questions score + margin gates, search Broad Questions.
 
-B. Genuine contextual probes remain in the current parent. Examples:
-- Why?
-- What happened next?
-- What did you personally do?
-- What was your role?
-- What was the result?
-- What did you learn?
-- Can you explain that?
-- Can you give me more detail?
-- What did you personally do about the negative stock?
-- Why did you take that approach?
+D. If no B independently clears the Broad Questions score + margin gates, return PACK_MISS and clear stale family.
 
-C. A self-contained new full question must be treated as a new question, even if it shares vocabulary with the current parent.
+There is no pre-search specific-vs-broad classifier.
+
+There is no combined Q/B ranking.
+
+The cascade is exactly:
+
+Questions -> Broad Questions -> PACK_MISS
+
+A weak/partial Q match must not prevent a strong Broad Questions match.
+
+Examples:
+- "SAP?" -> Q13 directly.
+- "Tell me about a challenge you faced." -> Questions searched first; if no strong Q match, then B01.
+- "How do you manage priorities?" -> Questions searched first; if no strong Q match, then B02.
+- unprepared broad wording -> Questions miss -> Broad Questions miss -> PACK_MISS.
+- unprepared specific wording -> Questions miss -> Broad Questions miss -> PACK_MISS.
+
+## 5. Do not let stale parent overlap swallow an unprepared new question
+
+Remove or sharply constrain the generic parentText coverage fallback.
+
+A self-contained new full question must enter the Questions -> Broad Questions cascade even if it shares vocabulary with the current parent.
 
 Examples that must NOT be swallowed by parent continuity when unprepared:
 - current Q06 -> "How would you handle inaccurate inventory records across several warehouses?"
@@ -136,34 +150,14 @@ Examples that must NOT be swallowed by parent continuity when unprepared:
 - current B02 -> "Tell me about a time you automated a repetitive manual process."
 - current Q03 -> "How would you manage a supplier that repeatedly missed delivery dates?"
 
-If no Q/B block matches strongly enough:
+If neither Questions nor Broad Questions matches:
 -> PACK_MISS
--> clear stale family according to the existing miss contract.
 
 Implementation guidance:
-- prefer explicit contextual-probe cues/patterns over a broad lexical-overlap fallback;
-- remove or sharply constrain the generic parentText coverage fallback if it can turn full new questions into contextual follow-ups;
-- do not require perfect linguistic classification; optimize for safety: an uncertain self-contained question should miss rather than silently reuse the wrong prepared parent;
-- a wrong inherited answer is worse than PACK_MISS because Phase 3 has a safe generated-reference path.
-
-Keep positive continuity controls:
-- current Q06 + "What did you personally do about the negative stock?" -> contextual Q06;
-- current Q03 + "Why?" -> contextual Q03;
-- current B02 + "Can you explain that?" -> contextual B02.
-
-## 5. Specific vs broad domain classification regression
-
-Keep domain-first search.
-
-Add tests proving:
-- exact authored wording always routes to its unique owner/domain;
-- a broad Possible phrasing routes Broad Questions;
-- a specific Possible phrasing routes Questions;
-- an unprepared broad question routes Broad Questions then misses;
-- an unprepared specific question routes Questions then misses;
-- no cross-domain fallback occurs after miss.
-
-Do not expand broadStems merely to make every sentence classify as broad. Possible phrasings are the primary authoring tool.
+- prefer explicit contextual-probe cues/patterns for continuity;
+- lexical overlap with parent answer alone is insufficient;
+- uncertain self-contained questions should fall through the normal cascade rather than inherit the old parent;
+- a wrong inherited answer is worse than PACK_MISS because Phase 3 has a safe Matrix / AI-reference path.
 
 ## 6. PACK_MISS remains intentional
 
@@ -198,10 +192,13 @@ Update the normative synthetic fixture only as needed.
 Required focused regressions include all cases above plus:
 - parent-scoped duplicate follow-up text remains safe;
 - no-parent generic follow-up still misses;
-- current parent -> prepared full new question switches family;
-- current parent -> unprepared full new question misses;
+- current parent -> prepared full new Q switches family;
+- current parent -> prepared Broad question falls from Questions to Broad and switches family;
+- current parent -> unprepared full new question falls through Questions and Broad to PACK_MISS;
+- broad query never directly selects STAR;
 - Q/B state remains the only runtime family type;
-- STAR never appears as a selected retrieval item.
+- STAR never appears as a selected retrieval item;
+- no domain(for:) classifier is required for the new cascade.
 
 ## 9. Documentation
 
@@ -251,16 +248,18 @@ Report:
 3. Possible phrasings required-field behavior;
 4. global Q/B wording ownership rule;
 5. cross-section duplicate regression result;
-6. contextual-probe detection rule;
-7. stale-parent overlap fix;
-8. prepared new-topic switch result;
-9. unprepared new full question -> PACK_MISS result;
-10. legacy compatibility result;
-11. focused test count/result;
-12. full Debug total/failures;
-13. Release result;
-14. git diff --check;
-15. confirmation no branch;
-16. confirmation Phase 3 live integration was not started.
+6. parent-scoped follow-up rule;
+7. Questions -> Broad Questions -> PACK_MISS cascade implementation;
+8. removal/retirement of pre-search specific-vs-broad classification;
+9. stale-parent overlap fix;
+10. prepared Broad fallback result after Questions miss;
+11. unprepared new full question -> PACK_MISS result after both layers miss;
+12. legacy compatibility result;
+13. focused test count/result;
+14. full Debug total/failures;
+15. Release result;
+16. git diff --check;
+17. confirmation no branch;
+18. confirmation Phase 3 live integration was not started.
 
 Stop after the report.
