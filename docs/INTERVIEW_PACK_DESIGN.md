@@ -294,7 +294,7 @@ struct InterviewPackRuntimeState {
 
 STAR is not a current family because STAR is not independently selected in normal Pack retrieval.
 
-Active-pack identity is part of the conversational state boundary. Activation, deactivation, deletion of the active pack, or replacement that changes the active pack's source fingerprint must reset the committed and pending Q/B family immediately. A deactivate -> reactivate of the same pack must never resurrect the previous family.
+The intended operating model is one fixed Active Interview Pack for the duration of a live interview session. Conversational Q/B family state is reset when the interview session stops/starts again, and it is also reset when a different pack/source is observed before a later Reply. The design does not require extra lifecycle observers for deactivate/reactivate or mid-stream pack switching because those are outside the intended live-interview workflow.
 
 ---
 
