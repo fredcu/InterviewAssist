@@ -38,7 +38,7 @@ public struct InterviewPackPromptContext: Sendable, Equatable {
         self.preparedAnswer = block.answer
         self.followUp = candidate.kind == .followUp ? block.followUps.first { $0.id == candidate.itemID } : nil
         self.parentFollowUps = candidate.kind == .contextualFollowUp ? block.followUps : []
-        self.linkedStory = pack.starStories.first { block.primaryEvidence?.hasPrefix($0.id) == true }
+        self.linkedStory = pack.primaryEvidenceStory(for: block)
         self.packBoundaries = pack.globalBoundaries
         self.verifiedBoundaries = verifiedBoundaries
         self.timingGuidance = pack.timingGuidance
@@ -56,6 +56,11 @@ public enum InterviewPackMissFallback: String, Sendable, Equatable {
 
     public static func decide(route: QuestionRoute, retrieved: RetrievedKnowledge) -> Self {
         guard route.primary == .behavioural || route.primary == .personalExperience else { return .verified }
+        // A confirmed no-direct-experience area (explicit VERIFIED boundary trigger or a named
+        // system/gap route) gets the boundary-safe bridge answer, never a fictional past event.
+        if retrieved.provenance.hasExplicitBoundaryTrigger || route.primary == .gapBridge || route.secondary.contains(.gapBridge) {
+            return .verified
+        }
         return hasUsableVerifiedExample(retrieved) ? .verified : .aiReferenceUnverified
     }
 

@@ -707,7 +707,6 @@ final class AppCoordinator: ObservableObject {
                     question: assembledForRouting,
                     route: route,
                     context: context,
-                    recentContext: recentContext,
                     tone: tone,
                     audioMode: audioMode,
                     phoneMixedConversation: phoneMixedConversation?.text
@@ -748,7 +747,6 @@ final class AppCoordinator: ObservableObject {
                 company: miss.pack.company,
                 roleTitle: miss.pack.roleTitle,
                 boundaries: miss.pack.globalBoundaries + miss.guardBoundaries + retrieved.hardBoundaries,
-                recentContext: recentContext,
                 tone: tone,
                 audioMode: audioMode,
                 phoneMixedConversation: phoneMixedConversation?.text

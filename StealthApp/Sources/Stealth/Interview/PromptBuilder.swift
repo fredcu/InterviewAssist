@@ -457,7 +457,10 @@ public final class PromptBuilder: Sendable {
 
     // MARK: - Interview Pack (prepared answer is the source)
 
-    /// Phone mode and the current turn, shared by the pack and AI-reference prompts.
+    /// The current turn, shared by the pack and AI-reference prompts. Standard mode sends no
+    /// rolling transcript: the selected block (or the turn alone) is the whole context, so
+    /// earlier Matrix or prepared answers can never leak in. Phone mode keeps the bounded
+    /// mixed conversation, needed only to find the latest interviewer prompt.
     private func turnSections(question: AssembledQuestion, audioMode: InterviewAudioMode, phoneMixedConversation: String?) -> [String] {
         let turn = question.text.isEmpty ? "(none)" : question.text
         guard audioMode == .phone else {
@@ -465,12 +468,6 @@ public final class PromptBuilder: Sendable {
         }
         let mixed = (phoneMixedConversation?.isEmpty == false) ? phoneMixedConversation! : turn
         return ["PHONE LOCAL ROUTING HINT\n---\n\(turn)\n---", "RECENT PHONE / MIXED CONVERSATION\n---\n\(mixed)\n---"]
-    }
-
-    private func recentContextSection(_ recentContext: String) -> String? {
-        var text = recentContext.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.count > Self.maxRecentContextChars { text = String(text.suffix(Self.maxRecentContextChars)) }
-        return text.isEmpty ? nil : "RECENT CONVERSATION CONTEXT\n---\n\(text)\n---"
     }
 
     private func boundarySection(_ lines: [String]) -> String? {
@@ -482,7 +479,7 @@ public final class PromptBuilder: Sendable {
     func buildPackInstructions(tone: ReplyTone, audioMode: InterviewAudioMode = .standard) -> String {
         let phone = audioMode == .phone ? """
 
-        PHONE INTERVIEW MODE: the transcript is one shared microphone and may contain both people. Answer the most recent clearly identifiable interviewer prompt.
+        PHONE INTERVIEW MODE: the RECENT PHONE / MIXED CONVERSATION comes from one shared microphone and may contain both people. Use it only to identify the most recent interviewer prompt and answer that prompt; it is conversational routing context, never personal evidence.
         """ : ""
         return """
         You are a live interview answer copilot for Fred, a non-native English speaker on calls with native Australian and US English speakers.
@@ -506,7 +503,6 @@ public final class PromptBuilder: Sendable {
         question: AssembledQuestion,
         route: QuestionRoute,
         context: InterviewPackPromptContext,
-        recentContext: String = "",
         tone: ReplyTone = .professional,
         audioMode: InterviewAudioMode = .standard,
         phoneMixedConversation: String? = nil
@@ -542,7 +538,6 @@ public final class PromptBuilder: Sendable {
         if !context.timingGuidance.isEmpty {
             sections.append("TIMING GUIDANCE — PRESENTATION ONLY\n" + context.timingGuidance.map { "- \($0)" }.joined(separator: "\n"))
         }
-        if let recent = recentContextSection(recentContext) { sections.append(recent) }
         sections.append("TASK\nGive Fred the exact spoken answer now.")
 
         return AnswerRequest(
@@ -559,7 +554,7 @@ public final class PromptBuilder: Sendable {
     func buildAIReferenceInstructions(tone: ReplyTone, audioMode: InterviewAudioMode = .standard) -> String {
         let phone = audioMode == .phone ? """
 
-        PHONE INTERVIEW MODE: the transcript is one shared microphone and may contain both people. Answer the most recent clearly identifiable interviewer prompt.
+        PHONE INTERVIEW MODE: the RECENT PHONE / MIXED CONVERSATION comes from one shared microphone and may contain both people. Use it only to identify the most recent interviewer prompt and answer that prompt; it is conversational routing context, never personal evidence.
         """ : ""
         return """
         You are a live interview answer copilot for Fred, a non-native English speaker on calls with native Australian and US English speakers.
@@ -582,7 +577,6 @@ public final class PromptBuilder: Sendable {
         company: String?,
         roleTitle: String?,
         boundaries: [String],
-        recentContext: String = "",
         tone: ReplyTone = .professional,
         audioMode: InterviewAudioMode = .standard,
         phoneMixedConversation: String? = nil
@@ -593,7 +587,6 @@ public final class PromptBuilder: Sendable {
             sections.append("TARGET ROLE — JOB-SIDE CONTEXT, NOT PERSONAL EVIDENCE\n" + role.joined(separator: "\n"))
         }
         if let boundaries = boundarySection(boundaries) { sections.append(boundaries) }
-        if let recent = recentContextSection(recentContext) { sections.append(recent) }
         sections.append("TASK\nGive Fred the sample spoken answer now.")
         return AnswerRequest(
             instructions: buildAIReferenceInstructions(tone: tone, audioMode: audioMode),

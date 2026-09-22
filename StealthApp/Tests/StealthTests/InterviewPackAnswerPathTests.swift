@@ -142,4 +142,90 @@ final class InterviewPackAnswerPathTests: XCTestCase {
             XCTAssertEqual(InterviewPackMissFallback.decide(route: route, retrieved: retrieved(.profileFallback)), .verified, "\(route.primary)")
         }
     }
+
+    // MARK: - Phase 3.1
+
+    func testExplicitBoundaryOrGapBridgeNeverGetsFictionalStory() {
+        func retrieved(boundaryTrigger: Bool) -> RetrievedKnowledge {
+            RetrievedKnowledge(itemIDs: [], evidence: [], outcomes: [], boundaries: [], bridges: [],
+                               provenance: RetrievalProvenance(origin: .selected, hasPreciseVerifiedMatch: false, hasExplicitBoundaryTrigger: boundaryTrigger))
+        }
+        XCTAssertEqual(InterviewPackMissFallback.decide(route: QuestionRoute(primary: .behavioural), retrieved: retrieved(boundaryTrigger: true)), .verified)
+        XCTAssertEqual(InterviewPackMissFallback.decide(route: QuestionRoute(primary: .personalExperience), retrieved: retrieved(boundaryTrigger: true)), .verified)
+        XCTAssertEqual(InterviewPackMissFallback.decide(route: QuestionRoute(primary: .behavioural, secondary: [.gapBridge]), retrieved: retrieved(boundaryTrigger: false)), .verified)
+        XCTAssertEqual(InterviewPackMissFallback.decide(route: QuestionRoute(primary: .gapBridge), retrieved: retrieved(boundaryTrigger: false)), .verified)
+        XCTAssertEqual(InterviewPackMissFallback.decide(route: QuestionRoute(primary: .behavioural), retrieved: retrieved(boundaryTrigger: false)), .aiReferenceUnverified,
+                       "an ordinary uncovered behavioural question still gets the sample story")
+    }
+
+    func testPrimaryEvidenceResolvesByExactStoryIDOnly() throws {
+        let markdown = """
+        ## Core STAR Library
+        ### STAR 1 - One
+        Evidence one.
+        ### STAR 10 - Ten
+        Evidence ten.
+        ### Reserve STAR - Reserve
+        Evidence reserve.
+        ## Questions
+        ### Q01. First
+        **Possible phrasings:** p1
+        **Primary evidence:** STAR 10
+        #### Answer
+        A.
+        ### Q02. Second
+        **Possible phrasings:** p2
+        **Primary evidence:** STAR 1
+        #### Answer
+        A.
+        ### Q03. Third
+        **Possible phrasings:** p3
+        **Primary evidence:**  reserve   star
+        #### Answer
+        A.
+        ### Q04. Fourth
+        **Possible phrasings:** p4
+        **Primary evidence:** Knowledge
+        #### Answer
+        A.
+        ### Q05. Fifth
+        **Possible phrasings:** p5
+        **Primary evidence:** STAR 7
+        #### Answer
+        A.
+        ### Q06. Sixth
+        **Possible phrasings:** p6
+        **Primary evidence:** STAR 1 and STAR 10
+        #### Answer
+        A.
+        """
+        let pack = try XCTUnwrap(InterviewPackParser.parse(Data(markdown.utf8), sourceFileName: "s.md").pack)
+        let linked = pack.questions.map { pack.primaryEvidenceStory(for: $0)?.id }
+        XCTAssertEqual(linked, ["STAR 10", "STAR 1", "Reserve STAR", nil, nil, nil])
+
+        let candidate = InterviewPackCandidate(kind: .question, itemID: "Q01", family: .question("Q01"), score: 1)
+        let ctx = try XCTUnwrap(InterviewPackPromptContext(pack: pack, candidate: candidate, verifiedBoundaries: []))
+        XCTAssertEqual(ctx.linkedStory?.title, "Ten")
+        let input = builder.buildPackRequest(question: question("p1"), route: route, context: ctx).inputText
+        XCTAssertTrue(input.contains("TITLE: Ten"))
+        XCTAssertFalse(input.contains("Evidence one."))
+    }
+
+    func testPhoneModeKeepsMixedConversationAsRoutingContextOnly() throws {
+        let ctx = try context(.question, "Q13", .question("Q13"))
+        let pack = builder.buildPackRequest(question: question("SAP?"), route: route, context: ctx,
+                                            audioMode: .phone, phoneMixedConversation: "You: Earlier chatter.\nYou: SAP?")
+        XCTAssertTrue(pack.inputText.contains("RECENT PHONE / MIXED CONVERSATION\n---\nYou: Earlier chatter.\nYou: SAP?"))
+        XCTAssertTrue(pack.instructions.contains("conversational routing context, never personal evidence"))
+
+        let reference = builder.buildAIReferenceRequest(question: question("Tell me about a time you painted a fence."), route: route,
+                                                        company: nil, roleTitle: nil, boundaries: [],
+                                                        audioMode: .phone, phoneMixedConversation: "You: mixed")
+        XCTAssertTrue(reference.inputText.contains("RECENT PHONE / MIXED CONVERSATION\n---\nYou: mixed"))
+        XCTAssertTrue(reference.instructions.contains("conversational routing context, never personal evidence"))
+
+        let standard = builder.buildPackRequest(question: question("SAP?"), route: route, context: ctx)
+        XCTAssertFalse(standard.inputText.contains("RECENT PHONE"))
+        XCTAssertFalse(standard.inputText.contains("RECENT CONVERSATION CONTEXT"))
+    }
 }

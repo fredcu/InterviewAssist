@@ -104,7 +104,7 @@ public struct InterviewPackRetriever: Sendable {
                 let texts = [block.title] + block.possiblePhrasings
                 blocks.append(Entry(itemID: block.id, family: family, domain: domain, order: blocks.count, texts: texts))
                 var own = Set((texts + [block.answer]).flatMap(Self.stems))
-                if let star = pack.starStories.first(where: { block.primaryEvidence?.hasPrefix($0.id) == true }) {
+                if let star = pack.primaryEvidenceStory(for: block) {
                     own.formUnion(Self.stems(star.title + " " + star.evidenceText))
                 }
                 for f in block.followUps {

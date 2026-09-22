@@ -28,6 +28,17 @@ public struct InterviewPack: Codable, Sendable, Equatable, Identifiable {
     public var importedAt: Date
 }
 
+extension InterviewPack {
+    /// The STAR a block's `Primary evidence` names, matched by exact story ID after trimming,
+    /// collapsing whitespace and ignoring case. Never a prefix match (`STAR 1` ≠ `STAR 10`);
+    /// `Knowledge`, `Opening - no STAR required` or an unknown ID link nothing.
+    public func primaryEvidenceStory(for block: InterviewPackQuestion) -> InterviewPackStory? {
+        func key(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased() }
+        guard let evidence = block.primaryEvidence.map(key), !evidence.isEmpty else { return nil }
+        return starStories.first { key($0.id) == evidence }
+    }
+}
+
 public enum InterviewPackBroadType: String, Codable, Sendable, Equatable {
     /// "Tell me about a challenge you faced": one prepared past event.
     case pastExample

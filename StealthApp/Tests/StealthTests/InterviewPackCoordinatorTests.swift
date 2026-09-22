@@ -327,4 +327,99 @@ final class InterviewPackCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.debugPendingPackState?.lastMatchKind, .contextualFollowUp)
         XCTAssertTrue(input.contains("- Do not claim database administration (DBA)."))
     }
+
+    // MARK: - Phase 3.1: verified boundaries beat fictional stories
+
+    func testSAPBoundaryPersonalMissUsesMatrixFallbackNotAIReference() throws {
+        let request = try XCTUnwrap(ask("Tell me about a time you led an SAP implementation."))
+        XCTAssertEqual(coordinator.suggestion.source, .matrixFallback)
+        XCTAssertNil(coordinator.suggestion.source.badge)
+        XCTAssertFalse(request.instructions.contains("private sample"))
+        XCTAssertTrue(request.inputText.contains("No hands-on SAP experience."), "the verified limitation is available to state")
+    }
+
+    func testTenderBoundaryPersonalMissUsesMatrixFallback() throws {
+        let request = try XCTUnwrap(ask("Give me an example of a formal RFP or tender you led."))
+        XCTAssertEqual(coordinator.suggestion.source, .matrixFallback)
+        XCTAssertFalse(request.instructions.contains("private sample"))
+        XCTAssertTrue(request.inputText.contains("No formal tender, RFT, or RFP leadership."))
+    }
+
+    // MARK: - Phase 3.1: no rolling transcript in standard pack / AI-reference prompts
+
+    private func seedPriorConversationSentinel() {
+        coordinator.transcript.commit("PRIOR_TURN_SENTINEL what is your favourite colour?", speaker: .them)
+        coordinator.transcript.commit("PRIOR_ANSWER_SENTINEL my favourite colour is blue.", speaker: .you)
+        coordinator.requestSuggestion(mode: .reply)
+        complete("PRIOR_REPLY_SENTINEL blue.")
+    }
+
+    func testStandardPackPromptsCarryNoRollingTranscript() throws {
+        seedPriorConversationSentinel()
+        for (text, marker) in [("What ERP systems have you used? What about SAP?", "PREPARED ANSWER"),
+                               ("Tell us about a time you used financial or performance information to take corrective action.", "PREPARED ANSWER"),
+                               ("How much did you save?", "PREPARED FOLLOW-UP ANSWER")] {
+            let input = try XCTUnwrap(ask(text)).inputText
+            XCTAssertEqual(coordinator.suggestion.source, .preparedPack, text)
+            XCTAssertTrue(input.contains(marker), text)
+            XCTAssertTrue(input.contains("CURRENT INTERVIEWER TURN\n---\n\(text)"), "current turn stays: \(text)")
+            XCTAssertFalse(input.contains("RECENT CONVERSATION CONTEXT"), text)
+            XCTAssertFalse(input.contains("SENTINEL"), text)
+            complete()
+        }
+    }
+
+    func testStandardAIReferencePromptCarriesNoRollingTranscript() throws {
+        seedPriorConversationSentinel()
+        let request = try XCTUnwrap(ask("Tell me about a time you painted a fence purple during an unexpected hailstorm."))
+        XCTAssertEqual(coordinator.suggestion.source, .aiReferenceUnverified)
+        XCTAssertTrue(request.inputText.contains("CURRENT INTERVIEWER TURN\n---\nTell me about a time you painted a fence purple during an unexpected hailstorm."))
+        XCTAssertTrue(request.inputText.contains("Company: Example Rail\nRole: Warehouse Manager TFLE"))
+        XCTAssertTrue(request.inputText.contains("- Do not claim rail industry experience."))
+        XCTAssertFalse(request.inputText.contains("RECENT CONVERSATION CONTEXT"))
+        XCTAssertFalse(request.inputText.contains("SENTINEL"))
+    }
+
+    func testPhoneModePackHitKeepsMixedConversation() throws {
+        coordinator.isRunning = false
+        coordinator.setAudioMode(.phone)
+        coordinator.isRunning = true
+        coordinator.transcript.commit("Thanks for joining us today.", speaker: .you)
+        coordinator.transcript.commit("What ERP systems have you used? What about SAP?", speaker: .you)
+        coordinator.requestSuggestion(mode: .reply)
+        let request = try XCTUnwrap(coordinator.debugLastAnswerRequest)
+        XCTAssertEqual(coordinator.suggestion.source, .preparedPack)
+        XCTAssertTrue(request.inputText.contains("RECENT PHONE / MIXED CONVERSATION"))
+        XCTAssertTrue(request.inputText.contains("Thanks for joining us today."))
+        XCTAssertTrue(request.instructions.contains("conversational routing context, never personal evidence"))
+    }
+
+    // MARK: - Phase 3.1: transactional semantics preserved
+
+    func testRecapAndFollowUpModesNeverMutatePackFamily() throws {
+        ask("Tell us about a difficult operational problem you identified and solved.")
+        complete()
+        for mode in [SuggestionMode.recap, .followUp] {
+            coordinator.requestSuggestion(mode: mode)
+            XCTAssertNil(coordinator.debugPendingPackState)
+            coordinator.debugSimulateSuggestionDone()
+            XCTAssertEqual(coordinator.debugPackState.currentFamily, .question("Q06"), "\(mode)")
+        }
+    }
+
+    func testMatrixFallbackKeepsItsPreviousContextRules() throws {
+        ask("Tell me about a time when you had to deal with a critical system issue that affected inventory operations.")
+        complete("Verified answer.")
+        XCTAssertEqual(coordinator.debugPreviousRetrievalContext?.primaryBehaviouralItemID, "erp.stocktake-p0",
+                       "a verified Matrix fallback still records its continuity context")
+    }
+
+    func testStopClearsPackFamily() async throws {
+        ask("Tell us about a difficult operational problem you identified and solved.")
+        complete()
+        XCTAssertEqual(coordinator.debugPackState.currentFamily, .question("Q06"))
+        await coordinator.stop()
+        XCTAssertNil(coordinator.debugPackState.currentFamily)
+        XCTAssertNil(coordinator.debugPendingPackState)
+    }
 }
