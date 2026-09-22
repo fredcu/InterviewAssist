@@ -10,6 +10,8 @@ This format intentionally keeps all searchable prepared answers inside exactly *
 
 Other sections such as STAR Library, boundaries, panel notes and timing are supporting material only.
 
+The pack does not need to predict every possible interview question. Questions not covered by either searchable section are intentionally allowed to fall through to runtime `PACK_MISS`, where Phase 3 can provide a generated reference answer. For uncovered personal-history questions, that reference may be a clearly marked fictional/hypothetical story; it is never verified evidence.
+
 Do not add YAML/frontmatter.
 
 ---
@@ -216,5 +218,7 @@ Before returning a FINAL pack, verify:
 12. Possible phrasings should cover realistic alternate interviewer wording, including short and natural variants.
 13. Do not duplicate the same possible phrasing across multiple blocks unless the distinction is genuinely necessary and deterministic.
 14. Every important truth/ownership limit is present in `## Do Not Overclaim`.
-15. No unsupported personal facts are introduced.
-16. No YAML/frontmatter.
+15. No unsupported personal facts are introduced into prepared answers.
+16. Do not inflate the pack with low-probability questions merely to avoid every possible miss; runtime generated reference is the safety net for genuinely unprepared questions.
+17. A prepared Q/B answer must never contain a fictional story presented as verified personal history.
+18. No YAML/frontmatter.
