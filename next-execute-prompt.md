@@ -1,798 +1,643 @@
-# Next Execute Prompt — Interview Pack Phase 4: Active Interview UI
+# Next Execute Prompt — Interview Pack Phase 5: Pack-First Consolidation + History Provenance
 
 Baseline: latest clean `origin/main`.
 
-Owner update: manual smoke testing (§21) is deferred by explicit user instruction.
-Complete the Phase 4 corrections and automated gates, then commit and push to `main`.
-Record manual smoke as **NOT EXECUTED — deferred by owner**; do not claim live/UI
-acceptance. This overrides the manual-smoke prerequisite in §25 only.
+Owner acceptance update:
 
-Phase 3 / Phase 3.1 Pack-First runtime is accepted. Do not redesign its retrieval, grounding, fallback, boundary, or AI-reference behavior.
+- Phase 3 / 3.1 Pack-First runtime: ACCEPTED.
+- Phase 4 Active Interview UI: FINAL ACCEPTED.
+- Phase 4 manual smoke: 10 / 10 checks passed on Fred's Mac using the Sydney Trains two-section pack.
+- Do not reopen Phase 4 unless a concrete regression is found.
 
-The real product workflow is intentionally simple:
+The production workflow is now:
 
 ```text
-before interview
--> open Active Interview
--> import/select one Markdown interview pack
--> confirm Ready
+ChatGPT prepares FINAL Markdown
+-> Active Interview imports/activates one Pack
 -> Start Listening
--> keep the same pack for the entire interview
+-> current-parent follow-up
+-> Questions
+-> Broad Questions
+-> PACK_MISS
+-> VERIFIED Matrix / boundary-safe bridge / AI REFERENCE — UNVERIFIED
 -> Stop
+-> History
 ```
 
-This phase builds the user-facing **Active Interview** experience around the existing `InterviewPackStore`.
+Phase 5 is a consolidation pass. It must make this Pack-first model internally consistent, preserve useful provenance into History, and remove remaining legacy Interview Profile assumptions from the primary product path.
 
 Work directly on `main`.
 Do not create a branch.
 
-Do not delete legacy Interview Profile production code/tests in this phase.
+Do not add unrelated new features.
 
 ---
 
 ## 1. Read first
 
-Read and understand before editing:
+Before editing, read:
 
 - `docs/INTERVIEW_PACK_DESIGN.md`
 - `docs/INTERVIEW_PACK_AUTHORING_TEMPLATE.md`
 - `docs/ARCHITECTURE.md`
-- `docs/README.md`
+- `README.md`
 - `StealthApp/Sources/Stealth/StealthApp.swift`
-- `InterviewPackStore.swift`
-- `InterviewPackPersistence.swift`
-- current Interview Pack models/parser
-- current `AppCoordinator.swift`
-- current `InterviewProfileManagerView.swift`
-- existing UI/window conventions and relevant tests
+- `InterviewPack/*`
+- `Stores/AppCoordinator.swift`
+- `Stores/SuggestionStore.swift`
+- `Stores/SessionRecord.swift`
+- `Stores/SessionStore.swift`
+- `Settings/HistoryView.swift`
+- `InterviewProfile/*`
+- existing Interview Pack / Profile / History / AppCoordinator tests
 
-Current menu-bar UI still exposes the legacy Interview Profile model as:
+Treat `docs/INTERVIEW_PACK_DESIGN.md` as product authority for Pack-first behavior.
 
-```text
-Active Interview: <profile>
-Interview Profiles…
-```
-
-Phase 4 replaces that **primary user workflow** with Interview Packs.
+Do not use old deleted design documents as current authority.
 
 ---
 
-## 2. Product goal
+## 2. Goals
 
-The user should prepare the interview in ChatGPT, receive one FINAL Markdown pack, then use InterviewAssist like this:
+Phase 5 has four goals only:
 
-```text
-Active Interview…
--> Import Markdown
--> choose .md
--> Ready
--> Start Listening
-```
+1. persist useful **answer provenance** into session History;
+2. make the History UI show which answer source was used;
+3. finish isolating legacy Interview Profile behavior from the Pack-first primary path;
+4. remove stale primary-workflow wording/tests/docs and small Phase 4 UI-state residue.
 
-The user should not need to configure:
-
-- JD analysis;
-- Focus items;
-- Support items;
-- Matrix mappings;
-- question routing;
-- story selection;
-- internal pack IDs;
-- retrieval scores.
-
-The Markdown is the interview configuration.
+Do not redesign retrieval or prompts.
 
 ---
 
-## 3. New Active Interview window
+# Part A — Session / History provenance
 
-Create a native SwiftUI window for:
+## 3. Persist successful suggestion records
 
-```text
-InterviewAssist — Active Interview
+Current `SessionRecord` saves only transcript lines.
+
+Add a backward-compatible persisted record for completed suggestions generated during the session.
+
+Recommended logical model:
+
+```swift
+struct SessionSuggestionRecord: Codable, Identifiable, Equatable {
+    let id: UUID
+    let at: Date
+    let mode: SuggestionMode
+    let source: SessionSuggestionSource
+    let interviewerQuestion: String?
+    let answer: String
+    let packItemID: String?
+}
 ```
 
-Follow the existing app's visual conventions. Keep it compact and functional rather than building a document-management application.
+The exact type names are implementation choices.
 
-Recommended information hierarchy:
+Use a persisted source enum with stable values representing at least:
 
 ```text
-Active Interview
+preparedPack
+matrixFallback
+aiReferenceUnverified
+legacyOrGeneral
+recap
+followUp
+```
 
+Do not persist the runtime `SuggestionSource.none` ambiguously if a clearer persisted representation is easy.
+
+### Rules
+
+Persist a suggestion record only after a successful non-empty response completion.
+
+Do not persist:
+
+- partial streaming text;
+- failed replies;
+- cancelled/incomplete replies;
+- transport errors;
+- empty completions;
+- a source badge without an answer.
+
+A retry that later succeeds should create only the successful history record.
+
+Do not let History persistence alter consumed markers, Pack family state, retrieval state, or Reference generation.
+
+---
+
+## 4. Persist Active Interview snapshot with the session
+
+At session start, snapshot the active Interview Pack identity for History display.
+
+Persist only human-useful metadata:
+
+- company;
+- role title;
+- source filename;
+- optional Pack UUID if useful internally.
+
+Do not persist:
+
+- the full Markdown;
+- source fingerprint unless strictly needed for diagnostics;
+- all Q/B content;
+- Matrix content;
+- prompt text;
+- API key.
+
+The pack is fixed during the interview, so one session-level snapshot is sufficient.
+
+If no Pack is active, the snapshot may be nil.
+
+Do not turn legacy Interview Profile into the new session identity.
+
+---
+
+## 5. Capture exact runtime provenance without recomputing it later
+
+Do not infer source from answer text after the response.
+
+Use the same runtime decision that already sets:
+
+```swift
+SuggestionSource.preparedPack
+SuggestionSource.matrixFallback
+SuggestionSource.aiReferenceUnverified
+```
+
+For prepared Pack answers, also retain the selected Q/B/F item ID for History/diagnostics.
+
+Examples:
+
+```text
+Q03
+Q08.F04
+B02
+B01.F02
+```
+
+Do not expose scores or internal fingerprints.
+
+For Matrix fallback, no Matrix item dump is required in History.
+
+For AI Reference, History must preserve that it was unverified.
+
+---
+
+## 6. Provenance must be transactional
+
+The pending History provenance must follow the existing successful-response transaction boundary.
+
+Required:
+
+```text
+request accepted
+-> pending suggestion provenance
+
+stream succeeds with non-empty response.done
+-> append one SessionSuggestionRecord
+
+stream fails / error / empty / cancelled
+-> discard pending provenance
+```
+
+Do not append at request-send time.
+
+Recap and Follow-up hotkey answers should also be persisted when successful, but they do not participate in Pack Q/B family state.
+
+---
+
+## 7. Backward-compatible SessionRecord decoding
+
+Existing session JSON files contain only:
+
+- id;
+- startedAt;
+- endedAt;
+- lines.
+
+Do not break them.
+
+New fields such as:
+
+```text
+interviewSnapshot
+suggestions
+```
+
+must decode old session files safely.
+
+Preferred semantics:
+
+```text
+missing interviewSnapshot -> nil
+missing suggestions       -> []
+```
+
+Do not migrate/rewrite all old files eagerly.
+
+Old History must continue loading normally.
+
+Add explicit decode regression tests using a legacy JSON fixture without the new fields.
+
+---
+
+# Part B — History UI
+
+## 8. Show Active Interview identity in History
+
+When a saved session has a Pack snapshot, show:
+
+```text
 Sydney Trains
 Warehouse Manager TFLE
-
-Sydney_Trains_TFLE_InterviewAssist_FINAL.md
-
-● Ready
-
-Questions            16
-Broad Questions        5
-Follow-ups             42
-
-[ Import / Replace Markdown ]
-
---------------------------------
-
-Recent Interview Packs
-
-Sydney Trains — Warehouse Manager TFLE
-Komatsu — Purchase Officer
-Stryker — Scheduler
-
---------------------------------
-
-[ Deactivate ]
 ```
 
-Exact visual styling is an implementation choice.
+and optionally the source filename in secondary text.
 
-### Active summary must show
+For old/no-Pack sessions, retain the existing date/time presentation without fake metadata.
 
-At minimum:
-
-- Company;
-- Role title;
-- source Markdown filename;
-- readiness/status;
-- count of `Questions`;
-- count of `Broad Questions`;
-- total follow-up count across Q/B parents.
-
-Optional if useful and visually compact:
-
-- imported date/time;
-- STAR count;
-- warning count;
-- Legacy Format indicator.
-
-Do not expose in normal UI:
-
-- UUID;
-- source fingerprint;
-- internal Q/B IDs;
-- retrieval scores;
-- Matrix IDs;
-- parser schema internals.
+Do not display Pack UUIDs.
 
 ---
 
-## 4. User-facing status
+## 9. Add a Replies / Suggestions section
 
-Use clear human-facing states.
+History currently shows only the transcript.
 
-At minimum:
+Add a simple user-facing way to inspect successful generated outputs from that session.
 
-```text
-No Active Interview
-Ready
-Ready — Legacy Format
-Import Failed
-```
-
-A valid normative two-section pack displays:
+A reasonable implementation is:
 
 ```text
-Ready
+Transcript | Replies
 ```
 
-A valid older FINAL Markdown imported through legacy compatibility may display:
+or two vertically separated sections.
+
+Prefer clarity over visual complexity.
+
+Each reply row/card should show:
+
+- time;
+- mode;
+- interviewer question when available;
+- generated answer;
+- source label.
+
+Recommended user-facing source labels:
 
 ```text
-Ready — Legacy Format
+Prepared Pack
+Verified Matrix
+AI REFERENCE — UNVERIFIED
+Legacy / General
+Recap
+Follow-up
 ```
 
-Do not reject an otherwise valid legacy pack merely because it predates the new authoring template.
+The exact styling is flexible.
 
-Do not call a legacy pack normative/two-section when it is not.
+### Critical safety rule
 
-Warnings are nonfatal.
+`AI REFERENCE — UNVERIFIED` must remain visibly distinguishable in History.
 
-A valid pack with warnings may show something compact such as:
-
-```text
-Ready
-2 warnings
-```
-
-with optional expandable details.
+Do not allow an old AI Reference answer to look like verified personal history merely because it is archived.
 
 ---
 
-## 5. Import Markdown
+## 10. Copy behavior
 
-Provide one obvious action:
+Preserve existing transcript copy behavior.
 
-```text
-Import Markdown
-```
+Do not silently change `SessionRecord.plainText` to mix AI replies into the transcript.
 
-when no pack is active, and:
+If useful, add a separate:
 
 ```text
-Replace Markdown
+Copy Replies
 ```
 
-or:
+or per-answer Copy action.
 
-```text
-Import / Replace Markdown
-```
-
-when an interview is already active.
-
-Use native macOS file selection.
-
-Accept supported Markdown file types, primarily:
-
-```text
-.md
-.markdown
-```
-
-Use the existing parser/store. Do not build a second parsing/import path.
-
-### Successful new import
-
-On success:
-
-1. call the existing `InterviewPackStore.importMarkdown(url:)`;
-2. obtain the newly imported pack deterministically;
-3. activate that pack;
-4. update the window immediately;
-5. surface nonfatal warnings unobtrusively.
-
-The normal happy path should require no wizard:
-
-```text
-Import
--> choose FINAL.md
--> Ready
-```
-
-### Import failure
-
-If parsing fails:
-
-- do not activate the invalid pack;
-- do not alter the current valid active pack;
-- present a concise error summary;
-- preserve the user's current Active Interview.
-
-Example:
-
-```text
-Could not import interview pack
-
-• Q04 is missing Possible phrasings.
-• B02 is missing Answer.
-```
-
-Do not expose stack traces/raw Swift errors.
+This is optional; do not block the phase on it.
 
 ---
 
-## 6. Replace behavior
+# Part C — Legacy Interview Profile consolidation
 
-When there is an active pack and the user chooses a different Markdown:
+## 11. Pack-first path must never depend on legacy Profile state
 
-```text
-old active pack
--> import new valid pack
--> new pack becomes active
-```
-
-The previous pack remains persisted in Recent Interview Packs.
-
-If the new import is invalid:
-
-```text
-old active pack remains active
-```
-
-Do not delete/overwrite the old active pack as part of a failed replacement.
-
-Prefer importing as a new pack for a different interview.
-
-Use `InterviewPackStore.replace(packID:with:)` only for an explicit “replace this same stored pack/source” UX if that distinction is genuinely useful. Do not make ordinary import unnecessarily destructive.
-
----
-
-## 7. Recent Interview Packs
-
-Show a compact recent list backed by:
+Phase 4 already changed PACK_MISS to pass:
 
 ```swift
-InterviewPackStore.recentPacks()
+interviewContext: nil
 ```
 
-Display approximately the most recent 5–10 packs.
+when a Pack is active.
 
-Each row should identify the pack with human-readable fields:
+Preserve this and audit the complete active-Pack Reply path.
 
-- Company;
-- Role;
-- source filename;
-- status/legacy indicator if useful.
+When an Active Interview Pack exists, legacy Interview Profile data must not affect:
 
-Selecting a recent pack should allow activation.
+- Pack exact/follow-up retrieval;
+- Questions -> Broad Questions cascade;
+- Matrix fallback ranking;
+- PromptBuilder role context;
+- AI Reference generation;
+- persisted session interview identity;
+- suggestion source/provenance.
 
-Reasonable row actions:
+The only job-side identity for an active Pack interview is the Pack.
 
-- Activate;
-- Delete.
-
-Do not build folders, tagging, version history, duplicate management, cloud sync, or a pack editor.
-
-### Delete behavior
-
-Deleting a non-active pack removes it from Interview Pack persistence.
-
-Deleting the active pack is allowed only while the interview is stopped.
-
-If deleting the active pack:
-
-```text
-deactivate
--> delete
--> No Active Interview
-```
-
-Use a normal confirmation for destructive deletion.
+Add/retain regressions proving an active legacy Profile cannot leak Focus/Support, role context, company, role title, or notes into an active-Pack answer.
 
 ---
 
-## 8. Lock pack-changing actions while listening
+## 12. Keep no-Pack legacy compatibility narrow
 
-One pack is fixed for one interview.
+Do not delete `InterviewProfileStore` or its persistence in this phase.
 
-When:
+When there is **no Active Interview Pack**, preserve the existing legacy Profile behavior for backward compatibility.
 
-```swift
-coordinator.isRunning == true
-```
+This is intentionally secondary compatibility, not the main product model.
 
-disable:
-
-- Import / Replace;
-- Activate another pack;
-- Deactivate;
-- Delete the active pack.
-
-Show a concise explanation where useful:
-
-```text
-Stop the interview before changing the Active Interview.
-```
-
-Do not add runtime pack hot-swapping, lifecycle observers, revisions, or streaming pack-switch logic.
+Do not spend time improving JD analysis or Profile UI.
 
 ---
 
-## 9. Deactivate
+## 13. Remove remaining Profile-first product wording
 
-When not listening, allow:
+Audit user-facing and authoritative documentation.
 
-```text
-Deactivate
-```
-
-This clears only the active selection:
+The normal workflow must describe:
 
 ```text
-Active Interview -> None
+Active Interview Pack / Markdown
 ```
 
-It does not delete the pack.
+not Interview Profile.
 
-The pack remains available under Recent Interview Packs.
+Update stale wording in:
 
----
+- `README.md`;
+- `docs/ARCHITECTURE.md`;
+- comments that describe Profile as the normal Active Interview;
+- menu/help text if any remains.
 
-## 10. Menu-bar integration
-
-Replace the current legacy menu-bar section:
-
-```text
-Active Interview: <Interview Profile>
-Interview Profiles…
-```
-
-with a Pack-first entry.
-
-Recommended shape:
-
-```text
-Active Interview: Sydney Trains — Warehouse Manager TFLE
-Active Interview…
-```
-
-When none is active:
-
-```text
-Active Interview: None
-Active Interview…
-```
-
-The exact title may be truncated if needed.
-
-The menu-bar Active Interview state must be backed by:
-
-```text
-coordinator.interviewPackStore
-```
-
-not `InterviewProfileStore`.
-
-Do not add a large nested menu containing every Q/B question.
-
-### While running
-
-The menu may continue showing the active pack name/status, but it must not offer live pack switching.
-
----
-
-## 11. Legacy Interview Profiles leave the primary workflow
-
-Do not delete these production components yet:
-
-- `InterviewProfile`;
-- `InterviewProfileStore`;
-- `InterviewProfileManagerView`;
-- `InterviewProfileEditorView`;
-- `JDProfileAnalyzer`;
-- their persistence;
-- their tests.
-
-They remain migration/legacy code until the later retirement phase.
-
-However:
-
-- they must no longer be labelled or presented as the normal **Active Interview** workflow;
-- remove the current Interview Profile selector from the main menu;
-- remove `Interview Profiles…` from the primary menu path.
-
-If access is still useful during migration, place it under a clearly secondary location such as:
+A clearly labelled secondary entry:
 
 ```text
 Legacy / Advanced
 -> Interview Profiles…
 ```
 
-or leave the window implementation callable only from debug/internal code.
+may remain.
 
-Do not spend time polishing legacy Profile UI.
+Do not delete legacy implementation documentation solely for cleanup unless it is already designated obsolete and unreferenced.
 
----
-
-## 12. Important runtime coexistence rule: active Pack must ignore legacy Profile bias
-
-There is one runtime cleanup required for the new UI to be truthful.
-
-Today, after a Pack returns `PACK_MISS`, the legacy Matrix fallback path may still pass:
-
-```swift
-profileStore.runtimeSnapshot()
-```
-
-into `KnowledgeRetriever`.
-
-A previously active legacy Interview Profile must not silently influence a Pack-driven interview.
-
-Required behavior:
-
-### Active Interview Pack exists
-
-```text
-Pack hit
--> prepared Pack path
-
-Pack miss
--> VERIFIED Matrix fallback
--> NO legacy Interview Profile Focus/Support augmentation
-```
-
-Use the global VERIFIED Matrix + existing boundaries only.
-
-### No Active Interview Pack
-
-Preserve the existing legacy Interview Profile behavior for backward compatibility.
-
-Preferred implementation:
-
-- when a Pack is active, pass `interviewContext: nil` to the Matrix fallback path;
-- do not automatically delete/deactivate the stored legacy profile;
-- do not mutate InterviewProfileStore just because a Pack becomes active.
-
-This keeps legacy state intact while preventing it from contaminating the new Pack-first workflow.
-
-Tests must prove:
-
-1. active Pack + PACK_MISS + legacy Profile active -> Profile Focus/Support is not injected;
-2. active Pack + PACK_MISS still retrieves relevant global VERIFIED Matrix evidence;
-3. no Pack active -> existing Interview Profile fallback behavior remains unchanged.
-
-Do not redesign Matrix retrieval.
+Do not recreate deleted design docs.
 
 ---
 
-## 13. Pack counts and summary helpers
+## 14. Audit obsolete Profile-main-path tests
 
-Avoid duplicating count logic throughout SwiftUI.
+Review Interview Profile tests and related AppCoordinator tests.
 
-Add small pure helpers/view models if useful.
+Delete or rewrite a test only when all of the following are true:
 
-Definitions:
+1. it asserts an explicitly obsolete **primary workflow** behavior;
+2. the production behavior was intentionally superseded by Pack-first;
+3. equivalent legacy compatibility is either no longer required or separately covered;
+4. removal improves rather than weakens regression coverage.
 
-### Questions
+Do not delete tests merely to reduce test count.
 
-```swift
-pack.questions.count
-```
+Retain tests for:
 
-### Broad Questions
+- Profile persistence integrity;
+- no-Pack compatibility;
+- truth-boundary isolation;
+- Reference isolation where Profile metadata is still part of legacy behavior.
 
-```swift
-pack.broadQuestions.count
-```
-
-### Follow-ups
-
-Total:
-
-```text
-sum(pack.questions.followUps.count)
-+
-sum(pack.broadQuestions.followUps.count)
-```
-
-STAR-library follow-ups from legacy source compatibility should not be presented as Q/B Follow-ups in the normative Active Interview summary unless the compiled model deliberately migrated them into Q/B parents.
-
-Use one consistent definition and test it.
+Report every deleted test and why it was obsolete.
 
 ---
 
-## 14. Legacy-format display
+# Part D — Phase 4 UI state polish
 
-The UI needs a deterministic way to know whether an imported pack is legacy-compatible versus normative two-section.
+## 15. Clear stale import-failure presentation
 
-Prefer using existing parser/pack information if available.
+A previous failed Markdown import must not remain visually attached to an unrelated later successful action.
 
-If the current compiled model does not retain this fact cleanly, add the smallest explicit persisted metadata needed, for example:
+At minimum:
 
-```swift
-sourceFormat: .twoSection / .legacy
-```
+- successful import clears old import errors;
+- activating a valid Recent Pack clears stale import-error state;
+- deactivating clears stale import-error state if the error no longer represents the current screen action.
 
-or equivalent.
+Do not erase persistent store load warnings merely because an import succeeds.
 
-If adding persisted model data:
+Keep import errors and store-load warnings semantically separate.
 
-- update Codable/schema compatibility deliberately;
-- preserve ability to load current packs or provide a clear migration path;
-- add tests.
-
-Do not infer legacy status from arbitrary question counts.
+Add focused ViewModel tests.
 
 ---
 
-## 15. Import diagnostics presentation
-
-Create a small UI representation of parser diagnostics.
-
-Fatal diagnostics:
-
-- prevent import;
-- display clearly.
-
-Warnings:
-
-- allow import;
-- show compactly.
-
-Do not expose internal parser enum names to the user.
-
-Good:
-
-```text
-Q04 is missing Possible phrasings.
-```
-
-Avoid:
-
-```text
-InterviewPackDiagnostic.Code.missingPossiblePhrasings
-```
-
----
-
-## 16. Window lifecycle
-
-Follow the existing `AppDelegate` window pattern.
-
-Add something equivalent to:
-
-```swift
-private var activeInterviewWindow: NSWindow?
-func openActiveInterview()
-```
-
-Requirements:
-
-- repeated menu clicks bring the existing window to front;
-- do not create duplicate windows;
-- window is resizable only if useful;
-- give it a sensible compact default size;
-- closing the window does not deactivate the Pack;
-- no Dock icon changes.
-
-Do not migrate the entire application to a new SwiftUI WindowGroup architecture in this phase.
-
----
-
-## 17. App startup / persistence behavior
-
-Existing `InterviewPackStore` persistence already restores packs and active selection.
-
-Use it.
-
-On application launch:
-
-- if a persisted active pack is valid, menu/window show it as active;
-- if persistence cleared an invalid active pack, show No Active Interview;
-- surface `InterviewPackStore.loadWarnings` in the Active Interview window, not as blocking startup alerts.
-
-Do not automatically open the Active Interview window at every launch.
-
----
-
-## 18. Start Listening behavior
-
-Do not require an active Pack to start listening.
-
-Reason: legacy/no-pack mode remains available during migration.
-
-However, when an active Pack exists, Start Listening uses the already accepted Phase 3 Pack-first runtime automatically.
-
-Optional small UX improvement:
-
-When no Pack is active, the Active Interview area may say:
-
-```text
-No Active Interview
-Replies will use fallback knowledge/runtime behavior.
-```
-
-Do not add a blocking confirmation.
-
----
-
-## 19. No Markdown editor
-
-The Active Interview window is not an authoring environment.
+## 16. Keep Active Interview UI simple
 
 Do not add:
 
-- Markdown editing;
-- Q/B editing;
-- STAR editing;
-- automatic rewriting;
-- LLM generation inside the app;
-- JD analysis;
-- question-generation UI.
+- Markdown editor;
+- Q/B browser;
+- story editor;
+- pack search engine;
+- folder/tag management;
+- cloud sync;
+- duplicate/version manager;
+- drag-and-drop unless already implemented trivially;
+- pack switching during a running interview.
 
-ChatGPT generates the Markdown externally; InterviewAssist imports and executes it.
-
----
-
-## 20. Tests
-
-Add focused tests for state/view-model/store logic. Do not rely only on manual SwiftUI inspection.
-
-At minimum cover:
-
-### Summary
-
-- active normative pack -> Company/Role/filename/counts/Ready;
-- no active pack -> No Active Interview;
-- legacy pack -> Ready — Legacy Format;
-- warning count;
-- follow-up count definition.
-
-### Import
-
-- valid import -> persisted + activated;
-- valid import with warnings -> activated;
-- invalid import -> old active pack remains unchanged;
-- newly imported different pack does not delete previous pack.
-
-### Activation
-
-- activate recent pack;
-- deactivate;
-- delete non-active;
-- delete active when stopped;
-- blocked mutation while `isRunning`.
-
-### Persistence
-
-- restart/recreate store -> active pack and recent list restored;
-- load warning visible in view state.
-
-### Menu
-
-- menu title comes from InterviewPackStore active pack, not InterviewProfileStore;
-- None state;
-- legacy profile active must not appear as main Active Interview label.
-
-### Legacy-profile isolation
-
-- active Pack + PACK_MISS ignores Profile Focus/Support;
-- global VERIFIED Matrix fallback remains available;
-- no Pack -> existing Profile behavior unchanged.
-
-### Window
-
-Where practical, test the view model/controller logic rather than fragile pixel/UI automation.
+The Phase 4 UI is accepted; Phase 5 should only polish concrete state/provenance gaps.
 
 ---
 
-## 21. Manual smoke test
+# Part E — Runtime invariants
 
-After automated tests, manually launch the built app and verify:
+## 17. Do not change Pack retrieval behavior
 
-1. menu bar shows `Active Interview: None`;
-2. open Active Interview window;
-3. import a valid new two-section Markdown;
-4. it becomes Ready and active;
-5. counts look correct;
-6. close/reopen the window — state remains;
-7. Start Listening — mutation controls disable;
-8. Stop — controls re-enable;
-9. activate a recent different pack;
-10. deactivate;
-11. import an invalid Markdown and confirm previous valid active pack is preserved;
-12. legacy Interview Profiles are no longer the primary Active Interview workflow.
+Freeze:
 
-If a real FINAL pack is locally available, use a copy/read-only selection for smoke testing. Do not commit the personal pack.
+```text
+parent-scoped follow-up
+-> Questions
+-> Broad Questions
+-> PACK_MISS
+```
 
----
+Do not alter:
 
-## 22. Scope exclusions
+- parser contract;
+- Possible phrasings requirement;
+- Q/B wording ownership;
+- retrieval scores/thresholds;
+- STAR direct-search prohibition;
+- explicit-boundary behavior;
+- AI Reference trigger policy;
+- phone-mode routing;
+- Realtime model/audio/VAD.
 
-Do NOT in this phase:
-
-- delete Interview Profile source files/tests;
-- delete JDProfileAnalyzer;
-- remove legacy fallback compatibility;
-- remove Matrix fallback;
-- redesign PromptBuilder/retriever;
-- change AI Reference policy;
-- add History provenance;
-- add pack editing;
-- add cloud sync;
-- add drag-and-drop unless essentially free;
-- add runtime pack switching;
-- start Phase 5/6 cleanup.
+If a test appears to require changing one of these, stop and report instead of silently changing it.
 
 ---
 
-## 23. Documentation
+## 18. Do not weaken unverified truth isolation
 
-After implementation:
+Persisting an AI Reference answer in History does **not** promote it.
 
-- update `docs/ARCHITECTURE.md` to say Active Interview UI is now Pack-first/live;
-- update `README.md` only if the user-facing workflow documented there is now wrong;
-- keep `docs/INTERVIEW_PACK_DESIGN.md` as target authority;
-- do not recreate deleted legacy design docs.
+History is archival provenance only.
 
-Do not mark Interview Profile code deleted; it is only removed from the primary workflow.
+An archived AI Reference must never enter:
+
+- Matrix;
+- KnowledgeStore;
+- KnowledgeRetriever;
+- Interview Pack;
+- legacy Profile Focus/Support;
+- PreviousRetrievalContext as verified evidence;
+- ReferenceStore as verified content.
+
+Do not make History searchable as live evidence.
+
+Add an isolation regression using a unique sentinel if useful.
 
 ---
 
-## 24. Gates
+# Part F — Tests
 
-Before editing:
+## 19. Required focused regressions
+
+Add focused tests covering at least:
+
+### Session model / persistence
+
+- new Pack session snapshot round-trip;
+- suggestions round-trip;
+- old transcript-only JSON decodes with nil snapshot + empty suggestions;
+- new session JSON remains deterministic/valid;
+- old sessions still appear in History.
+
+### Provenance capture
+
+- prepared Q hit -> one successful `preparedPack` history record;
+- prepared follow-up -> correct Qxx.Fxx item ID;
+- Broad hit -> correct Bxx source/item ID;
+- Pack miss -> Matrix fallback source;
+- Pack miss -> AI Reference source;
+- no active Pack legacy reply -> legacy/general source;
+- Recap -> recap source;
+- Follow-up hotkey -> follow-up source;
+- realtime failure -> zero persisted suggestion record;
+- retry success -> exactly one;
+- empty completion -> zero.
+
+### Pack metadata
+
+- active Pack session stores company/role/source filename;
+- no Pack -> nil Pack snapshot;
+- active legacy Profile alone does not masquerade as a Pack snapshot.
+
+### Profile isolation
+
+- active Pack + active legacy Profile -> no Profile Focus/Support in Reply;
+- active Pack + PACK_MISS -> no Profile role context;
+- active Pack AI Reference -> company/role come from Pack, not Profile;
+- no Pack -> legacy Profile behavior still works.
+
+### History UI / view state
+
+- Prepared Pack label;
+- Verified Matrix label;
+- AI REFERENCE — UNVERIFIED label;
+- legacy session without suggestions renders safely;
+- Pack metadata appears only when present.
+
+### Active Interview polish
+
+- failed import shows error;
+- activate valid recent Pack clears stale import error;
+- successful import clears stale import error;
+- store load warnings remain separate.
+
+---
+
+## 20. Existing regression suites
+
+Re-run relevant suites including:
+
+- InterviewPack parser/retriever/store/state;
+- ActiveInterviewViewModelTests;
+- InterviewPackCoordinatorTests;
+- AppCoordinatorRegressionTests;
+- PromptBuilderTests;
+- KnowledgeRetrieverTests;
+- InterviewProfileStoreTests;
+- InterviewProfilePromptTests where still valid;
+- Reference isolation/regression tests;
+- new Session/History provenance tests.
+
+Do not weaken unrelated working coverage.
+
+---
+
+# Part G — Documentation
+
+## 21. Update architecture to current reality
+
+After implementation is green, update `docs/ARCHITECTURE.md` so its main data flow reflects:
+
+```text
+Active Interview Pack
+-> Pack Retriever
+-> prepared answer
+or
+-> PACK_MISS -> Matrix fallback / AI Reference
+```
+
+Move legacy Interview Profile material into an explicitly labelled compatibility/legacy subsection.
+
+Update the Session/History section to describe persisted suggestion provenance.
+
+Do not claim History is evidence.
+
+---
+
+## 22. Update README user workflow
+
+README should describe the actual current preparation path:
+
+```text
+ChatGPT FINAL Markdown
+-> Active Interview…
+-> Import
+-> Ready
+-> Start Listening
+```
+
+Interview Profiles should not be advertised as the normal setup workflow.
+
+If still documented, label them Legacy / Advanced.
+
+Also remove references to deleted old design files if any remain.
+
+---
+
+# Part H — Gates
+
+## 23. Before editing
+
+Run:
 
 ```sh
 git checkout main
@@ -803,19 +648,37 @@ git rev-parse HEAD
 
 Use the actual latest clean `origin/main`.
 
-Run focused Interview Pack / Active Interview / AppCoordinator tests.
+Do not reset newer intentional work.
 
-Then:
+---
+
+## 24. Focused tests
+
+Run the focused Phase 5 suites first.
+
+Record:
+
+- exact commands;
+- test count;
+- failures;
+- skipped tests.
+
+All required focused tests must pass before full-suite execution.
+
+---
+
+## 25. Full Debug gate
+
+From `StealthApp`:
 
 ```sh
-cd StealthApp
 xcodegen generate
 
-rm -rf /tmp/InterviewAssist-pack-phase4-tests /tmp/InterviewAssist-pack-phase4-tests.xcresult
+rm -rf /tmp/InterviewAssist-pack-phase5-tests /tmp/InterviewAssist-pack-phase5-tests.xcresult
 xcodebuild -project Stealth.xcodeproj -scheme Stealth -destination 'platform=macOS' \
   -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-pack-phase4-tests \
-  -resultBundlePath /tmp/InterviewAssist-pack-phase4-tests.xcresult \
+  -derivedDataPath /tmp/InterviewAssist-pack-phase5-tests \
+  -resultBundlePath /tmp/InterviewAssist-pack-phase5-tests.xcresult \
   CODE_SIGNING_ALLOWED=NO test
 ```
 
@@ -826,13 +689,15 @@ exit 0
 0 failures
 ```
 
-Then:
+---
+
+## 26. Release gate
 
 ```sh
-rm -rf /tmp/InterviewAssist-pack-phase4-release
+rm -rf /tmp/InterviewAssist-pack-phase5-release
 xcodebuild -project Stealth.xcodeproj -scheme Stealth \
   -configuration Release \
-  -derivedDataPath /tmp/InterviewAssist-pack-phase4-release \
+  -derivedDataPath /tmp/InterviewAssist-pack-phase5-release \
   CODE_SIGNING_ALLOWED=NO build
 ```
 
@@ -845,100 +710,101 @@ git diff --check
 git status --short
 ```
 
-Do not stage:
-
-- build stamps;
-- DerivedData;
-- xcresult bundles;
-- copied personal interview Markdown;
-- unrelated local files.
+Do not stage build artifacts, DerivedData, xcresult files, copied personal interview packs, or unrelated local changes.
 
 ---
 
-## 25. Commit / push
+## 27. Manual smoke
+
+After automated gates, perform only a short History-focused smoke if practical:
+
+1. import/activate a valid Pack;
+2. Start Listening;
+3. generate one prepared answer;
+4. generate one Pack-miss/Matrix answer if practical;
+5. Stop;
+6. open History;
+7. confirm Pack company/role is shown;
+8. confirm reply source labels are correct;
+9. confirm transcript is unchanged;
+10. confirm no AI Reference is presented as verified.
+
+If live-provider access makes a specific branch impractical, report that item as not executed rather than inventing a result.
+
+Do not reopen the already accepted Phase 4 ten-item UI gate.
+
+---
+
+# Part I — Scope exclusions
+
+## 28. Do not implement
+
+Do not add:
+
+- pack editing;
+- pack content browser;
+- embeddings/vector search;
+- cloud sync;
+- automatic interview-pack generation inside the app;
+- analytics dashboards;
+- answer scoring;
+- model-provider changes;
+- audio/transcription redesign;
+- new Profile/JD features;
+- History-as-live-evidence;
+- Reference auto-promotion;
+- live pack hot-swapping;
+- branch-based development.
+
+Do not start Phase 6.
+
+---
+
+# Part J — Commit / report
+
+## 29. Commit and push
 
 Work directly on `main`.
 
-Do not create a feature branch.
+Do not create a branch.
 
-Only commit/push after all automated gates pass. Manual smoke testing is deferred by
-the owner update above and remains required before claiming live/UI acceptance.
+Only commit/push after required gates pass.
 
 Suggested commit:
 
 ```text
-Add Active Interview Pack management UI
+Consolidate Pack-first history provenance
 ```
 
-Then:
-
-```sh
-git push origin main
-```
-
-Stop after Phase 4.
-
-Do not start legacy code/test deletion or Phase 5 history work.
+Push `origin/main`.
 
 ---
 
-## 26. Final report
+## 30. Final report
 
-Report evidence for:
+Report:
 
 1. starting/final SHA;
 2. changed files;
-3. Active Interview window structure;
-4. menu-bar changes;
-5. import/activate flow;
-6. invalid-import transaction behavior;
-7. Recent Interview Packs behavior;
-8. mutation lock while listening;
-9. deactivate/delete behavior;
-10. normative vs legacy display behavior;
-11. Q/B/follow-up count definitions/results;
-12. legacy Interview Profile main-menu removal/secondary access;
-13. active-Pack PACK_MISS legacy-profile isolation;
-14. no-Pack legacy-profile compatibility;
-15. focused test count/result;
-16. full Debug total/failures;
-17. Release build result;
-18. `git diff --check`;
-19. manual smoke-test result;
-20. confirmation no branch was created;
-21. confirmation no personal Markdown was committed;
-22. confirmation legacy Profile production code/tests were not deleted;
-23. confirmation Phase 5/6 work was not started.
+3. new Session/History provenance model;
+4. backward-compatible old-session decode result;
+5. active Pack snapshot persistence;
+6. prepared Q/B/follow-up provenance results;
+7. Matrix fallback provenance result;
+8. AI REFERENCE — UNVERIFIED history result;
+9. failed/empty/retry transaction results;
+10. active-Pack legacy Profile isolation;
+11. no-Pack legacy compatibility result;
+12. stale import-error polish result;
+13. obsolete tests deleted/rewritten, with justification;
+14. focused test count/result;
+15. full Debug total/failures;
+16. Release build result;
+17. `git diff --check`;
+18. manual History smoke result;
+19. confirmation no branch was created;
+20. confirmation no personal interview Markdown was committed;
+21. confirmation History remains non-evidentiary;
+22. confirmation Phase 6 was not started.
 
 Stop after the report.
-
-## Phase 4 implementation report — 2026-09-22
-
-- Starting HEAD: `68839c492f9babcd491965c7f43950cbe42dabdf`, on `main`; no branch created.
-  The resulting implementation commit contains this report.
-- Added the reusable native Active Interview window and Pack-backed menu label; legacy
-  Profiles remain under Legacy / Advanced, with their source, persistence and tests intact.
-- Import uses the existing parser/store, persists and activates the returned pack, retains
-  previous packs, and preserves the active selection on invalid Markdown. Recent packs,
-  confirmed deletion, deactivation and listening-time mutation guards are implemented.
-- Summary shows company, role, filename, readiness, warnings, Q/B counts and only Q/B-parent
-  follow-ups. Missing format metadata is recovered from fingerprint-checked saved Markdown
-  using the existing parser, without rewriting stored files or guessing legacy status.
-  Load warnings do not expose internal UUIDs or compiled-format details.
-- Active-Pack misses use global VERIFIED Matrix evidence without legacy Profile Focus/Support;
-  no-Pack operation preserves Profile behavior. Tests cover both Focus and Support plus
-  activation blocking while listening, format recovery and user-facing load warnings.
-- Automated evidence root: `/tmp/InterviewAssist-phase4-fix.YGHD1B/`.
-  `xcodegen generate` exited 0. Focused tests: 155, 0 failures, exit 0
-  (`02-focused-retry.log`, `focused-retry.xcresult`). Full Debug tests: 659, 0 failures,
-  exit 0 (`03-full-tests.log`, `full-tests.xcresult`). Release build: exit 0
-  (`04-release.log`). Initial sandboxed compilation could not start the SwiftUI macro
-  plugin; the successful runs used the required external permissions.
-- `git diff --check` passed. Changed scope: Active Interview UI/tests, Pack model/parser/
-  persistence/store, menu/window wiring, coordinator isolation/tests, README, architecture
-  and this handoff. No personal Markdown, build products, stamps or result bundles included.
-- Manual smoke: **NOT EXECUTED — deferred by owner**. Automated results do not establish
-  live/UI acceptance. No app installation or provider/audio validation was performed in
-  this correction pass. Complete §21 separately before claiming that acceptance.
-- No legacy Profile deletion or Phase 5/6 work. Stop after committing/pushing this Phase 4
-  change; the remaining work is the deferred manual smoke test.
