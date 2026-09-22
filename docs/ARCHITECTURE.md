@@ -1,5 +1,7 @@
 # Stealth — Architecture & Developer Reference
 
+> **Refactor status / document authority:** this file describes the **current implementation baseline**, including the legacy Interview Profile runtime that still exists in code. It is **not** the target design for the next implementation pass. The approved target is [INTERVIEW_PACK_DESIGN.md](INTERVIEW_PACK_DESIGN.md); the executable work order is [../next-execute-prompt.md](../next-execute-prompt.md). Where the legacy Profile-first flow below conflicts with the Interview Pack design, the Interview Pack design wins for new work.
+
 This is the technical companion to the [README](../README.md). It covers the data flow, the module map, key design decisions, and the hard-won gotchas from the first live bring-up. **Read the [gotchas](#critical-gotchas) before changing audio, VAD, or signing** — several settings look wrong but are deliberate.
 
 - [Overview](#overview)
@@ -181,7 +183,9 @@ Modes (`SuggestionMode`): **reply**, **recap**, **followUp**. Tone (`ReplyTone`)
 
 Phone requests add a mode-only instruction clarifying that the routing hint is a local relevance hint only, and instructing the model to identify the latest interviewer prompt from the mixed conversation. Matrix evidence and boundaries remain authoritative; the mixed transcript is context only. Automatic Unverified Reference generation is disabled in Phone Mode because the source segment does not provide a clean interviewer question.
 
-## Interview Profiles
+## Interview Profiles — Legacy Current Implementation
+
+> This section documents code that still exists today. It is retained as migration context only. The approved target removes Interview Profiles from the primary user workflow and makes the imported Active Interview Markdown Pack the first live retrieval domain.
 
 The Matrix stays role-neutral (it's Fred's verified truth). An **Interview Profile** is a separate relevance/emphasis layer so the same Matrix supports different interviews without duplication:
 
