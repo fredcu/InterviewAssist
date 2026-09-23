@@ -73,10 +73,19 @@ final class AppCoordinator: ObservableObject {
     }
 
     @Published var isRunning = false
-    @Published var hasAPIKey: Bool = KeychainStore.checkAvailability() == .available
+    /// Starts at a safe placeholder and is filled in by `refreshKeyState()` shortly after launch
+    /// — `KeychainStore.checkAvailability()` can take up to its timeout to return, and running it
+    /// synchronously during construction was found to block the main thread long enough to break
+    /// window presentation at launch. Never block app construction on a Keychain round-trip.
+    @Published var keychainAvailability: KeychainAvailability = .missing
     @Published var statusMessage: String = "Idle"
     @Published private(set) var audioMode: InterviewAudioMode = .standard
     @Published private(set) var referencePresentation: ReferencePresentation = .idle
+
+    /// Derived from `keychainAvailability` — kept as a plain computed property (not its own
+    /// `@Published`) so it stays in sync by construction; SwiftUI still re-renders on it because
+    /// `keychainAvailability`'s change fires `objectWillChange`.
+    var hasAPIKey: Bool { keychainAvailability == .available }
 
     /// Whether the user's mic is captured. Off = "Them" only (no speaker bleed
     /// being double-transcribed as "You"; also useful on speakerphone). Persists
@@ -392,6 +401,7 @@ final class AppCoordinator: ObservableObject {
             self.statusMessage = "Knowledge warning: \(reason)"
         }
         wire()
+        refreshKeyState()
     }
 
     private func wire() {
@@ -508,9 +518,9 @@ final class AppCoordinator: ObservableObject {
 
     func start() async {
         guard !isRunning, !isStarting, !isStopping else { return }
-        hasAPIKey = KeychainStore.checkAvailability() == .available
+        keychainAvailability = await Task.detached { KeychainStore.checkAvailability() }.value
         guard hasAPIKey else {
-            statusMessage = "No API key — open Settings."
+            statusMessage = keychainAvailability.userMessage
             return
         }
         isStarting = true
@@ -1181,7 +1191,25 @@ final class AppCoordinator: ObservableObject {
         clearTerminalReferenceBookkeeping(jobID: jobID, epoch: epoch)
     }
 
+    /// Never blocks the caller — `KeychainStore.checkAvailability()` can take up to its timeout
+    /// to return, so this dispatches off the main actor and updates `keychainAvailability`
+    /// reactively when it completes.
     func refreshKeyState() {
-        hasAPIKey = KeychainStore.checkAvailability() == .available
+        Task { @MainActor in
+            keychainAvailability = await Task.detached { KeychainStore.checkAvailability() }.value
+        }
+    }
+
+    /// One-time interactive re-authorization for an existing stored key whose ACL the current
+    /// signed app identity can't yet decrypt without UI (e.g. after a signing-identity change).
+    /// Never inspects/returns the key itself. Call only from an explicit user action.
+    func authorizeExistingKey() {
+        Task { await authorizeExistingKeyAsync() }
+    }
+
+    /// Awaitable form of `authorizeExistingKey()`, so a caller (e.g. a Settings button) can show
+    /// an in-progress state until it actually completes.
+    func authorizeExistingKeyAsync() async {
+        keychainAvailability = await Task.detached { KeychainStore.authorizeExisting() }.value
     }
 }

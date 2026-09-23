@@ -1,7 +1,23 @@
 import SwiftUI
 import AppKit
 
+/// The actual process entry point. Gates `--keychain-preflight` here, before any SwiftUI/AppKit
+/// machinery spins up, so that mode never creates the overlay, registers hotkeys, or starts
+/// audio/Realtime/session state — and so it runs under this exact signed binary's code identity,
+/// which is what makes it authoritative Keychain-ACL evidence (see `KeychainPreflightCLI`).
 @main
+enum AppMain {
+    static func main() {
+        if CommandLine.arguments.contains(KeychainPreflightCLI.flag) {
+            KeychainPreflightCLI.runAndExit()
+        }
+        if CommandLine.arguments.contains(KeychainPreflightCLI.authorizeFlag) {
+            KeychainPreflightCLI.runAuthorizeAndExit()
+        }
+        StealthApp.main()
+    }
+}
+
 struct StealthApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 

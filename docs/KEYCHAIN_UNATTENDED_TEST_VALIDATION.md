@@ -95,7 +95,131 @@ No API key in source, docs, fixtures, committed logs, or command arguments. `Key
 
 If `Stealth Local Signing` is ever regenerated (a new `sudo ./setup-signing.sh` run) or replaced, the designated requirement's certificate-leaf hash changes, and `checkAvailability()`/`scripts/keychain-preflight.swift` will correctly report `interactionRequired` (or the app's "Start Listening" will be disabled) until one interactive `KeychainStore.load()` — e.g. opening Settings once — re-establishes trust for the new identity. That is the expected "authorize once intentionally" step; no further code change should be needed.
 
-## 9. Remaining risks
+## 9. Remaining risks (pass 1 — superseded, see §10)
 
 - No one-time manual authorization was required or performed in this pass — the existing setup already satisfied the unattended requirement.
 - The historical `Partitions` CDHash allowlist on the API-key item (from before the stable-identity migration) was left untouched; it is vestigial, not load-bearing, and removing it was out of scope (would require a write operation on Fred's real item for no behavioral benefit).
+
+---
+
+## 10. Audit closure (2026-09-23, pass 2)
+
+Independent review of pass 1 found the preflight didn't yet prove what it claimed. This section records the correction and its real evidence; §§1–9 above are kept for history but **§2–3's implementation details and Build A/B results are superseded by this section.**
+
+### 10.1 Why `kSecReturnData: false` was insufficient
+
+Pass 1's `checkAvailability()` requested `kSecReturnData: false` — it proved only that the item *exists*, not that its secret is *decryptable* without UI. For a generic-password item, the protected data is the secret; a query that never asks for it can succeed even when a real data-returning read would need interaction. That's exactly the failure class the feature exists to prevent: `checkAvailability() → .available → Start Listening enabled → RealtimeClient.load() (kSecReturnData: true) → UI appears → unattended run blocks`.
+
+### 10.2 Final no-UI query shape
+
+```swift
+kSecClass = kSecClassGenericPassword
+kSecAttrService = Config.keychainService
+kSecAttrAccount = Config.keychainAccount
+kSecMatchLimit = kSecMatchLimitOne
+kSecReturnData = true
+kSecUseAuthenticationUI = kSecUseAuthenticationUIFail
+```
+
+`LAContext` was dropped as the primary mechanism — Apple documents `kSecUseAuthenticationUI`/`kSecUseAuthenticationUIFail` as the SecItem no-UI control, and (§10.3) `LAContext.interactionNotAllowed` was empirically **no safer** here. The returned `Data`, when present, is read into the function only to prove decryptability and is immediately discarded — never converted to a `String`, returned, logged, or persisted.
+
+### 10.3 A real hang, found and fixed
+
+Testing the corrected query against the **installed, signed** app (`InterviewAssist --keychain-preflight`) hung indefinitely — no output, near-zero CPU, blocked in the syscall. Isolated with a small standalone binary signed with the same `Stealth Local Signing` identity:
+
+| Query | `kSecReturnData` | Result |
+|---|---|---|
+| `kSecUseAuthenticationUI: kSecUseAuthenticationUIFail` | `false` | returns instantly, `errSecSuccess` |
+| `kSecUseAuthenticationUI: kSecUseAuthenticationUIFail` | `true` | **hangs indefinitely** |
+| `LAContext.interactionNotAllowed = true` | `true` | **hangs indefinitely** (identical) |
+
+So on this machine/OS, a decrypt-attempt query with UI forbidden can hang instead of failing fast with `errSecInteractionNotAllowed`, for **either** no-UI mechanism, for a not-yet-warmed code identity. `checkAvailability()` now runs the query on a background queue and waits on it with a **hard 3-second timeout** (`KeychainStore.nonInteractiveReadTimeout`); a timeout is treated as `.interactionRequired` — the conservative reading of "no fast, definitive answer, so don't claim READY." This makes the preflight itself unconditionally prompt-returning, regardless of what the underlying OS call does.
+
+A related regression, found and fixed during the same investigation: running `checkAvailability()` **synchronously on the main thread** at `AppCoordinator` construction (needed to make the 3-second-worst-case timeout safe) was found to break window presentation for the rest of the app's life (Settings/History/Active Interview windows silently failed to open). `keychainAvailability` now starts at the safe placeholder `.missing`, and `refreshKeyState()`/`start()` update it asynchronously off the main actor.
+
+### 10.4 Authoritative caller identity
+
+The standalone `scripts/keychain-preflight.swift` (pass 1) ran under the `swift` interpreter's own code identity, not `com.stealth.app` — Keychain ACL decisions are caller-identity dependent, so it couldn't be authoritative evidence for the real app. It's replaced by:
+
+- `--keychain-preflight`: gated in `AppMain.main()` (a new `@main` enum in `StealthApp.swift`, ahead of `StealthApp.main()`'s SwiftUI/AppKit bootstrap), calling `KeychainStore.checkAvailability()` directly and exiting — never creates the overlay, registers hotkeys, starts audio/Realtime, or touches session/Matrix/Pack data.
+- `--keychain-authorize`: same gating, calling `KeychainStore.authorizeExisting()` (§10.6).
+- `scripts/keychain-preflight.sh`: a thin wrapper that `exec`s `/Applications/InterviewAssist.app/Contents/MacOS/InterviewAssist --keychain-preflight`, for callers that want a stable script path.
+
+### 10.5 Final status mapping
+
+```swift
+enum KeychainAvailability {
+    case available
+    case missing
+    case interactionRequired  // errSecInteractionNotAllowed, or a checkAvailability() timeout
+    case accessDenied         // errSecAuthFailed — access actively refused, not merely UI-blocked
+    case otherError(OSStatus)
+}
+```
+
+`errSecAuthFailed` is no longer folded into `interactionRequired`; nothing in the app or docs claims a retry will resolve `accessDenied`.
+
+### 10.6 One-time authorization UI flow
+
+Settings now shows an **"Authorize Existing Key…"** button whenever `keychainAvailability` is `.interactionRequired` or `.accessDenied`. It calls `AppCoordinator.authorizeExistingKeyAsync()` → `KeychainStore.authorizeExisting()`: one normal interactive-capable read (never inspects/displays the key) followed by a non-interactive re-check; the button shows "Authorizing…" until that completes and only then reports success. Opening Settings by itself does nothing — pass 1's docs incorrectly implied it would.
+
+**Empirical, important finding:** a fresh rebuild's new CDHash reports `interactionRequired` from `checkAvailability()` even though the underlying access is not actually blocked. One `authorizeExisting()` call "warms" it — in every test this session it completed with **no visible dialog**, but took on the order of 10–25 seconds (not instant). Because that latency (and the theoretical possibility of a real dialog on a genuinely cold identity) makes it unsuitable as an automatic fallback inside the safe, fast preflight, it stays a separate, explicitly-named, deliberately-invoked step (`--keychain-authorize` / the Settings button) rather than something `checkAvailability()` or `--keychain-preflight` ever does on their own.
+
+### 10.7 save() failure handling
+
+`KeychainStore.save(_:)` now returns `KeychainSaveResult` (`.success` / `.failure(OSStatus)`) instead of `Void`. `SettingsView`'s "Save Key" button shows "Saved ✓" only on `.success`; on `.failure` it shows a non-secret error message (`"Couldn't save the key (Keychain error <status>). Try again."`) and preserves the entered text so Fred doesn't retype it.
+
+### 10.8 Build A result
+
+```text
+./run.sh → v0.1.0 (20260923.1525)
+designated requirement: identifier "com.stealth.app" and certificate leaf = H"f37da01f92b733f5e68ab7a0cf45f90035d26f07"
+InterviewAssist --keychain-preflight → KEYCHAIN_INTERACTION_REQUIRED (exit 2)   # fresh CDHash, accurate per §10.3/§10.6
+[Settings → Authorize Existing Key…, no visible dialog]
+InterviewAssist --keychain-preflight → KEYCHAIN_READY (exit 0, 0.02s)
+```
+
+### 10.9 Build B result
+
+```text
+./run.sh → v0.1.0 (20260923.1528)   # different CFBundleVersion, different CDHash
+designated requirement: identical to Build A
+InterviewAssist --keychain-preflight → KEYCHAIN_INTERACTION_REQUIRED (exit 2)   # new CDHash needs its own warm-up
+InterviewAssist --keychain-authorize → KEYCHAIN_READY (exit 0, ~23s, no visible dialog)
+InterviewAssist --keychain-preflight → KEYCHAIN_READY (exit 0, 0.02s)
+```
+
+**Designated requirement: identical across Build A and Build B**, as in pass 1. **No dialog was visible to Fred at any point** — every command ran unattended via shell. The honest characterization: `--keychain-preflight` alone is not READY on a truly fresh build (accurately, per §10.1's whole point); one `--keychain-authorize` call, silent and non-interactive in every observed case this session, closes the gap. A fully automated pipeline should run preflight → (if not `available`) authorize → preflight, not assume the bare preflight alone is always `READY` immediately after a rebuild.
+
+### 10.10 Realtime SAP smoke result
+
+After Build B's authorize step, with no further interaction: started listening, spoke "What ERP systems have you used? What about SAP?", pressed ⌥Space, stopped, read the archived session.
+
+```text
+source: preparedPack, item: Q14
+A: "My main ERP experience is with Pronto Xi and IFS… I haven't used SAP directly. I understand the core ERP and supply chain concepts…"
+```
+
+Realtime connected via the Keychain-backed key, no Keychain UI, answer completed, SAP boundary correct, zero key material in logs (`grep -c "sk-" stealth.log` → 0). **PASS**, equivalent to the pass-1 result.
+
+### 10.11 Full regression / build gates (pass 2)
+
+```bash
+xcodebuild … -configuration Debug … test
+```
+→ **618 tests, 0 failures**, exit 0. xcresult: `/tmp/InterviewAssist-keychain-audit-closure-tests.xcresult`
+
+```bash
+xcodebuild … -configuration Release … build
+```
+→ **BUILD SUCCEEDED**, exit 0.
+
+### 10.12 Security audit (pass 2)
+
+No API key committed, printed by the CLI preflight, in stdout/stderr/committed logs, in a new `.env`, in `argv`, or in `UserDefaults`. No allow-all ACL applied to the API-key item (the repo's only `-A` usage remains scoped to the signing private key, unchanged from §1/§7). The real API-key item was never deleted or recreated. The stable signing identity is unchanged.
+
+### 10.13 Remaining risks (current)
+
+- `--keychain-preflight` alone will correctly report `interactionRequired` on the first check after every fresh rebuild (new CDHash) — this is accurate, not a bug, and is resolved by one `--keychain-authorize` call as a controlled setup step in the automation pipeline, not automatically.
+- `--keychain-authorize`'s ~10–25s latency (never a visible dialog in testing, but not guaranteed instant or silent forever) means it should be scripted as a deliberate step with a generous timeout, not assumed instant.
+- The historical `Partitions` CDHash allowlist noted in §1 remains untouched and vestigial.

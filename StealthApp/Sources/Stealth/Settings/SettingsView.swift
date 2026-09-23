@@ -6,6 +6,8 @@ struct SettingsView: View {
     @ObservedObject var hotkeys: HotkeyStore
     @State private var apiKeyField: String = ""
     @State private var savedFlash = false
+    @State private var saveError: String?
+    @State private var authorizing = false
 
     init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
@@ -28,19 +30,24 @@ struct SettingsView: View {
                     .font(.subheadline.weight(.semibold))
                 SecureField("sk-…", text: $apiKeyField)
                     .textFieldStyle(.roundedBorder)
-                Text(coordinator.hasAPIKey
-                     ? "A key is stored in your macOS Keychain."
-                     : "No key stored yet. Required to connect.")
+                Text(coordinator.keychainAvailability.userMessage)
                     .font(.caption)
                     .foregroundStyle(coordinator.hasAPIKey ? .green : .secondary)
                 HStack {
                     Button("Save Key") {
                         let trimmed = apiKeyField.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !trimmed.isEmpty else { return }
-                        KeychainStore.save(trimmed)
-                        apiKeyField = ""
+                        switch KeychainStore.save(trimmed) {
+                        case .success:
+                            apiKeyField = ""
+                            saveError = nil
+                            savedFlash = true
+                        case .failure(let status):
+                            // Preserve the entered key so Fred doesn't have to retype it.
+                            saveError = "Couldn't save the key (Keychain error \(status)). Try again."
+                            savedFlash = false
+                        }
                         coordinator.refreshKeyState()
-                        savedFlash = true
                     }
                     .keyboardShortcut(.defaultAction)
 
@@ -53,6 +60,22 @@ struct SettingsView: View {
                     if savedFlash {
                         Text("Saved ✓").font(.caption).foregroundStyle(.green)
                     }
+                }
+                if let saveError {
+                    Text(saveError).font(.caption).foregroundStyle(.red)
+                }
+
+                if coordinator.keychainAvailability == .interactionRequired
+                    || coordinator.keychainAvailability == .accessDenied {
+                    Button(authorizing ? "Authorizing…" : "Authorize Existing Key…") {
+                        authorizing = true
+                        Task {
+                            await coordinator.authorizeExistingKeyAsync()
+                            authorizing = false
+                        }
+                    }
+                    .disabled(authorizing)
+                    .help("Performs one interactive Keychain read to re-authorize the existing key for this build — never displays it.")
                 }
             }
 
