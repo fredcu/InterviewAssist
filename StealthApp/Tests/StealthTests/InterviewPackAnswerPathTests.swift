@@ -1,8 +1,9 @@
 import XCTest
 @testable import Stealth
 
-/// Pure pieces of the Pack-First answer path: pack prompt, AI-reference prompt, boundary-only
-/// Matrix guard, and the PACK_MISS fallback decision.
+/// Pure pieces of the Pack-First answer path: pack prompt and the boundary-only Matrix guard.
+/// PACK_MISS always falls through to the normal VERIFIED Matrix path (no separate fallback
+/// decision) — see `InterviewPackCoordinatorTests` for the coordinator-level truth-safety proof.
 final class InterviewPackAnswerPathTests: XCTestCase {
     private static let pack: InterviewPack = {
         InterviewPackParser.parse(Data(InterviewPackRetrievalFixture.markdown.utf8), sourceFileName: "p.md").pack!
@@ -81,23 +82,6 @@ final class InterviewPackAnswerPathTests: XCTestCase {
         ))
     }
 
-    // MARK: - AI reference prompt
-
-    func testAIReferencePromptIsBoundaryAndRoleOnly() {
-        let request = builder.buildAIReferenceRequest(
-            question: question("Tell me about a time you organised a charity event."),
-            route: route, company: "Example Rail", roleTitle: "Warehouse Manager TFLE",
-            boundaries: ["Do not claim rail industry experience.", "Do not claim rail industry experience.", "No hands-on SAP experience."]
-        )
-        XCTAssertTrue(request.instructions.contains("private sample for adaptation, not Fred's verified history"))
-        XCTAssertTrue(request.instructions.contains("do not mention that it is a sample"))
-        XCTAssertTrue(request.inputText.contains("TARGET ROLE — JOB-SIDE CONTEXT, NOT PERSONAL EVIDENCE\nCompany: Example Rail\nRole: Warehouse Manager TFLE"))
-        XCTAssertTrue(request.inputText.contains("BOUNDARIES — ALWAYS OVERRIDE\n- Do not claim rail industry experience.\n- No hands-on SAP experience."), "boundaries de-duplicated")
-        for section in ["VERIFIED EVIDENCE", "PREPARED ANSWER", "CANDIDATE", "PREVIOUS SPOKEN ANSWER"] {
-            XCTAssertFalse(request.inputText.contains(section), section)
-        }
-    }
-
     // MARK: - Boundary-only guard
 
     func testBoundaryGuardReturnsOnlyHardBoundaryLines() {
@@ -115,48 +99,7 @@ final class InterviewPackAnswerPathTests: XCTestCase {
         XCTAssertEqual(retriever.boundaryGuard(for: "Tell me about a challenge you faced.").itemIDs, [])
     }
 
-    // MARK: - PACK_MISS fallback decision
-
-    func testMissFallbackNeedsARealVerifiedExampleForPersonalHistory() {
-        let candidate = RetrievedExampleCandidate(itemID: "x", title: "X", category: "c", evidence: ["e"], outcomes: [], boundaries: [], bridges: [])
-        func retrieved(_ origin: RetrievalOrigin, primary: String? = nil, precise: Bool = false, candidates: [RetrievedExampleCandidate] = []) -> RetrievedKnowledge {
-            RetrievedKnowledge(itemIDs: [], evidence: [], outcomes: [], boundaries: [], bridges: [], primaryBehaviouralItemID: primary,
-                               exampleCandidates: candidates,
-                               provenance: RetrievalProvenance(origin: origin, hasPreciseVerifiedMatch: precise))
-        }
-        let behavioural = QuestionRoute(primary: .behavioural)
-        let personal = QuestionRoute(primary: .personalExperience)
-
-        XCTAssertEqual(InterviewPackMissFallback.decide(route: behavioural, retrieved: retrieved(.selected, primary: "erp.stocktake-p0")), .verified)
-        XCTAssertEqual(InterviewPackMissFallback.decide(route: behavioural, retrieved: retrieved(.selected, candidates: [candidate])), .verified)
-        XCTAssertEqual(InterviewPackMissFallback.decide(route: personal, retrieved: retrieved(.selected, precise: true)), .verified)
-        XCTAssertEqual(InterviewPackMissFallback.decide(route: personal, retrieved: retrieved(.reusedPrevious)), .verified)
-
-        XCTAssertEqual(InterviewPackMissFallback.decide(route: behavioural, retrieved: retrieved(.groupedBehaviouralFallback, candidates: [candidate])), .aiReferenceUnverified)
-        XCTAssertEqual(InterviewPackMissFallback.decide(route: personal, retrieved: retrieved(.groupedPersonalFallback, candidates: [candidate])), .aiReferenceUnverified)
-        XCTAssertEqual(InterviewPackMissFallback.decide(route: personal, retrieved: retrieved(.profileFallback)), .aiReferenceUnverified)
-        XCTAssertEqual(InterviewPackMissFallback.decide(route: behavioural, retrieved: retrieved(.selected)), .aiReferenceUnverified)
-
-        for route in [QuestionRoute(primary: .scenario), QuestionRoute(primary: .hypothetical), QuestionRoute(primary: .factualBackground),
-                      QuestionRoute(primary: .gapBridge), QuestionRoute(primary: .openEnded)] {
-            XCTAssertEqual(InterviewPackMissFallback.decide(route: route, retrieved: retrieved(.profileFallback)), .verified, "\(route.primary)")
-        }
-    }
-
     // MARK: - Phase 3.1
-
-    func testExplicitBoundaryOrGapBridgeNeverGetsFictionalStory() {
-        func retrieved(boundaryTrigger: Bool) -> RetrievedKnowledge {
-            RetrievedKnowledge(itemIDs: [], evidence: [], outcomes: [], boundaries: [], bridges: [],
-                               provenance: RetrievalProvenance(origin: .selected, hasPreciseVerifiedMatch: false, hasExplicitBoundaryTrigger: boundaryTrigger))
-        }
-        XCTAssertEqual(InterviewPackMissFallback.decide(route: QuestionRoute(primary: .behavioural), retrieved: retrieved(boundaryTrigger: true)), .verified)
-        XCTAssertEqual(InterviewPackMissFallback.decide(route: QuestionRoute(primary: .personalExperience), retrieved: retrieved(boundaryTrigger: true)), .verified)
-        XCTAssertEqual(InterviewPackMissFallback.decide(route: QuestionRoute(primary: .behavioural, secondary: [.gapBridge]), retrieved: retrieved(boundaryTrigger: false)), .verified)
-        XCTAssertEqual(InterviewPackMissFallback.decide(route: QuestionRoute(primary: .gapBridge), retrieved: retrieved(boundaryTrigger: false)), .verified)
-        XCTAssertEqual(InterviewPackMissFallback.decide(route: QuestionRoute(primary: .behavioural), retrieved: retrieved(boundaryTrigger: false)), .aiReferenceUnverified,
-                       "an ordinary uncovered behavioural question still gets the sample story")
-    }
 
     func testPrimaryEvidenceResolvesByExactStoryIDOnly() throws {
         let markdown = """
@@ -218,12 +161,6 @@ final class InterviewPackAnswerPathTests: XCTestCase {
                                             audioMode: .phone, phoneMixedConversation: "You: Earlier chatter.\nYou: SAP?")
         XCTAssertTrue(pack.inputText.contains("RECENT PHONE / MIXED CONVERSATION\n---\nYou: Earlier chatter.\nYou: SAP?"))
         XCTAssertTrue(pack.instructions.contains("conversational routing context, never personal evidence"))
-
-        let reference = builder.buildAIReferenceRequest(question: question("Tell me about a time you painted a fence."), route: route,
-                                                        company: nil, roleTitle: nil, boundaries: [],
-                                                        audioMode: .phone, phoneMixedConversation: "You: mixed")
-        XCTAssertTrue(reference.inputText.contains("RECENT PHONE / MIXED CONVERSATION\n---\nYou: mixed"))
-        XCTAssertTrue(reference.instructions.contains("conversational routing context, never personal evidence"))
 
         let standard = builder.buildPackRequest(question: question("SAP?"), route: route, context: ctx)
         XCTAssertFalse(standard.inputText.contains("RECENT PHONE"))

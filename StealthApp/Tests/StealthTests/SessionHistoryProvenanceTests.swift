@@ -51,6 +51,26 @@ final class SessionRecordDecodeTests: XCTestCase {
         XCTAssertEqual(decoded.lines.count, 1)
     }
 
+    /// UAT hotfix 1.2 §3/§9: old sessions persisted before the P0 fix may still contain
+    /// `"source": "aiReferenceUnverified"` — that must keep decoding for History, even though no
+    /// new coordinator Live path ever produces it again.
+    func testOldPersistedAIReferenceUnverifiedSuggestionStillDecodes() throws {
+        let legacyJSON = """
+        {
+            "id": "\(UUID().uuidString)",
+            "at": "2026-09-20T10:00:30Z",
+            "mode": "reply",
+            "source": "aiReferenceUnverified",
+            "interviewerQuestion": "Tell me about a time you painted a fence purple during an unexpected hailstorm.",
+            "answer": "A modest sample story.",
+            "packItemID": null
+        }
+        """
+        let decoded = try makeDecoder().decode(SessionSuggestionRecord.self, from: Data(legacyJSON.utf8))
+        XCTAssertEqual(decoded.source, .aiReferenceUnverified)
+        XCTAssertEqual(decoded.source.label, "AI REFERENCE — UNVERIFIED")
+    }
+
     func testNewSessionJSONRemainsDeterministicallyValid() throws {
         let record = SessionRecord(startedAt: Date(timeIntervalSince1970: 1_800_000_000), endedAt: Date(timeIntervalSince1970: 1_800_000_500), lines: [])
         let data = try makeEncoder().encode(record)
@@ -226,11 +246,14 @@ final class AppCoordinatorSessionProvenanceTests: XCTestCase {
         XCTAssertNil(record.packItemID)
     }
 
-    func testPackMissAIReferenceRecordsAIReferenceUnverifiedSource() throws {
+    /// P0 truth safety: a personal-history PACK_MISS with no usable verified example still
+    /// records as `matrixFallback` — no new session record is ever archived as `aiReferenceUnverified`.
+    func testPackMissWithoutVerifiedExampleRecordsMatrixFallbackSource() throws {
         ask("Tell me about a time you painted a fence purple during an unexpected hailstorm.")
-        complete("A modest sample story.")
+        complete("A grounded, gap-safe answer.")
         let record = try XCTUnwrap(coordinator.debugSessionSuggestions.last)
-        XCTAssertEqual(record.source, .aiReferenceUnverified)
+        XCTAssertEqual(record.source, .matrixFallback)
+        XCTAssertNil(record.packItemID)
     }
 
     func testNoActivePackLegacyReplyRecordsLegacyOrGeneralSource() throws {

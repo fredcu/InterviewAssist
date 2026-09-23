@@ -45,35 +45,3 @@ public struct InterviewPackPromptContext: Sendable, Equatable {
         if candidate.kind == .followUp && followUp == nil { return nil }
     }
 }
-
-/// What a PACK_MISS falls back to. Decided from the existing VERIFIED Matrix retrieval — no new search.
-public enum InterviewPackMissFallback: String, Sendable, Equatable {
-    /// The existing Matrix path answers (verified example, or professional/general reasoning).
-    case verified
-    /// The turn asks for Fred's own past experience and the Matrix has no usable real example:
-    /// a private, clearly-badged sample story he can adapt.
-    case aiReferenceUnverified
-
-    public static func decide(route: QuestionRoute, retrieved: RetrievedKnowledge) -> Self {
-        guard route.primary == .behavioural || route.primary == .personalExperience else { return .verified }
-        // A confirmed no-direct-experience area (explicit VERIFIED boundary trigger or a named
-        // system/gap route) gets the boundary-safe bridge answer, never a fictional past event.
-        if retrieved.provenance.hasExplicitBoundaryTrigger || route.primary == .gapBridge || route.secondary.contains(.gapBridge) {
-            return .verified
-        }
-        return hasUsableVerifiedExample(retrieved) ? .verified : .aiReferenceUnverified
-    }
-
-    /// A real event-level match: a selected behavioural primary, a precise verified match,
-    /// candidates from genuine lexical selection, or a continued previous verified answer.
-    /// The grouped behavioural/personal pools and the profile fallback are built only when
-    /// nothing matched, so they never count.
-    public static func hasUsableVerifiedExample(_ retrieved: RetrievedKnowledge) -> Bool {
-        if retrieved.primaryBehaviouralItemID != nil || retrieved.provenance.hasPreciseVerifiedMatch { return true }
-        switch retrieved.provenance.origin {
-        case .selected: return !retrieved.exampleCandidates.isEmpty
-        case .reusedPrevious: return true
-        case .groupedBehaviouralFallback, .groupedPersonalFallback, .profileFallback, .unknown: return false
-        }
-    }
-}

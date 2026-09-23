@@ -249,23 +249,26 @@ final class InterviewPackCoordinatorTests: XCTestCase {
         XCTAssertTrue(request.retrievedItemIDs.contains("profile.core"))
     }
 
-    func testMissWithoutUsableVerifiedExampleUsesAIReference() throws {
+    /// P0 truth safety: PACK_MISS with no usable verified example never invents a first-person
+    /// past sample — it answers from the normal VERIFIED Matrix / professional-reasoning path,
+    /// and that path stays eligible for background Unverified Reference preparation.
+    func testMissWithoutUsableVerifiedExampleUsesMatrixFallbackNotFiction() throws {
         let request = try XCTUnwrap(ask("Tell me about a time you painted a fence purple during an unexpected hailstorm."))
-        XCTAssertEqual(coordinator.suggestion.source, .aiReferenceUnverified)
-        XCTAssertEqual(coordinator.suggestion.source.badge, "AI REFERENCE — UNVERIFIED")
-        XCTAssertTrue(request.instructions.contains("private sample for adaptation"))
-        XCTAssertTrue(request.inputText.contains("- Do not claim rail industry experience."), "pack boundaries override the sample")
-        for section in ["VERIFIED EVIDENCE", "CANDIDATE", "PREPARED ANSWER"] {
-            XCTAssertFalse(request.inputText.contains(section), section)
-        }
-        XCTAssertFalse(coordinator.debugHasPendingReferenceContext, "no post-success Reference generation for an AI reference")
+        XCTAssertEqual(coordinator.suggestion.source, .matrixFallback)
+        XCTAssertNil(coordinator.suggestion.source.badge)
+        XCTAssertFalse(request.instructions.contains("private sample"))
+        XCTAssertFalse(request.inputText.contains("PREPARED ANSWER"))
+        XCTAssertTrue(coordinator.debugHasPendingReferenceContext, "personal-history miss remains eligible for background Reference preparation")
     }
 
-    func testAIReferenceRoleContextComesFromPack() throws {
-        let request = try XCTUnwrap(ask("Tell me about a time you painted a fence purple during an unexpected hailstorm."))
-        XCTAssertEqual(coordinator.suggestion.source, .aiReferenceUnverified)
-        XCTAssertTrue(request.inputText.contains("Company: Example Rail"), "role context comes from the active Pack")
-        XCTAssertTrue(request.inputText.contains("Role: Warehouse Manager TFLE"), "role context comes from the active Pack")
+    func testMatrixFallbackPersonalMissAllowsBackgroundReferenceGeneration() async throws {
+        generator.setResult(.success(ReferenceGeneratedContent(title: "Title", referenceAnswer: "Answer")))
+        ask("Tell me about a time you painted a fence purple during an unexpected hailstorm.")
+        XCTAssertTrue(coordinator.debugHasPendingReferenceContext)
+        complete("I once helped a small team finish a job in bad weather.")
+        _ = await coordinator.debugReferenceTask?.result
+        await Task.yield()
+        XCTAssertEqual(generator.generateCallCount, 1, "matrixFallback success starts background Reference generation")
     }
 
     func testScenarioMissUsesProfessionalAnswerNotFictionalStory() throws {
@@ -285,33 +288,27 @@ final class InterviewPackCoordinatorTests: XCTestCase {
         XCTAssertNil(coordinator.debugPackState.currentFamily)
     }
 
-    // MARK: - AI reference safety
+    // MARK: - Matrix fallback safety (formerly AI reference safety)
 
-    func testAIReferenceStaysUnsavedUnbadgedInCopyAndIsClearedByNextReply() async throws {
-        let knowledgeBefore = knowledge.items
+    func testMatrixFallbackPersonalMissStaysUnbadgedAndIsClearedByNextReply() async throws {
         let packBefore = try XCTUnwrap(packs.activePack())
 
         ask("Tell me about a time you painted a fence purple during an unexpected hailstorm.")
         complete("I once helped a small team finish a job in bad weather.")
         XCTAssertEqual(coordinator.suggestion.text, "I once helped a small team finish a job in bad weather.", "answer body has no warning boilerplate")
-        XCTAssertFalse(coordinator.suggestion.text.contains("UNVERIFIED"), "Copy copies suggestion.text only")
-        XCTAssertEqual(coordinator.suggestion.source, .aiReferenceUnverified)
+        XCTAssertFalse(coordinator.suggestion.text.contains("UNVERIFIED"))
+        XCTAssertEqual(coordinator.suggestion.source, .matrixFallback)
+        XCTAssertNil(coordinator.suggestion.source.badge)
 
         await Task.yield()
-        XCTAssertEqual(generator.generateCallCount, 0)
-        XCTAssertNil(coordinator.debugActiveReferenceJobID)
-        XCTAssertEqual(coordinator.referencePresentation, .idle)
-        XCTAssertTrue(references.references.isEmpty)
-        XCTAssertEqual(knowledge.items, knowledgeBefore)
         XCTAssertEqual(packs.activePack(), packBefore)
-        XCTAssertNil(coordinator.debugPreviousRetrievalContext, "a sample story never becomes next-turn context")
 
         ask("SAP?")
         XCTAssertEqual(coordinator.suggestion.source, .preparedPack)
         XCTAssertNil(coordinator.suggestion.source.badge)
     }
 
-    func testBadgeNeverLeaksToRecapFollowUpModeOrError() throws {
+    func testSourceNeverLeaksToRecapFollowUpModeOrError() throws {
         ask("Tell me about a time you painted a fence purple during an unexpected hailstorm.")
         complete()
         coordinator.requestSuggestion(mode: .recap)
@@ -319,7 +316,7 @@ final class InterviewPackCoordinatorTests: XCTestCase {
         coordinator.debugSimulateSuggestionDone()
 
         ask("Tell me about a time you painted a boat purple during an unexpected hailstorm.")
-        XCTAssertEqual(coordinator.suggestion.source, .aiReferenceUnverified)
+        XCTAssertEqual(coordinator.suggestion.source, .matrixFallback)
         coordinator.debugSimulateSuggestionError("dropped")
         XCTAssertEqual(coordinator.suggestion.source, .none)
     }
@@ -437,17 +434,6 @@ final class InterviewPackCoordinatorTests: XCTestCase {
         }
     }
 
-    func testStandardAIReferencePromptCarriesNoRollingTranscript() throws {
-        seedPriorConversationSentinel()
-        let request = try XCTUnwrap(ask("Tell me about a time you painted a fence purple during an unexpected hailstorm."))
-        XCTAssertEqual(coordinator.suggestion.source, .aiReferenceUnverified)
-        XCTAssertTrue(request.inputText.contains("CURRENT INTERVIEWER TURN\n---\nTell me about a time you painted a fence purple during an unexpected hailstorm."))
-        XCTAssertTrue(request.inputText.contains("Company: Example Rail\nRole: Warehouse Manager TFLE"))
-        XCTAssertTrue(request.inputText.contains("- Do not claim rail industry experience."))
-        XCTAssertFalse(request.inputText.contains("RECENT CONVERSATION CONTEXT"))
-        XCTAssertFalse(request.inputText.contains("SENTINEL"))
-    }
-
     func testPhoneModePackHitKeepsMixedConversation() throws {
         coordinator.isRunning = false
         coordinator.setAudioMode(.phone)
@@ -489,5 +475,31 @@ final class InterviewPackCoordinatorTests: XCTestCase {
         await coordinator.stop()
         XCTAssertNil(coordinator.debugPackState.currentFamily)
         XCTAssertNil(coordinator.debugPendingPackState)
+    }
+
+    // MARK: - UAT hotfix 1.2: Sydney Trains career-paraphrase group (§11)
+
+    /// Structural proof for the installed-app 1A–1J UAT wording: whatever route a broad
+    /// career-summary paraphrase gets, no route may unlock `aiReferenceUnverified`.
+    func testSydneyTrainsCareerParaphrasesNeverUnlockFictionalHistory() throws {
+        let wordings = [
+            "Hi Fred, thanks for joining us today. To start with, could you tell me a little bit about yourself and walk me through your background?",
+            "Could you give us an overview of your career so far, and highlight the experience that you think is most relevant to this position?",
+            "Fred, before we get into the detailed questions, can you briefly talk us through your experience and what you've been doing in your recent roles?",
+            "Can you start by giving us a bit of background about yourself professionally?",
+            "Could you give us an overview of your career so far?",
+            "Could you briefly introduce yourself and explain which parts of your experience are most relevant to this role?",
+            "Can you talk us through what you've been doing in your most recent roles?",
+            "Before we move into the formal questions, could you give the panel a quick summary of your professional experience?",
+            "Could you give us a quick summary of your professional experience?",
+            "Could you briefly describe your career history and the main areas you've worked in?",
+        ]
+        for wording in wordings {
+            let request = try XCTUnwrap(ask(wording), wording)
+            XCTAssertNotEqual(coordinator.suggestion.source, .aiReferenceUnverified, wording)
+            XCTAssertNil(coordinator.suggestion.source.badge, wording)
+            XCTAssertFalse(request.instructions.contains("private sample"), wording)
+            coordinator.debugSimulateSuggestionError("reset")
+        }
     }
 }

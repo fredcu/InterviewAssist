@@ -820,28 +820,9 @@ final class AppCoordinator: ObservableObject {
             isSafeMode = false
         }
 
-        // PACK_MISS on a personal-history question with no usable verified example: a
-        // clearly-badged sample story instead of a gap-safe non-answer. Never saved anywhere.
-        if let miss = packMiss, InterviewPackMissFallback.decide(route: route, retrieved: retrieved) == .aiReferenceUnverified {
-            let request = promptBuilder.buildAIReferenceRequest(
-                question: assembledForRouting,
-                route: route,
-                company: miss.pack.company,
-                roleTitle: miss.pack.roleTitle,
-                boundaries: miss.pack.globalBoundaries + miss.guardBoundaries + retrieved.hardBoundaries,
-                tone: tone,
-                audioMode: audioMode,
-                phoneMixedConversation: phoneMixedConversation?.text
-            )
-            pendingReferenceContext = nil
-            pendingRetrievalDisposition = .clearPreviousOnSuccess
-            InterviewDiagnostics.logQuestionRouted(route: route)
-            InterviewDiagnostics.logPackAnswer(packID: miss.pack.id.uuidString, decision: InterviewPackDecision.miss.rawValue,
-                                               itemID: nil, source: SuggestionSource.aiReferenceUnverified.rawValue, matrixFallback: true)
-            sendReply(request, marker: marker, source: .aiReferenceUnverified, interviewerQuestion: assembledForRouting.text)
-            return
-        }
-
+        // PACK_MISS always continues through the normal VERIFIED Matrix / professional-reasoning
+        // path below (source=matrixFallback) — no route classification may unlock a fictional
+        // first-person past sample as a primary Live answer.
         let request = promptBuilder.buildRequest(
             question: assembledForRouting,
             route: route,
