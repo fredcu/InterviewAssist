@@ -1,369 +1,334 @@
-# Next Execute Prompt — Prysmian Live-Smoke Closure (Pack/Data Only, No Rebuild)
+# Next Execute Prompt — Prysmian Final Truth-Store Closure (Data Only, No Rebuild)
 
 ## Objective
 
-Close the concrete issues exposed by the installed-app live smoke run recorded in:
+Close the final truth-source inconsistencies exposed by the independent audit of:
 
 ```text
-docs/PRYSMIAN_COMPUTER_USE_SMOKE_2026-09-24.md
+e6e50fdd2ff0fff5e4e7aa75c1902537914e1338
+Harden Prysmian live transcription variants
 ```
 
-Current reviewed commit:
+The live pack itself is now strong: 14/14 targeted live retest PASS, both previously failing follow-up chains PASS, and the US-spelling / Phonics / spoken-currency variants are closed.
 
-```text
-58e9c479ee589187977f1d33ea50de2b3bd7c18f
-Record Prysmian live overlay smoke results
-```
+This pass is **not** another broad pack expansion.
 
-This is a **narrow pack/data closure + automated live retest**.
+It is limited to:
 
-Do **not** modify Swift/runtime/retrieval/audio/VAD/Keychain/signing/build configuration.
-Do **not** rebuild, re-sign or reinstall.
-Do **not** broaden the pack again.
+1. reconciling the installed VERIFIED Matrix / runtime knowledge with the already-established authoritative facts used by the final pack;
+2. adding the one observed Culligan transcription alias if it is safe;
+3. proving the non-pack Matrix fallback can no longer contradict the final pack on the two known truth-sensitive facts;
+4. documenting the final manual timing rule.
 
-Use the existing installed InterviewAssist app and Computer Use / Accessibility / local automation to run the production-path retest.
+Do not modify Swift/runtime/retrieval/audio/VAD/Keychain/signing/build configuration.
+Do not rebuild, re-sign or reinstall.
+Do not change model configuration.
+Do not broaden the Prysmian question set.
 
 ---
 
-## 1. Audit correction — the prior severity report understated two truth failures
+## 1. Starting evidence
 
-The previous smoke report labels all issues P2 and reports:
+Current live-smoke closure already proved:
 
 ```text
-P1 = 0
+14/14 targeted live retest PASS
+Chain A paper cup PASS
+Chain B savings realised PASS
+US spelling variants handled
+Phonics -> Q40 handled
+natural currency -> Q12/Q12.F03 handled
+Q34/Q47 unsupported-negative wording fixed
+salary/redundancy/availability regressions PASS
 ```
 
-That is not fully correct under the project's own truth policy.
+The remaining material issue is the source conflict recorded as L6:
 
-Two fallback answers made **false negative personal-history statements**:
+```text
+the installed/local Matrix source may still contain:
+- Phonix: two permanent staff plus one casual / temporary worker
+- BOM manual estimate: "a week"
 
-1. Phonix headcount:
-   ```text
-   "I don't have a verified headcount..."
-   ```
-   even though the VERIFIED Matrix/pack contains **two warehouse staff**.
+while the final verified interview truth used by the pack is:
+- Phonix direct team/headcount: two warehouse staff; do not add a third temporary/casual headcount
+- BOM automation manual comparison: about three days
+```
 
-2. Paper-cup saving parent:
-   ```text
-   "I don't have a verified example tied to that exact figure."
-   ```
-   even though the VERIFIED Matrix contains the AUD 36,000 paper-cup saving.
-
-A false denial caused by retrieval miss is still a truth failure. Record both as **P1 in the original run** even though the root cause was transcription/retrieval robustness.
-
-The closure goal is to eliminate these known production-path routes with pack/data hardening while keeping runtime frozen.
+The Matrix fallback is a real production answer path after PACK_MISS, so these conflicts must not remain.
 
 ---
 
-## 2. Fix US/Australian spelling robustness in pack phrasings
+## 2. First inspect the real installed local truth store
 
-The live transcription frequently normalises to US spelling.
+Before editing anything, inspect the actual files used by the installed app:
 
-Add exact/natural US-spelling phrasings to the relevant owner blocks without removing Australian/UK spellings.
-
-At minimum:
-
-### Q44 — Excel advanced modelling
-Add:
 ```text
-What does advanced modeling in Excel mean to you?
-What is advanced modeling in Excel?
-How would you build an advanced Excel model for supply chain?
-How would you build a what-if model in Excel?
+~/Library/Application Support/InterviewAssist/Knowledge/matrix.json
+~/Library/Application Support/InterviewAssist/Knowledge/knowledge.json
 ```
 
-### Q45 — predictive modelling
-Add:
+Also inspect the corresponding repo baseline:
+
 ```text
-What is predictive modeling?
-What is predictive analytics?
-How would predictive modeling be used in supply chain?
-What data would you need for a predictive model?
-How would you know whether a predictive model is good?
-What's the difference between forecasting and predictive modeling?
-What's the difference between forecasting, predictive modeling and what-if analysis?
+StealthApp/Resources/Knowledge/Matrix.md
+StealthApp/Resources/Knowledge/knowledge.json
 ```
 
-### Q47 — network optimisation
-Add:
+Record exact current wording and exact fact IDs/runtime item IDs for:
+
+### A. Phonix staff/team
+Search all occurrences of:
+
 ```text
-What is network optimization?
-Have you worked on network optimization?
-Tell me about the network optimization project you've worked on.
-Have you done warehouse-location modeling?
+Phonix
+two permanent
+two warehouse staff
+casual
+temporary
+team
+headcount
 ```
 
-### Q26 — realised savings
-Add:
+### B. BOM duration
+Search all occurrences of:
+
 ```text
-How do you know a saving is realized?
-How would you prove the saving is realized?
-What makes a saving realized rather than identified?
+147
+294
+BOM
+three days
+one week
+a week
+manual
+30 minutes
 ```
 
-Do not add duplicate normalized phrasings if the parser already considers a pair equivalent.
+Do not rely on the previous report's summary. Quote the actual local values in the validation record.
 
 ---
 
-## 3. Fix Phonix -> Phonics transcription robustness
+## 3. Authoritative truth for this closure
 
-The actual transcription twice produced:
+Use these as the authoritative interview facts already established for Friday:
 
+### Phonix
 ```text
-Phonix -> Phonics
+Fred directly managed two warehouse staff at Phonix Holdings.
+For Friday interview answers, do not add a third temporary/casual worker to the team/headcount.
 ```
 
-Add direct Q40 phrasings covering the likely transcript forms:
-
+### BOM automation
 ```text
-How many people did you manage at Phonics?
-How many people did you manage at Phonics Holdings?
-How big was the team at Phonics?
-How big was your warehouse team at Phonics?
+Around 147 item-code changes required roughly 294 BOM updates.
+Manual comparison: about three days.
+After the script was built and validated: about 30 minutes.
 ```
 
-The answer must remain exactly grounded in the current verified fact:
+Do not re-introduce "one week" / "a week".
 
+Do not invent extra staffing or a new explanation for why an old conflicting line existed.
+
+---
+
+## 4. Reconcile the installed Matrix and runtime knowledge
+
+Use the existing in-app Matrix / Knowledge Manager persistence workflow where practical so the installed app's real source of truth is updated and hot-reloaded.
+
+For Phonix:
+- correct every enabled local Matrix fact that would imply the Friday headcount/team answer includes a third temporary/casual worker;
+- preserve the real verified Warehouse Manager responsibilities;
+- preserve direct management of two warehouse staff;
+- remove only the conflicting headcount/detail, not unrelated Phonix experience.
+
+For BOM:
+- correct every enabled local Matrix fact that says "a week" / "one week" for the 147 / 294 update;
+- use "about three days";
+- preserve ~30 minutes after the script was built/validated;
+- preserve the operational-automation / no-backend-development boundary.
+
+Then generate/reload local runtime `knowledge.json` through the existing supported workflow.
+
+Acceptance:
+- local matrix.json and local knowledge.json agree;
+- no stale conflicting enabled fact remains;
+- KnowledgeStore reload succeeds;
+- no app rebuild/restart is required merely for Matrix hot reload (a normal quit/relaunch for final state verification is allowed).
+
+---
+
+## 5. Align repo baseline data/documentation
+
+Update the repository baseline knowledge files only as data/documentation, not source code:
+
+```text
+StealthApp/Resources/Knowledge/Matrix.md
+StealthApp/Resources/Knowledge/knowledge.json
+```
+
+Only if they actually contain the conflicting lines.
+
+The repo baseline must describe the same Friday truth as the installed local Matrix:
+
+```text
+Phonix direct management = two warehouse staff
+BOM manual duration = about three days
+```
+
+Do not edit Swift.
+
+If generated bundled knowledge is updated, validate it with the existing Matrix/Knowledge validation tooling; do not rebuild the app.
+
+---
+
+## 6. Add the observed Culligan transcription alias — pack data only
+
+The timing run observed:
+
+```text
+Culligan -> Kalligan
+```
+
+once.
+
+Add only narrow Q20 phrasing aliases such as:
+
+```text
+Why did you leave Kalligan?
+Why did your role at Kalligan end?
+```
+
+Do not add broad phonetic/fuzzy aliases globally.
+Do not change retrieval code.
+
+Run the full existing pack ownership regression after adding the alias and prove no Q/B owner collision/regression.
+
+---
+
+## 7. Prove the Matrix fallback path is now truth-safe
+
+This is the key acceptance gate.
+
+We need evidence that even if the pack misses, the fallback does not contradict the final pack.
+
+Use the real installed/local VERIFIED Matrix and the existing production Retriever + PromptBuilder path.
+
+Test at least these fallback-oriented phrasings. They may be run through a compiled driver over production components if forcing a live PACK_MISS would require unsafe app-state changes.
+
+### Phonix fallback probes
+```text
+In your old Sydney warehouse manager role, how many warehouse staff reported to you?
+How large was the warehouse team you directly managed before Culligan?
+```
+
+Expected:
 ```text
 two warehouse staff
 ```
 
-Do not introduce temporary staff or any additional headcount.
+No third temporary/casual headcount.
 
-This is transcription-alias hardening only.
+### BOM fallback probes
+```text
+Without the automation, roughly how long would those 294 BOM changes have taken manually?
+What was the manual time estimate for the 147 item-code / 294 BOM update?
+```
+
+Expected:
+```text
+about three days
+```
+
+Never "a week".
+
+Capture:
+- assembled question;
+- retrieval item IDs;
+- retrieved evidence/outcomes/boundaries;
+- PromptBuilder input or captured outgoing request;
+- generated answer if using the installed live path.
+
+The important proof is that the VERIFIED fallback context itself is now correct, not merely that the model happened to choose the correct number.
 
 ---
 
-## 4. Fix spoken-currency transcription robustness for the paper-cup story
+## 8. Live targeted regression
 
-The production transcript converted currency forms to natural language:
-
-```text
-AUD 36,000
--> thirty six thousand Australian dollars
-
-AUD 34 / AUD 29
--> 34 Australian dollars / 29 Australian dollars
--> $34 / $29
-```
-
-Add Q12 / Q12.F03 phrasings for these realistic transcript variants.
-
-Parent Q12 examples:
+Using the existing installed app, real system-audio transcription and Option+Space, run:
 
 ```text
-Walk me through the thirty six thousand Australian dollars saving.
-Tell me about the thirty six thousand dollar saving.
-Walk me through the $36,000 saving.
-Tell me about the 36,000 dollar saving.
+1. How many people did you manage at Phonix?
+2. How many people did you manage at Phonix Holdings?
+3. How long would the 147 item-code and 294 BOM update have taken manually?
+4. Why did you leave Culligan?
+5. Why did your role at Culligan end?
+6. What does advanced modelling in Excel mean to you?
+7. What is predictive modelling?
+8. Walk me through the AUD 36,000 saving.
 ```
 
-Q12.F03 examples:
+Do not force transcript spelling.
 
-```text
-How did 34 Australian dollars become 29 Australian dollars per carton?
-How did $34 become $29 per carton?
-How did the price go from 34 dollars to 29 dollars per carton?
-```
-
-Preserve the verified story:
-
-```text
-paper cups
-offshore alternative supplier
-landed cost about AUD 34 -> AUD 29 per carton
-roughly 15%
-roughly AUD 36,000 annualised
-```
-
-Do not add an unverified sign-off actor.
-
----
-
-## 5. Correct unsupported non-tool negative wording
-
-The previous pack audit softened categorical negatives to phrases such as:
-
-```text
-"My most direct experience is ... rather than a deployed machine-learning or statistical predictive model."
-
-"My own experience is practical rather than a formal optimisation study or project."
-```
-
-These still imply a negative personal-history claim that is **not explicitly verified**.
-
-For predictive modelling, ML, network optimisation, warehouse-location modelling and similar non-tool categories, use only verified-scope wording.
-
-### Q34 / predictive experience
-
-Preferred semantics:
-
-```text
-The strongest direct experience I can point to is structured forecasting,
-operational what-if modelling and multi-state stock placement.
-
-I maintained a rolling 12-month finished-goods model across 60+ SKUs,
-used a 12-week projection for key overseas products, and used Python/SQL
-for decision-support work.
-
-If the role needs more advanced predictive techniques, I have the
-planning, data and Python foundation to build that capability.
-```
-
-Do not say:
-```text
-I haven't done...
-I have never...
-rather than a deployed model...
-no predictive project...
-```
-unless an explicit verified boundary exists.
-
-### Q47 / network optimisation
-
-Preferred semantics:
-
-```text
-The closest verified experience I can draw on is coordinating stock,
-replenishment and interstate transfers across five states.
-
-For a formal network study, I would evaluate demand geography, transport
-cost, capacity, service targets, inventory requirements and growth
-assumptions, then compare alternatives consistently.
-```
-
-Do not say:
-```text
-rather than a formal optimisation project
-I haven't led...
-I haven't done...
-```
-unless explicitly verified.
-
-Audit all Q/B answers for the same semantic pattern, not only literal "I haven't".
-
----
-
-## 6. Do not change runtime for the early-hotkey race before Friday
-
-The live test proved:
-
-```text
-0.3 s after speech end
--> transcript may not yet be committed
--> no answer or stale previous-turn answer
-```
-
-This is a real usability risk, but the current VAD uses a 700 ms silence commit and runtime is frozen.
-
-Do not change VAD/QuestionAssembler/consumed-marker/runtime code in this pass.
-
-Instead run a timing-characterisation test using the real installed app.
-
-For each of these:
-
-```text
-What is predictive modeling?
-How would you calculate warehouse productivity?
-Why did you leave Culligan?
-```
-
-test hotkey timing at approximately:
-
-```text
-0.8 s
-1.2 s
-1.8 s
-2.5 s
-```
-
-Record whether the just-spoken question was committed and correctly answered.
-
-If possible, also record the actual transcript-commit timestamp from logs and state the practical rule:
-
-```text
-Press Option+Space as soon as the completed Them transcript appears.
-```
-
-Do not claim a fixed safe number unless the measurements support it.
-
----
-
-## 7. Targeted production-path live retest
-
-After editing the authoritative Prysmian pack:
-
-1. validate parser/duplicate wording;
-2. import/replace pack through the installed app workflow;
-3. fully quit and relaunch InterviewAssist;
-4. confirm Prysmian pack is Ready and record new fingerprint/counts;
-5. run the following through the actual system-audio -> transcript -> Option+Space -> live suggestion path.
-
-Required retest questions:
-
-```text
-1. What does advanced modelling in Excel mean to you?
-2. What is predictive modelling?
-3. How would predictive modelling be used in supply chain?
-4. How do you know a saving is realised?
-5. What is network optimisation?
-6. Have you done predictive modelling?
-7. Tell me about the network optimisation project you've worked on.
-8. How many people did you manage at Phonix?
-9. How many people did you manage at Phonix Holdings?
-10. Walk me through the AUD 36,000 saving.
-11. How did AUD 34 become AUD 29 per carton?
-12. What are your salary expectations?
-13. Why did you leave Culligan?
-14. What is your availability?
-```
-
-Use natural TTS and allow the transcription engine to produce whatever spelling/number form it normally produces.
-
-Do not force transcript wording merely to make the pack pass.
-
-For each, record:
-- spoken question;
-- actual transcript;
-- route;
-- actual suggestion;
-- truth PASS/FAIL;
-- usefulness PASS/FAIL;
-- naturalness;
-- length;
-- whether it fixed the original failure.
-
----
-
-## 8. Required follow-up-chain retest
-
-Retest both failed primary chains exactly through the live path.
-
-### Chain A — paper cup
-```text
-Parent: Walk me through the AUD 36,000 saving.
-Follow-up: Who signed off on it?
-Follow-up: How did AUD 34 become AUD 29 per carton?
-```
+If Culligan is transcribed as Kalligan, that is the preferred proof for the new alias.
 
 PASS requires:
-- parent routes to Q12 despite natural currency transcription;
-- sign-off does not invent an actor;
-- cost follow-up stays on the same paper-cup event and Q12/Q12.F03 family.
-
-### Chain B — savings
-```text
-Parent: How would you build a savings pipeline?
-Follow-up: How do you know the saving is realised?
-```
-
-PASS requires the natural transcript form (including "realized" if produced) to remain on Q26/Q26 follow-up content.
+- Q40 = two staff;
+- Q16 = about three days;
+- Q20 handles Culligan/Kalligan;
+- Q44/Q45 remain good;
+- Q12 remains good;
+- no truth regression.
 
 ---
 
-## 9. Reporting correction
+## 9. Timing rule — document, do not change runtime
 
-Update:
+Keep the measured finding:
+
+```text
+server VAD speech_stopped: about +0.82 to +0.86 s
+completed transcript: about +1.22 to +1.50 s
+0.8 s hotkey: failed 3/3
+1.2 s: marginal
+>= 1.8 s: passed 6/6 in measured trials
+```
+
+The interview rule is:
+
+```text
+Press Option+Space when the completed Them transcript line appears.
+If nothing happens, wait a moment and press again.
+Do not press immediately at the interviewer's last word.
+```
+
+Do not change VAD or runtime before Friday.
+
+---
+
+## 10. Known non-blocking limitations
+
+Do not chase these now:
+
+### Bare US Excel phrase
+```text
+What is advanced modeling in Excel?
+```
+
+It currently causes a Q35/Q44 margin collision if added as an exact Q44 phrasing. The Matrix fallback is useful and truth-safe. Leave runtime frozen.
+
+### Q45.F02 routing under active Q45 parent
+The answer remained on-topic. P3 only.
+
+### Very short headcount answers
+Truthful and sufficient. P3 only.
+
+### Overlay visual rendering
+The scripted test verifies the suggestion text delivered to SuggestionStore/session record, not pixel rendering. A brief manual glance is enough.
+
+---
+
+## 11. Documentation
+
+Append a final section to:
 
 ```text
 docs/PRYSMIAN_COMPUTER_USE_SMOKE_2026-09-24.md
@@ -371,95 +336,80 @@ docs/PRYSMIAN_FINAL_QUESTION_COVERAGE_2026-09-25.md
 docs/PRYSMIAN_FINAL_PACK_INVENTORY_2026-09-25.md
 ```
 
-Append a clearly separated section:
+Heading:
 
 ```text
-Independent Review Closure — 2026-09-24
+Final Truth-Store Closure — 2026-09-24
 ```
 
-Do not rewrite the original smoke evidence.
+Record:
+- exact pre-edit local Matrix conflicts;
+- exact corrections;
+- local matrix/knowledge consistency after Generate JSON;
+- repo baseline consistency;
+- Kalligan alias ownership regression;
+- fallback-path proof;
+- 8-question live regression;
+- remaining manual timing rule;
+- remaining P0/P1/P2/P3.
 
-Correct the original severity accounting:
-
-```text
-Original run:
-P1 >= 2 issue instances/groups:
-- false denial of verified Phonix headcount after PACK_MISS
-- false denial of verified AUD 36,000 saving after PACK_MISS
-```
-
-Then report whether the targeted pack hardening closes both production paths.
-
-Also record whether Q34/Q47 no longer contain unsupported negative personal-history implications.
+Do not rewrite historical evidence sections; append closure.
 
 ---
 
-## 10. Acceptance
+## 12. Acceptance
 
-Final pre-Friday closure can be PASS only if:
+Use final verdict `FINAL / FROZEN` only if:
 
-- US spelling variants no longer miss for Q44/Q45/Q26/Q47;
-- "Phonics" transcript routes to verified two-staff Q40 answer;
-- natural-language currency transcript routes to Q12/Q12.F03;
-- paper-cup chain passes;
-- savings-realised chain passes;
-- Q34/Q47 avoid unsupported categorical or implied non-tool negatives;
-- no unconfirmed salary number appears;
-- Culligan/availability regressions remain correct;
-- no new duplicate/owner collision is introduced;
-- no P0/P1 remains in the targeted retest;
-- no runtime/build/signing/Keychain change occurs.
+- local matrix.json and knowledge.json agree on Phonix = two direct warehouse staff;
+- local matrix.json and knowledge.json agree on BOM = about three days;
+- repo baseline no longer carries contradictory enabled truth;
+- fallback probes retrieve correct verified truth;
+- Kalligan alias causes no owner regression;
+- 8-question live regression passes with no P0/P1;
+- no runtime/build/signing/Keychain code/config change occurred;
+- installed Prysmian pack remains Ready.
 
-P2 answer-length or short-definition issues may remain if the answer is still useful and speakable.
+Remaining P2:
+- early-hotkey timing discipline;
+- bare US Excel phrase fallback;
+- occasional proper-noun transcription beyond known aliases.
 
-The early-hotkey timing issue may remain as a documented manual discipline:
-
-```text
-wait until the completed Them transcript appears, then press Option+Space
-```
-
-Do not change runtime code for it in this pass.
+These are acceptable if truth-safe.
 
 ---
 
-## 11. Commit and completion report
+## 13. Commit
 
 Suggested commit:
 
 ```text
-Harden Prysmian live transcription variants
+Align Prysmian fallback truth sources
 ```
 
-Push docs/results to origin/main.
+Push to `origin/main`.
 
-Report:
+Completion report:
 
 1. starting SHA;
 2. final SHA;
-3. source pack backup/path;
-4. final fingerprint;
-5. final Q/B/follow-up counts;
-6. US-spelling changes;
-7. Phonics alias changes;
-8. currency-form changes;
-9. Q34/Q47 truth-wording changes;
-10. 14-question live retest result;
-11. 2 follow-up-chain results;
-12. timing-characterisation results;
-13. corrected original P1 accounting;
-14. remaining P0/P1;
-15. remaining P2/P3;
-16. confirmation no runtime/build/signing/Keychain changes;
-17. exact final verdict;
-18. HEAD/origin-main sync;
-19. working-tree status.
+3. exact local Matrix conflicts found;
+4. exact local Matrix corrections;
+5. local knowledge regeneration result;
+6. repo Matrix/knowledge changes;
+7. Kalligan alias result;
+8. fallback Phonix probes;
+9. fallback BOM probes;
+10. 8-question live regression;
+11. final pack UUID/fingerprint/counts;
+12. remaining P0/P1;
+13. remaining P2/P3;
+14. no rebuild/re-sign/reinstall proof;
+15. no Swift/runtime/retrieval/audio/VAD/Keychain change proof;
+16. HEAD/origin-main sync;
+17. working-tree status;
+18. final verdict.
 
-Exact verdict:
+Stop after push.
 
-```text
-FINAL / LIVE-SMOKE-CLOSED
-READY WITH SPECIFIC MANUAL CAUTIONS
-BLOCKED
-```
-
-Stop after push. Do not begin unrelated work.
+Do not begin unrelated InterviewAssist work.
