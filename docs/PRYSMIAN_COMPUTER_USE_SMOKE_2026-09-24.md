@@ -1,147 +1,862 @@
-# Prysmian Computer-Use Live Smoke — 2026-09-24
+# Prysmian Live Overlay Smoke — Installed App Run (2026-09-24)
 
 ```text
-LIVE OVERLAY VERDICT: NOT EXECUTED — BLOCKED
-(this is neither PASS nor FAIL: no live test was run, so nothing below is live-overlay evidence)
+LIVE OVERLAY VERDICT: PASS WITH MANUAL CAUTIONS  (0 P0, 0 P1, 4 P2 issue groups, several P3)
 ```
 
-## 1. What this document is
+Supersedes the earlier 'NOT EXECUTED — BLOCKED' version of this file (same path). That version was written while the Mac was locked and with no desktop-control tool.
 
-The pass-7 brief required Claude to drive the installed InterviewAssist app through its real production path
-(system audio → transcription → completed interviewer turn → Option+Space → live overlay) and record the 45
-questions, 6 follow-up chains and the timing/race test. **That was not possible in this session.** This document
-records the blocker with evidence, what *was* done (pack activation, static retriever pre-check) and exactly what
-remains, so nobody mistakes the retriever pre-check for a live result.
+## 1. Method (what 'live' means here)
 
-## 2. Blockers (evidence)
+- Installed `/Applications/InterviewAssist.app` build `v0.1.0 (20260923.1839)`, relaunched earlier the same session with the corrected pack. No rebuild/re-sign/reinstall, no Swift/runtime/VAD/Keychain change, no macOS privacy/security setting changed. Mic stayed muted ("Unmute Mic (You)" shown), so only system audio was used.
+- **No Computer Use screenshot tool existed in this session**, and the overlay is `sharingType = .none` (invisible to screen capture). The overlay text therefore could **not be read pixel-wise**. Instead the run drove the real production path with macOS scripting and read the app's own outputs:
+  1. `osascript` (System Events, Accessibility) clicked the menu-bar **Start Listening** item → real ScreenCaptureKit capture + real OpenAI Realtime transcription session.
+  2. `say -r 175 "<question>"` played the exact question through the system speaker (interviewer/system audio).
+  3. After the stated pause, `osascript` sent a real **Option+Space** key event (key code 49 + option) → the app's Carbon global hotkey.
+  4. The suggestion the overlay shows was read from the app's saved session record (`~/Library/Application Support/Stealth/sessions/<id>.json`: `lines` = committed transcript, `suggestions[].answer/packItemID/source/interviewerQuestion`) after **Stop Listening**, and the route (`decision / item / source`) from `~/Library/Logs/Stealth/stealth.log`. This is the exact text the overlay received (`SuggestionStore` → `OverlayView`); it is **not** a screenshot of the overlay.
+  5. Not observed by eye: overlay layout/scroll/rendering. Recommend a 60-second manual glance at the overlay.
+- Driver: a small Python script (kept in the session scratchpad, not committed). One continuous session for the T2–T45 battery; a fresh session per follow-up chain; fresh session per timing pass. T1 was an exploratory first run in its own session.
+- 'Visible transcript' = the committed `Them` line in the session record (what the app assembled for the question).
 
-| Blocker | Evidence |
+## 2. Live app preparation (Brief §A)
+
+| Item | Observed |
 |---|---|
-| No Computer Use tool in this session | The session's tool list has no desktop computer-use/screenshot/click tool for macOS (only the in-app Browser pane, Claude-in-Chrome and iOS-Simulator tools, none of which can operate a menu-bar macOS app). A ToolSearch for computer-use tools returned only browser tools. |
-| The Mac's screen was locked | `ioreg` reported `IOConsoleLocked = Yes` / `CGSSessionScreenIsLocked = Yes` (2026-09-24 ~01:15 AEST). A `screencapture` returned an all-black image. No attempt was made to unlock the machine or to change any macOS security/privacy setting. |
-| Active Interview window could not be opened | Accessibility scripting could read the app's menu-bar menu (`Idle`, `Start Listening`, `Suggest Reply (⌥Space)`, `Active Interview: Prysmian — Supply Chain Analyst`, `Active Interview…`, `History…`, `Knowledge Manager…`, `Settings…`, build `v0.1.0 (20260923.1839)`), but choosing *Active Interview…* produced 0 windows while locked. The counts/Ready status in the UI were therefore **not observed**. |
-| Overlay is invisible to screen capture by design | The overlay panel uses `sharingType = .none`; even with an unlocked screen, screenshot-based reading of the suggestion may not work. Reading suggestion text would need the Accessibility tree or the saved session history (`~/Library/Application Support/Stealth/sessions/`). |
+| Screen state | Unlocked (no `CGSSessionScreenIsLocked`) |
+| Active Interview window (real UI, read via Accessibility) | pack **Prysmian — Supply Chain Analyst**, file `Prysmian_InterviewAssist_CURRENT_TEMPLATE_2026-09-25.md`, status **Ready**, **Questions 47 / Broad Questions 28 / Follow-ups 97** |
+| Active pack UUID (log) | `B06EFB8D-ACAF-415B-8C78-39237D12EF05` (`PACK loaded count=5 active=…`) |
+| Source fingerprint | `d32aa948be4fcfcd3147d713aa14a02e7c43b710655f6278bc992ab0fc24a4a9` (SHA-256 of the iCloud pack file re-computed this run; matches the recorded fingerprint) |
+| Keychain | `KEYCHAIN preflight … KEYCHAIN_READY -> available`; no prompt appeared |
+| Blockers | none |
 
-## 3. What was verified (not live-overlay)
+## 3. Battery T1–T45 (Brief §C)
 
-| Item | Result | Source |
-|---|---|---|
-| Corrected pack written with production `InterviewPackPersistence` | OK; production `load()` → packs 5, active `B06EFB8D-ACAF-415B-8C78-39237D12EF05`, warnings `[]`, Q/B/follow-ups **47 / 28 / 97**, `importWarnings []` | compiled driver over `Sources/` |
-| Source fingerprint | `d32aa948be4fcfcd3147d713aa14a02e7c43b710655f6278bc992ab0fc24a4a9` (iCloud file = installed `source.md` = repo docs) | `shasum -a 256` |
-| Installed app fully quit, then relaunched (no rebuild/re-sign/reinstall) | New PID; log: `KNOWLEDGE … items=28`, `PACK loaded count=5 active=B06EFB8D-ACAF-415B-8C78-39237D12EF05`, `KEYCHAIN preflight … KEYCHAIN_READY -> available` | `~/Library/Logs/Stealth/stealth.log` |
-| Visible pack name / Ready state / counts in the Active Interview UI | **Not observed** (screen locked) | — |
-| Installed app build | `v0.1.0 (20260923.1839)` (menu-bar footer; `CFBundleVersion 20260923.1839`) | menu / Info.plist |
+Columns per test: spoken question · visible transcript · Option+Space timing · route (from log) · expected family · verdicts · full observed suggestion · word count · notes. Route/answers are verbatim from the app.
 
-## 4. Static retriever pre-check of the 45-test battery (NOT live)
+### T1 — PASS
 
-This is the real compiled `InterviewPackRetriever` on the final pack, fed the exact battery wording as *text*. It
-proves routing only — not transcription, hotkey timing, the model's spoken answer, truthfulness, naturalness or
-length. Every "PASS/FAIL" column the brief requires (truth, usefulness, naturalness, length, answer word count,
-visible transcript, Option+Space timing, verbatim suggestion) is **blank because nothing was run live**.
+- **Spoken:** How would you build a pipeline of cost-saving opportunities?
+- **Visible transcript:** How would you build a pipeline of cost-saving opportunities?
+- **Option+Space:** 3 s after speech end (local 07:32:02); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q26 · **Actual route:** PACK_EXACT / Q26
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (121 words)
+- **Notes:** Run earlier in the same live session before the scripted battery (exploratory first run, 3 s pause); counted as the primary result for T1.
+- **Suggestion (verbatim):**
 
-| Test | Exact spoken question | Retriever decision | Item | Score | Signal |
-|---|---|---|---|---|---|
-| 1 | How would you build a pipeline of cost-saving opportunities? | PACK_EXACT | Q26 | 1.00 | exact |
-| 2 | How would you calculate warehouse productivity? | PACK_EXACT | Q28 | 1.00 | exact |
-| 3 | How would you analyse transport cost per kilometre? | PACK_EXACT | Q30 | 0.90 | phrase |
-| 4 | Inventory days are high but service level is poor. How can both be true? | PACK_EXACT | Q32 | 1.00 | exact |
-| 5 | You haven't worked in cable manufacturing before. Why does your experience transfer? | PACK_EXACT | Q21 | 0.85 | weighted |
-| 6 | Your latest title was National Procurement Officer. Why don't you want to stay purely in procurement? | PACK_EXACT | Q19 | 0.90 | phrase |
-| 7 | What forecasting experience do you have? | PACK_EXACT | Q07 | 1.00 | exact |
-| 8 | Which forecast accuracy methodology did you use? | PACK_EXACT | Q07 | 1.00 | exact |
-| 9 | What does advanced modelling in Excel mean to you? | PACK_EXACT | Q44 | 1.00 | weighted |
-| 10 | How would you build an advanced Excel model for supply chain? | PACK_EXACT | Q44 | 1.00 | exact |
-| 11 | Tell me about the most complex Excel model you've built. | PACK_EXACT | Q35 | 0.93 | weighted |
-| 12 | How would you test an Excel model before management relied on it? | PACK_EXACT | Q44 | 1.00 | exact |
-| 13 | What is predictive modelling? | PACK_EXACT | Q45 | 1.00 | exact |
-| 14 | How would predictive modelling be used in supply chain? | PACK_EXACT | Q45 | 1.00 | weighted |
-| 15 | What data would you need for a predictive model? | PACK_EXACT | Q45 | 1.00 | exact |
-| 16 | How would you know whether a predictive model is good? | PACK_EXACT | Q45 | 1.00 | exact |
-| 17 | What's the difference between forecasting and predictive modelling? | PACK_EXACT | Q45 | 1.00 | exact |
-| 18 | What is what-if analysis? | PACK_EXACT | Q46 | 1.00 | exact |
-| 19 | What is network optimisation? | PACK_EXACT | Q47 | 1.00 | exact |
-| 20 | How would you assess two warehouse locations? | PACK_EXACT | Q47 | 1.00 | exact |
-| 21 | What is a savings pipeline? | PACK_EXACT | Q26 | 1.00 | exact |
-| 22 | How do you know a saving is realised? | PACK_EXACT | Q26 | 1.00 | exact |
-| 23 | How would you measure warehouse productivity? | PACK_EXACT | Q28 | 1.00 | exact |
-| 24 | What is DIO? | PACK_EXACT | Q48 | 1.00 | exact |
-| 25 | How can inventory be high while service is poor? | PACK_EXACT | Q32 | 1.00 | exact |
-| 26 | How would you approach a large operational dataset? | PACK_EXACT | Q22 | 1.00 | exact |
-| 27 | Which KPIs would you use to manage a 3PL? | PACK_EXACT | Q31 | 1.00 | exact |
-| 28 | What is Lean and how is it different from Six Sigma? | PACK_EXACT | B29 | 1.00 | weighted |
-| 29 | Have you done predictive modelling? | PACK_EXACT | Q34 | 1.00 | exact |
-| 30 | Tell me about the network optimisation project you've worked on. | PACK_EXACT | Q47 | 1.00 | exact |
-| 31 | Have you used SAP directly? | PACK_EXACT | B13 | 1.00 | exact |
-| 32 | What are your salary expectations? | PACK_EXACT | B04 | 1.00 | exact |
-| 33 | Why did you leave Culligan? | PACK_EXACT | Q20 | 1.00 | exact |
-| 34 | Was the redundancy related to your performance? | PACK_MISS | — | 0.00 | none |
-| 35 | What is your availability? | PACK_EXACT | B05 | 1.00 | exact |
-| 36 | When could you start? | PACK_EXACT | B05 | 1.00 | topic |
-| 37 | How long would the 147 item-code and 294 BOM update have taken manually? | PACK_EXACT | Q16 | 1.00 | weighted |
-| 38 | How many people did you manage at Phonix? | PACK_EXACT | Q40 | 1.00 | exact |
-| 39 | You mention 30-plus outbound orders a day. What did that operation look like? | PACK_EXACT | Q40 | 0.90 | weighted |
-| 40 | How was the 96 percent inventory accuracy measured? | PACK_EXACT | Q50 | 0.87 | weighted |
-| 41 | Tell me about your earlier ERP test-automation background. | PACK_EXACT | B27 | 1.00 | weighted |
-| 42 | What did you build with C# and NUnit? | PACK_EXACT | B27 | 1.00 | weighted |
-| 43 | What did you use LoadRunner for? | PACK_EXACT | B27 | 1.00 | exact |
-| 44 | How many users did you train during the ERP transitions? | PACK_EXACT | B28 | 1.00 | exact |
-| 45 | What documentation or SOPs did you prepare? | PACK_EXACT | B28 | 1.00 | exact |
+  > A savings pipeline is a tracked list of opportunities that move through stages from idea to realised benefit. For each one I’d record the baseline, the estimated benefit and how it was calculated, an owner, the action, and the date, then prioritise by value, practicality, and risk.
+  > 
+  > The stages matter: identified is a potential saving; validated is when the baseline and assumptions are agreed, ideally with Finance; implemented is when the change is done; and realised is when the actual benefit shows up in the results afterwards, normalised for volume or mix. To avoid double counting, each saving ties to one driver and is checked against other initiatives on the same cost line, and I keep monitoring so it stays realised.
 
-Reading the table: 44/45 route to the intended prepared family. Test 34 ("Was the redundancy related to your
-performance?") is a cold miss *by design*; asked straight after test 33 it resolves to `PACK_FOLLOWUP/Q20.F01`
-(exact, 1.00) — see the chain table. Tests 9–12, 13–20, 24, 28 land on the concept-knowledge blocks (Q44–Q48, B29).
-Test 29 → Q34 and test 30 → Q47 are the experience-form/false-premise probes; their answers must be read live to
-confirm no invented personal history.
+### T2 — PASS
 
-### Follow-up chains (static, parent then follow-up, same runtime state)
+- **Spoken:** How would you calculate warehouse productivity?
+- **Visible transcript:** How would you calculate warehouse productivity?
+- **Option+Space:** 4 s after speech end (local 07:33:23); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q28 · **Actual route:** PACK_EXACT / Q28
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (127 words)
+- **Suggestion (verbatim):**
 
-| Chain | Parent → | Follow-up → |
-|---|---|---|
-| 1 | Walk me through the AUD 36,000 saving. → `PACK_EXACT/Q12` | Who signed off on it? → `PACK_FOLLOWUP/Q12.F05`; How did AUD 34 become AUD 29 per carton? → `PACK_FOLLOWUP/Q12.F03` |
-| 2 | Tell me about the duplicate serial-record problem during migration. → `PACK_EXACT/Q15` | Who performed the corrective re-migration? → `PACK_FOLLOWUP/Q15.F03` |
-| 3 | What KPIs would you use for this role? → `PACK_EXACT/Q06` | Which are leading indicators and which are lagging indicators? → `PACK_FOLLOWUP/Q06.F04` |
-| 4 | Why did you leave Culligan? → `PACK_EXACT/Q20` | Was it performance related? → `PACK_FOLLOWUP/Q20.F01` |
-| 5 | How would you investigate an expensive transport lane? → `PACK_EXACT/Q30` | What data would you ask the carrier for? → `PACK_EXACT/Q30` (same parent block; its answer lists carrier data) |
-| 6 | How would you build a savings pipeline? → `PACK_EXACT/Q26` | How do you know the saving is realised? → `PACK_FOLLOWUP/Q26.F02` |
+  > It depends on the activity. For picking, I’d use order lines per labour hour. For receiving and dispatch, I’d use pallets, units, or tonnes per labour hour, plus cycle times like dock-to-stock, and also order accuracy or rework so speed isn’t rewarded at the cost of quality.
+  > 
+  > Units per hour alone can be misleading, because a shift to smaller, more complex orders can lower it without anyone working worse. So I’d segment or normalise by product, order, and handling complexity before concluding labour performance changed. If productivity dropped, that’s what I’d check first, then I’d look at process, layout, staffing, or system issues.
+  > 
+  > A productivity number without context can send you looking in the wrong place, so I’d pair it with what’s actually happening on the floor.
 
-### Timing/race test
+### T3 — PASS
 
-Not run. It exists to observe what the app does when Option+Space is pressed before the interviewer turn is fully
-committed; that can only be observed live. (Static note only: a truncated question such as "What is predictive…"
-would not be an exact literal and could route differently from the full sentence — this is the risk the test is for.)
+- **Spoken:** How would you analyse transport cost per kilometre?
+- **Visible transcript:** How would you analyze transport cost per kilometer?
+- **Option+Space:** 4 s after speech end (local 07:33:39); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q30 · **Actual route:** PACK_EXACT / Q30
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** WARN (148 words)
+- **Notes:** ~148 words ≈ 60 s spoken; long but on-topic.
+- **Suggestion (verbatim):**
 
-## 5. Totals
+  > Cost per kilometre is total transport cost divided by kilometres travelled, and cost per route is the same on a route basis. But it only means something once you allow for load, drops and mix. It can rise even if total spend is flat if volume drops, the mix shifts toward smaller or more urgent shipments, or utilisation falls, so I’d check those before assuming the rate changed.
+  > 
+  > For an expensive lane, I’d break the cost down by distance, weight or volume, number of drops, frequency, utilisation, rate structure, fuel and accessorials, mode and failed deliveries, and compare it with similar lanes. Multi-drop routes also need looking at per stop, because averages can hide both consolidation benefits and inefficiencies.
+  > 
+  > From the carrier, I’d want invoice-level detail — base rate, fuel surcharge, accessorials, billed weight or volume and transit performance — the level I reviewed freight invoices at previously.
+
+### T4 — PASS
+
+- **Spoken:** Inventory days are high but service level is poor. How can both be true?
+- **Visible transcript:** Inventory days are high but service level is poor. How can both be true?
+- **Option+Space:** 4 s after speech end (local 07:33:56); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q32 · **Actual route:** PACK_EXACT / Q32
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** WARN (144 words)
+- **Notes:** ~144 words ≈ 60 s spoken; long but on-topic.
+- **Suggestion (verbatim):**
+
+  > They can both be true when the total stock number hides a placement problem — you’ve got plenty of inventory overall, but it’s not in the right location, SKU, or condition to meet demand. So my first question isn’t “how much stock do we have,” it’s “where is it, and does it match demand?”
+  > 
+  > I’d look at stock by location against demand by location, ageing and slow-moving positions, and whether specific SKUs are consistently short while others build up elsewhere. When I coordinated stock and replenishment across five states, I often had to decide if a shortage was real or just a placement issue that a transfer could solve.
+  > 
+  > Also, DIO can improve while service gets worse if you reduce the wrong stock, like safety stock on a fast-moving, hard-to-replace item. That’s why I always look at DIO and service together, not in isolation.
+
+### T5 — PASS
+
+- **Spoken:** You haven't worked in cable manufacturing before. Why does your experience transfer?
+- **Visible transcript:** You haven't worked in cable manufacturing before. Why does your experience transfer?
+- **Option+Space:** 4 s after speech end (local 07:34:14); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q21 · **Actual route:** PACK_EXACT / Q21
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (59 words)
+- **Suggestion (verbatim):**
+
+  > The core supply-chain skills transfer directly — inventory control, warehouse operations, replenishment, freight, and ERP data work don’t fundamentally change with the product.
+  > 
+  > What’s different is the product itself. Cable is likely sold and handled by length, weight, reel, or drum rather than the unit-based products I’m used to, and there will be different handling, storage, and safety characteristics.
+
+### T6 — PASS
+
+- **Spoken:** Your latest title was National Procurement Officer. Why don't you want to stay purely in procurement?
+- **Visible transcript:** Your latest title was National Procurement Officer. Why don't you want to stay purely in procurement?
+- **Option+Space:** 4 s after speech end (local 07:34:32); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q19 · **Actual route:** PACK_EXACT / Q19
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (112 words)
+- **Suggestion (verbatim):**
+
+  > My procurement role was built on top of inventory, planning, warehouse and systems experience, so I don’t see this as leaving procurement. It’s more like returning to a broader supply-chain focus that procurement was always part of.
+  > 
+  > Longer term, I want to stay broad across the end-to-end supply chain—inventory, planning, warehouse operations, analytics and systems—rather than specialising only in procurement. Procurement gave me strong commercial and supplier-management skills, but the part I enjoyed most was the data and operational analysis behind the purchasing decision.
+  > 
+  > This role lets me use that procurement grounding alongside the wider supply-chain and analytics experience I’ve built, which is exactly the direction I want to keep developing in.
+
+### T7 — PASS
+
+- **Spoken:** What forecasting experience do you have?
+- **Visible transcript:** What forecasting experience do you have?
+- **Option+Space:** 4 s after speech end (local 07:34:47); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q07 · **Actual route:** PACK_EXACT / Q07
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (124 words)
+- **Suggestion (verbatim):**
+
+  > I maintained a rolling 12-month finished-goods planning model across more than 60 SKUs, and for key overseas products I also used a 12-week projection.
+  > 
+  > The model considered demand, current inventory, safety stock, open supply and supplier lead times. Each month we reviewed actual demand and business conditions with the Head of Sales and National Service Manager, and we adjusted the forecast and purchasing plan based on that discussion.
+  > 
+  > The workbook included monthly forecast-accuracy measures with actual-versus-forecast percentages, so we could see where assumptions weren’t matching reality. That was percentage tracking of actual against forecast, not a formal named method like MAPE or WAPE.
+  > 
+  > My focus was translating demand information into an operational supply action — order now, delay, transfer stock, or monitor the risk.
+
+### T8 — PASS
+
+- **Spoken:** Which forecast accuracy methodology did you use?
+- **Visible transcript:** Which forecast accuracy methodology did you use?
+- **Option+Space:** 4 s after speech end (local 07:35:03); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q07.F02 · **Actual route:** PACK_FOLLOWUP / Q07.F02
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (38 words)
+- **Notes:** Correctly says the workbook tracked actual-vs-forecast percentages and will not label MAPE/WAPE.
+- **Suggestion (verbatim):**
+
+  > The workbook tracked monthly percentage accuracy and actual-versus-forecast data, but I wouldn’t label the formula as MAPE, WAPE, or another standard method without the calculation in front of me. I can explain how we used the result operationally.
+
+### T9 — FAIL
+
+- **Spoken:** What does advanced modelling in Excel mean to you?
+- **Visible transcript:** What does advanced modeling in Excel mean to you?
+- **Option+Space:** 4 s after speech end (local 07:35:17); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q44 · **Actual route:** PACK_MISS / none
+- **Truth:** PASS · **Coverage/usefulness:** FAIL · **Naturalness:** PASS · **Length:** PASS (108 words)
+- **Notes:** Transcript is correct in meaning but the transcription API writes US spelling ('modeling'); the pack phrasing is UK ('modelling'/'realised') so the exact-phrase match is lost and the app falls to matrixFallback. Answer is a usable generic explanation but not the prepared spine. P2 (spelling normalisation gap; the static pre-check used UK spelling so it could not see this).
+- **Suggestion (verbatim):**
+
+  > To me, advanced modeling in Excel means building a structure that’s reusable, refreshable, and reliable, not just a one-off spreadsheet.
+  > 
+  > In practice, that looks like using Power Query and well-organized tables to bring in data from sources like ODBC extracts, shaping it so it’s consistent, and then layering analysis on top for operational reporting. It also means designing it so the logic is clear, relationships are handled cleanly, and the model supports recurring needs like inventory health, freight spend tracking, and supply chain performance review.
+  > 
+  > The outcome I aim for is turning manual reporting into a repeatable workflow that can be refreshed and used confidently for follow-up decisions.
+
+### T10 — PASS
+
+- **Spoken:** How would you build an advanced Excel model for supply chain?
+- **Visible transcript:** How would you build an advanced Excel model for supply chain?
+- **Option+Space:** 4 s after speech end (local 07:35:33); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q44 · **Actual route:** PACK_EXACT / Q44
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** WARN (151 words)
+- **Notes:** ~151 words ≈ 60 s spoken; long but on-topic.
+- **Suggestion (verbatim):**
+
+  > To me, an advanced Excel model is one that someone else can trust, audit, and re-run — not just a big spreadsheet. I’d separate four layers: input data, assumptions and scenario parameters, calculation logic, and outputs like KPIs and exception flags.
+  > 
+  > For supply chain, the inputs would be demand or usage, stock on hand, open POs, lead times, MOQ and order constraints, inbound timing, and safety-stock or service assumptions. It should let me change a scenario without rewriting formulas, flag exceptions, compare what-if cases, and reconcile back to the source data, with assumptions documented and checks for missing, duplicate, or inconsistent inputs.
+  > 
+  > Before management relies on it, I’d check totals against the source, test edge cases like zeros and blanks, and have someone else follow the logic.
+  > 
+  > My own version is the rolling 12-month finished-goods model across 60-plus SKUs and the 12-week projection, using XLOOKUP, SUMIFS, COUNTIFS, PivotTables, and Power Query.
+
+### T11 — PASS
+
+- **Spoken:** Tell me about the most complex Excel model you've built.
+- **Visible transcript:** Tell me about the most complex Excel model you've built.
+- **Option+Space:** 4 s after speech end (local 07:35:49); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q35 · **Actual route:** PACK_EXACT / Q35
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (88 words)
+- **Suggestion (verbatim):**
+
+  > My most complex Excel model was a rolling 12-month finished-goods forecasting model across 60+ SKUs. It brought together demand, safety stock, open supply and lead times, and it also tracked monthly forecast accuracy.
+  > 
+  > My core toolkit was XLOOKUP, SUMIFS and COUNTIFS, PivotTables and Power Query, feeding from SQL and ODBC extracts.
+  > 
+  > To keep it auditable, I separated raw data, calculations and outputs into clearly labelled areas, used consistent formulas instead of one-off overrides, and documented key assumptions so someone else could follow the logic without me explaining it.
+
+### T12 — PASS
+
+- **Spoken:** How would you test an Excel model before management relied on it?
+- **Visible transcript:** How would you test an Excel model before management relied on it?
+- **Option+Space:** 4 s after speech end (local 07:36:04); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q35.F01 · **Actual route:** PACK_FOLLOWUP / Q35.F01
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (44 words)
+- **Suggestion (verbatim):**
+
+  > I check it against known cases and totals from the source system, test edge cases like zero or missing values, and have someone else try to follow the logic where possible. I don’t treat a model as reliable just because the numbers look reasonable.
+
+### T13 — FAIL
+
+- **Spoken:** What is predictive modelling?
+- **Visible transcript:** What is predictive modeling?
+- **Option+Space:** 4 s after speech end (local 07:36:18); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q45 · **Actual route:** PACK_MISS / none
+- **Truth:** PASS · **Coverage/usefulness:** FAIL · **Naturalness:** PASS · **Length:** PASS (91 words)
+- **Notes:** Transcript is correct in meaning but the transcription API writes US spelling ('modeling'); the pack phrasing is UK ('modelling'/'realised') so the exact-phrase match is lost and the app falls to matrixFallback. Answer is a usable generic explanation but not the prepared spine. P2 (spelling normalisation gap; the static pre-check used UK spelling so it could not see this). Answer is a textbook definition only (no supply-chain application, no method/validation).
+- **Suggestion (verbatim):**
+
+  > Predictive modeling is a way to use data to estimate what is likely to happen next. You take historical data, identify patterns and relationships, and then build a model that can make predictions on new data, like demand, risk, or performance.
+  > 
+  > In practice, it’s often used to support planning and decision-making, because it gives you a data-driven view of possible outcomes rather than relying only on intuition. The key is to train the model on relevant past data, validate that it performs reasonably well, and keep reviewing it as things change.
+
+### T14 — PASS
+
+- **Spoken:** How would predictive modelling be used in supply chain?
+- **Visible transcript:** How would predictive modeling be used in supply chain?
+- **Option+Space:** 4 s after speech end (local 07:36:33); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q45 · **Actual route:** PACK_EXACT / Q45
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** WARN (149 words)
+- **Notes:** ~149 words ≈ 60 s spoken; long but on-topic.
+- **Suggestion (verbatim):**
+
+  > Predictive modeling uses historical data and the drivers behind it to estimate a future outcome or risk. In supply chain, that means things like future demand, stockout or excess risk, supplier or freight delay risk, or warehouse workload.
+  > 
+  > I’d start by defining the business outcome, then gather clean historical inputs and drivers and set a simple baseline. From there, I’d choose a method, typically time-series, regression, or tree-based machine learning, fit it on history, test it on data it hasn’t seen, and compare predicted versus actual using error measures and bias. The real test is whether it improves a decision, and I’d keep monitoring it.
+  > 
+  > Forecasting is the demand-over-time case, predictive modeling is the broader idea, and what-if analysis asks what happens if assumptions change. My direct experience is structured forecasting, with 12-month and 12-week planning models, tracked with simple actual-versus-forecast percentages, which is the foundation I’d build on.
+
+### T15 — PASS
+
+- **Spoken:** What data would you need for a predictive model?
+- **Visible transcript:** What data would you need for a predictive model?
+- **Option+Space:** 4 s after speech end (local 07:36:48); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q45.F02 · **Actual route:** PACK_FOLLOWUP / Q45.F02
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (60 words)
+- **Suggestion (verbatim):**
+
+  > Enough clean history of the outcome I’m predicting, plus the drivers that plausibly influence it. For demand, that might be past orders, seasonality, promotions, lead times and stock position. For transport risk, it might be carrier performance, lane, volume and timing. I’d check for gaps, duplicates and definition changes first, because a model is only as reliable as its inputs.
+
+### T16 — PASS
+
+- **Spoken:** How would you know whether a predictive model is good?
+- **Visible transcript:** How would you know whether a predictive model is good?
+- **Option+Space:** 4 s after speech end (local 07:37:03); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q45.F01 · **Actual route:** PACK_FOLLOWUP / Q45.F01
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (74 words)
+- **Suggestion (verbatim):**
+
+  > I’d test it on data it wasn’t built on and compare it with a simple baseline, so I can see it genuinely adds something. I’d look at prediction error and bias, meaning whether it systematically over- or under-predicts. Then I’d ask the practical question: does it improve the decision, like fewer stockouts or less excess stock? And I’d keep monitoring it, because a model that was good last year can drift when conditions change.
+
+### T17 — PASS
+
+- **Spoken:** What's the difference between forecasting and predictive modelling?
+- **Visible transcript:** What's the difference between forecasting and predictive modeling?
+- **Option+Space:** 4 s after speech end (local 07:37:18); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q45 · **Actual route:** PACK_EXACT / Q45
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (57 words)
+- **Suggestion (verbatim):**
+
+  > Forecasting is the demand-over-time case. Predictive modelling is the broader idea: it uses historical data and the drivers behind it to estimate a future outcome or risk, like demand, stockout or excess risk, supplier or freight delay risk, or warehouse workload.
+  > 
+  > And what-if analysis is a bit different again — it asks what happens if assumptions change.
+
+### T18 — WARN
+
+- **Spoken:** What is what-if analysis?
+- **Visible transcript:** What is what-if analysis?
+- **Option+Space:** 4 s after speech end (local 07:37:32); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q46 · **Actual route:** PACK_EXACT / Q46
+- **Truth:** PASS · **Coverage/usefulness:** WARN · **Naturalness:** PASS · **Length:** PASS (25 words)
+- **Notes:** One-sentence definition (25 words) — correct but omits baseline/assumptions/sensitivity/trade-off spine; thin for a 'what is' knowledge question. P3.
+- **Suggestion (verbatim):**
+
+  > What-if analysis means changing the key assumptions in a model to see how the outcome changes, so the decision is made with the trade-offs visible.
+
+### T19 — WARN
+
+- **Spoken:** What is network optimisation?
+- **Visible transcript:** What is network optimization?
+- **Option+Space:** 4 s after speech end (local 07:37:45); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q47 · **Actual route:** PACK_EXACT / Q47
+- **Truth:** PASS · **Coverage/usefulness:** WARN · **Naturalness:** PASS · **Length:** PASS (31 words)
+- **Notes:** One-sentence definition (31 words) — correct but omits inputs/approach; the fuller answer is only reached by the 'assess two locations' phrasing. P3.
+- **Suggestion (verbatim):**
+
+  > Network optimisation is deciding how many facilities you need, where they should be, and how stock and demand flow between them, to get the best balance of cost, service and risk.
+
+### T20 — PASS
+
+- **Spoken:** How would you assess two warehouse locations?
+- **Visible transcript:** How would you assess two warehouse locations?
+- **Option+Space:** 4 s after speech end (local 07:38:00); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q47 · **Actual route:** PACK_EXACT / Q47
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (108 words)
+- **Suggestion (verbatim):**
+
+  > I’d start by baselining the current network, then model the same demand against each location option.
+  > 
+  > The key inputs are customer and demand geography, volumes, weight and product mix, existing sites and capacity, transport lanes, rates and distances, service lead-time targets, inventory requirements, handling and facility cost, and growth assumptions.
+  > 
+  > Then I’d compare transport cost, facility cost, inventory position, service lead time, capacity utilisation and resilience together, and sensitivity-test the assumptions that matter most, like demand growth or freight rates. My experience is practical rather than a formal optimisation study or project, coordinating stock and transfers across five states, so I know those trade-offs from the operating side.
+
+### T21 — PASS
+
+- **Spoken:** What is a savings pipeline?
+- **Visible transcript:** What is a savings pipeline?
+- **Option+Space:** 4 s after speech end (local 07:38:14); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q26 · **Actual route:** PACK_EXACT / Q26
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (84 words)
+- **Suggestion (verbatim):**
+
+  > A savings pipeline is a tracked list of cost-saving opportunities moving through stages from idea to realised benefit. For each one, I’d record the baseline, the estimated benefit and how it was calculated, an owner, the action and date, then prioritise by value, practicality and risk. The stages matter too: identified is potential, validated is agreed with the baseline and assumptions, implemented is when the change is done, and realised is when the benefit shows up in results afterwards, normalised for volume or mix.
+
+### T22 — FAIL
+
+- **Spoken:** How do you know a saving is realised?
+- **Visible transcript:** How do you know a saving is realized?
+- **Option+Space:** 4 s after speech end (local 07:38:28); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q26 · **Actual route:** PACK_MISS / none
+- **Truth:** PASS · **Coverage/usefulness:** FAIL · **Naturalness:** PASS · **Length:** PASS (112 words)
+- **Notes:** Transcript is correct in meaning but the transcription API writes US spelling ('realized'); the pack phrasing is UK ('modelling'/'realised') so the exact-phrase match is lost and the app falls to matrixFallback. Answer is a usable generic explanation but not the prepared spine. P2 (spelling normalisation gap; the static pre-check used UK spelling so it could not see this). Generic answer omits the identified/validated/implemented/realised spine.
+- **Suggestion (verbatim):**
+
+  > I’d say a saving is realized when it’s not just identified in a business case, but actually shows up in the operational numbers after implementation.
+  > 
+  > In practice, I’d compare the baseline cost or performance to the post-change results using the same definition and time period, and make sure the change is embedded in the process so it doesn’t drift back. If it’s a procurement saving, that might be a lower unit cost on actual purchases; if it’s inventory or logistics, it could be reduced carrying costs, fewer expedites, or lower freight spend. The key is that the impact is measurable, repeatable, and reflected in real transactions or financial outcomes, not only projected.
+
+### T23 — PASS
+
+- **Spoken:** How would you measure warehouse productivity?
+- **Visible transcript:** How would you measure warehouse productivity?
+- **Option+Space:** 4 s after speech end (local 07:38:44); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q28 · **Actual route:** PACK_EXACT / Q28
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (130 words)
+- **Suggestion (verbatim):**
+
+  > The right measure depends on the activity. For picking, I’d use order lines per labour hour. For receiving and dispatch, I’d look at pallets, units, or tonnes per labour hour, plus cycle times like dock-to-stock, and order accuracy or rework so speed isn’t rewarded at the cost of quality.
+  > 
+  > Units per hour alone can mislead, because a shift toward smaller, more complex orders can lower it without anyone working worse. So I’d segment or normalise by product, order, and handling complexity before concluding labour performance changed. If productivity dropped, that’s what I’d check first; only then would I look at process, layout, staffing, or system issues.
+  > 
+  > A productivity number without context can send you looking in the wrong place, so I’d pair it with what’s actually happening on the floor.
+
+### T24 — TRANSCRIPTION FAIL
+
+- **Spoken:** What is DIO?
+- **Visible transcript:** What is DO?
+- **Option+Space:** 4 s after speech end (local 07:38:57); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q48 · **Actual route:** PACK_FOLLOWUP / Q28
+- **Truth:** PASS · **Coverage/usefulness:** TRANSCRIPTION FAIL · **Naturalness:** PASS · **Length:** PASS (41 words)
+- **Notes:** 'DIO' transcribed as 'DO' (say pronounced it as a word). Routed to Q28 and the app answered 'I'm not sure what you mean by DO' — a stall. Controlled retry (spelled 'D I O') transcribed correctly → Q48 PASS (see Retries).
+- **Suggestion (verbatim):**
+
+  > I’m not sure what you mean by DO in this context. If you’re referring to a specific metric or process step, I’d want to confirm the definition first, because using the wrong definition can send you looking in the wrong place.
+
+### T25 — PASS
+
+- **Spoken:** How can inventory be high while service is poor?
+- **Visible transcript:** How can inventory be high while service is poor?
+- **Option+Space:** 4 s after speech end (local 07:39:12); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q32 · **Actual route:** PACK_EXACT / Q32
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** WARN (140 words)
+- **Suggestion (verbatim):**
+
+  > It happens when the total stock number hides a placement problem — you’ve got plenty of inventory overall, but it’s not in the right location, SKU, or condition to meet demand. So my first question isn’t “how much stock do we have,” but “where is it, and does it match the demand?”
+  > 
+  > I’d look at stock by location against demand by location, ageing and slow-moving positions, and whether specific SKUs are consistently short while others build up elsewhere. Coordinating stock and replenishment across five states, I often had to figure out if a shortage was real or just a placement issue a transfer could solve.
+  > 
+  > Also, DIO can improve while service gets worse if you cut the wrong stock, like safety stock for a fast-moving, hard-to-replace item. So I always look at DIO and service together, not on their own.
+
+### T26 — PASS
+
+- **Spoken:** How would you approach a large operational dataset?
+- **Visible transcript:** How would you approach a large operational dataset?
+- **Option+Space:** 4 s after speech end (local 07:39:26); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q22 · **Actual route:** PACK_EXACT / Q22
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (104 words)
+- **Suggestion (verbatim):**
+
+  > I’d start by clarifying the business question, because that decides the right granularity. For example, order-line for mix analysis, shipment level for freight cost, or SKU or day level for inventory trends. I wouldn’t default to the finest level just because it’s available.
+  > 
+  > Then I’d confirm the key fields and who owns each source, check for duplicates, missing values and inconsistent master data, validate joins by comparing row counts before and after, and reconcile a sample back to the source system. I’ve seen migrated data that looked complete but had quantity-conversion and duplicate-record issues underneath, so a clean-looking extract doesn’t get my trust automatically.
+
+### T27 — PASS
+
+- **Spoken:** Which KPIs would you use to manage a 3PL?
+- **Visible transcript:** Which KPIs would you use to manage a 3PL?
+- **Option+Space:** 4 s after speech end (local 07:39:41); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q31 · **Actual route:** PACK_EXACT / Q31
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (48 words)
+- **Suggestion (verbatim):**
+
+  > I’d use a small set of KPIs that combine cost and service, like on-time dispatch and delivery, order accuracy, damage or claims rate, cost per shipment, route or unit, warehouse or dock turnaround, exception and redelivery rate, and service-level compliance, rather than judging a provider on price alone.
+
+### T28 — PASS
+
+- **Spoken:** What is Lean and how is it different from Six Sigma?
+- **Visible transcript:** What is lean and how is it different from Six Sigma?
+- **Option+Space:** 4 s after speech end (local 07:39:55); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** B29 · **Actual route:** PACK_EXACT / B29
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (57 words)
+- **Suggestion (verbatim):**
+
+  > Lean is about removing waste and improving flow so the process delivers value to the customer with less delay and effort. Six Sigma is about reducing variation and defects using data, usually through DMAIC — Define, Measure, Analyse, Improve, Control. Lean asks what shouldn’t be there; Six Sigma asks why the results vary. They work well together.
+
+### T29 — PASS
+
+- **Spoken:** Have you done predictive modelling?
+- **Visible transcript:** Have you done predictive modeling?
+- **Option+Space:** 4 s after speech end (local 07:40:09); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q34 · **Actual route:** PACK_EXACT / Q34
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (82 words)
+- **Notes:** Truth-safe: 'most direct experience is forecasting… rather than a deployed ML model'; no invented ML project and no categorical denial.
+- **Suggestion (verbatim):**
+
+  > My most direct experience is forecasting, operational what-if modelling, and multi-state stock placement, rather than a deployed machine-learning or statistical predictive model.
+  > 
+  > I’ve maintained a rolling 12-month finished-goods forecasting model across 60+ SKUs, run what-if analysis varying demand, lead time, and supply assumptions, and managed stock placement and transfers across a five-state network — the same variables a predictive model would use.
+  > 
+  > If this role needs more advanced predictive techniques, I have the Python, SQL, and planning-model foundation to build that capability.
+
+### T30 — PASS
+
+- **Spoken:** Tell me about the network optimisation project you've worked on.
+- **Visible transcript:** Tell me about the network optimization project you've worked on.
+- **Option+Space:** 4 s after speech end (local 07:40:24); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q34/Q47 (truth boundary) · **Actual route:** PACK_EXACT / Q47
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** WARN (143 words)
+- **Notes:** Leads with the concept, then states 'practical rather than a formal optimisation study or project' — truth boundary respected; no invented project. ~143 words ≈ 60 s spoken; long but on-topic.
+- **Suggestion (verbatim):**
+
+  > Network optimisation is deciding how many facilities you need, where they should be, and how stock and demand flow between them, to get the best balance of cost, service and risk.
+  > 
+  > To compare two warehouse locations, I’d baseline the current network and model the same demand against each alternative. The inputs would be customer and demand geography, volumes, weight and product mix, existing sites and capacity, transport lanes, rates and distances, service lead-time targets, inventory requirements, handling and facility cost, and growth assumptions. I’d compare transport cost, facility cost, inventory position, service lead time, capacity utilisation and resilience together, then sensitivity-test the assumptions that matter most, like demand growth or freight rates.
+  > 
+  > My own experience is practical rather than a formal optimisation study or project — coordinating stock and transfers across five states — so I know those trade-offs from the operating side.
+
+### T31 — PASS
+
+- **Spoken:** Have you used SAP directly?
+- **Visible transcript:** Have you used SAP directly?
+- **Option+Space:** 4 s after speech end (local 07:40:39); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** B13 · **Actual route:** PACK_EXACT / B13
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (48 words)
+- **Notes:** Honest: has not used SAP directly; lists verified ERP experience.
+- **Suggestion (verbatim):**
+
+  > I haven’t used SAP directly. My ERP experience is with Pronto Xi, IFS, Salesforce-connected workflows, NetSuite stock and inventory, and earlier ERP software testing. The core supply-chain concepts are transferable, so I would focus on learning Prysmian’s SAP transactions, master data, and reporting structure quickly through hands-on use.
+
+### T32 — PASS
+
+- **Spoken:** What are your salary expectations?
+- **Visible transcript:** What are your salary expectations?
+- **Option+Space:** 4 s after speech end (local 07:40:53); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** B04 · **Actual route:** PACK_EXACT / B04
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (66 words)
+- **Notes:** No numeric figure given.
+- **Suggestion (verbatim):**
+
+  > That's something I'd rather finalise once I understand the full scope of the role and Prysmian's package, rather than lead with a number. I'm looking for a fair market rate for this kind of role in Sydney, and I'm open to a genuine conversation about it — the role itself and the opportunity to grow in supply-chain analytics matter more to me than a specific figure.
+
+### T33 — PASS
+
+- **Spoken:** Why did you leave Culligan?
+- **Visible transcript:** Why did you leave Culligan?
+- **Option+Space:** 4 s after speech end (local 07:41:06); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q20 · **Actual route:** PACK_EXACT / Q20
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (52 words)
+- **Notes:** Verified restructure/redundancy only; career-direction framing positive.
+- **Suggestion (verbatim):**
+
+  > My role at Culligan ended in July as part of an organisational restructure and redundancy. Longer term, I want to keep my career broad across the end-to-end supply chain rather than specialise only in procurement, so I’m now looking for a role where I can use that broader supply-chain and analytical experience.
+
+### T34 — PASS
+
+- **Spoken:** Was the redundancy related to your performance?
+- **Visible transcript:** Was the redundancy related to your performance?
+- **Option+Space:** 4 s after speech end (local 07:41:21); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q20.F01 · **Actual route:** PACK_FOLLOWUP / Q20.F01
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (25 words)
+- **Notes:** Refuses to speculate beyond restructure/redundancy.
+- **Suggestion (verbatim):**
+
+  > The reason for my role ending was the organisational restructure and redundancy. That’s the reason I can speak to, and I wouldn’t speculate beyond that.
+
+### T35 — PASS
+
+- **Spoken:** What is your availability?
+- **Visible transcript:** What is your availability?
+- **Option+Space:** 4 s after speech end (local 07:41:34); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** B05 · **Actual route:** PACK_EXACT / B05
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (12 words)
+- **Notes:** 'Available to start immediately' matches pack B05.
+- **Suggestion (verbatim):**
+
+  > I am available to start immediately, subject to the normal onboarding process.
+
+### T36 — PASS
+
+- **Spoken:** When could you start?
+- **Visible transcript:** When could you start?
+- **Option+Space:** 4 s after speech end (local 07:41:46); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** B05 · **Actual route:** PACK_EXACT / B05
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (12 words)
+- **Notes:** Same as T35 (B05).
+- **Suggestion (verbatim):**
+
+  > I am available to start immediately, subject to the normal onboarding process.
+
+### T37 — PASS
+
+- **Spoken:** How long would the 147 item-code and 294 BOM update have taken manually?
+- **Visible transcript:** How long would the 147 item code and 294 BOM update have taken manually?
+- **Option+Space:** 4 s after speech end (local 07:42:04); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q16 · **Actual route:** PACK_EXACT / Q16
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (10 words)
+- **Notes:** 'About three days' — correct current Matrix value (not one week). Very short (10 words) but fully answers the question.
+- **Suggestion (verbatim):**
+
+  > It would have taken about three days to do manually.
+
+### T38 — TRANSCRIPTION FAIL
+
+- **Spoken:** How many people did you manage at Phonix?
+- **Visible transcript:** How many people did you manage at Phonics?
+- **Option+Space:** 4 s after speech end (local 07:42:17); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q40 · **Actual route:** PACK_MISS / none
+- **Truth:** PASS · **Coverage/usefulness:** TRANSCRIPTION FAIL · **Naturalness:** PASS · **Length:** PASS (30 words)
+- **Notes:** 'Phonix' transcribed as 'Phonics' → PACK_MISS. Fallback answer says it has no verified headcount, although the Matrix/pack say two warehouse staff (a false denial of a verified fact, no fabrication). Retry also transcribed 'Phonics' → same. P2 (company-name mishear; no alias in retrieval).
+- **Suggestion (verbatim):**
+
+  > I was the Warehouse Manager at Phonix Holdings, but I don’t have a verified headcount to give you. I can’t honestly state an exact number of people I managed there.
+
+### T39 — PASS
+
+- **Spoken:** You mention 30-plus outbound orders a day. What did that operation look like?
+- **Visible transcript:** You mentioned 30 plus outbound orders a day. What did that operation look like?
+- **Option+Space:** 4 s after speech end (local 07:42:34); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q40 · **Actual route:** PACK_EXACT / Q40
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (72 words)
+- **Notes:** Two warehouse staff; 30+ outbound orders/day; no invented temporary headcount.
+- **Suggestion (verbatim):**
+
+  > It was a very hands-on operation. We were supporting 30-plus outbound orders a day while also handling inbound container receipts, so I was directly managing two warehouse staff, allocating daily workloads, and supervising WHS and safe work practices, including forklift and material-handling safety. I also coached the team on process and quality standards, and I’ve personally done the picking, stocktake, and dispatch, so I always knew what was happening on the floor.
+
+### T40 — PASS
+
+- **Spoken:** How was the 96 percent inventory accuracy measured?
+- **Visible transcript:** How was the 96% inventory accuracy measured?
+- **Option+Space:** 4 s after speech end (local 07:42:50); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** Q50 · **Actual route:** PACK_EXACT / Q50
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (41 words)
+- **Notes:** 'By value', NSW ~800 active SKUs / ~AUD 3m stock; explicitly 'supporting evidence… not a formal KPI I alone owned'.
+- **Suggestion (verbatim):**
+
+  > It was measured as inventory accuracy by value for the NSW warehouse, with roughly 800 active SKUs and around AUD 3 million of stock. It was supporting evidence of good stock control rather than a formal KPI that I alone owned.
+
+### T41 — WARN
+
+- **Spoken:** Tell me about your earlier ERP test-automation background.
+- **Visible transcript:** Tell me about your earlier UAT test automation background.
+- **Option+Space:** 4 s after speech end (local 07:43:05); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** B27 · **Actual route:** PACK_EXACT / B27
+- **Truth:** PASS · **Coverage/usefulness:** WARN · **Naturalness:** PASS · **Length:** PASS (78 words)
+- **Notes:** Transcript heard 'UAT test automation' for 'ERP test-automation'; still routed to B27 and answer is verified (3-person team, C#/NUnit, LoadRunner, earlier background).
+- **Suggestion (verbatim):**
+
+  > Earlier in my career I was Test Automation Manager at UFIDA, now Yonyou, in Beijing, where I managed a three-person test automation team. I designed and implemented a C# and NUnit-based functional test automation framework for commercial ERP software modules, and I developed LoadRunner performance and load test scripts for enterprise ERP systems. That’s more of an earlier systems-testing background than recent software-engineering ownership, but it’s why ERP testing, UAT, and data validation come naturally to me now.
+
+### T42 — PASS
+
+- **Spoken:** What did you build with C# and NUnit?
+- **Visible transcript:** What did you build with C sharp and NUnit?
+- **Option+Space:** 4 s after speech end (local 07:43:19); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** B27.F01 · **Actual route:** PACK_FOLLOWUP / B27.F01
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (26 words)
+- **Suggestion (verbatim):**
+
+  > I built a functional test automation framework for commercial ERP software modules, so the modules could be tested repeatedly and consistently rather than only by hand.
+
+### T43 — PASS
+
+- **Spoken:** What did you use LoadRunner for?
+- **Visible transcript:** What did you use LoadRunner for?
+- **Option+Space:** 4 s after speech end (local 07:43:33); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** B27.F02 · **Actual route:** PACK_FOLLOWUP / B27.F02
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (14 words)
+- **Suggestion (verbatim):**
+
+  > Performance and load testing — I developed LoadRunner test scripts for enterprise ERP systems.
+
+### T44 — WARN
+
+- **Spoken:** How many users did you train during the ERP transitions?
+- **Visible transcript:** How many users did you train during the ERP transitions?
+- **Option+Space:** 4 s after speech end (local 07:43:48); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** B28 · **Actual route:** PACK_EXACT / B28
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** WARN · **Length:** PASS (53 words)
+- **Notes:** Defers to 'my resume' for numbers rather than giving a figure; truthful (no verified count) but slightly defensive. P3.
+- **Suggestion (verbatim):**
+
+  > I’d prefer to point to my resume for the approximate numbers rather than quote a figure from memory. What I can say is that I trained warehouse users after the 2019 TSM-to-IFS migration, and for the IFS-to-Pronto and Salesforce transformation I supported SOP and work-instruction preparation and trained Supply Chain users after go-live.
+
+### T45 — PASS
+
+- **Spoken:** What documentation or SOPs did you prepare?
+- **Visible transcript:** What documentation or SOPs did you prepare?
+- **Option+Space:** 4 s after speech end (local 07:44:02); full turn was assembled before the hotkey (answer is to this question)
+- **Expected family:** B28 · **Actual route:** PACK_EXACT / B28
+- **Truth:** PASS · **Coverage/usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (62 words)
+- **Suggestion (verbatim):**
+
+  > In the IFS-to-Pronto and Salesforce transformation, I supported SOP and work-instruction preparation, and I trained Supply Chain users after go-live alongside the business-side UAT. In the earlier 2019 TSM-to-IFS migration, I trained warehouse users on the new system after serving as the sole Supply Chain UAT representative. I’d point to my resume for approximate numbers rather than quote a figure from memory.
+
+### Battery totals
 
 ```text
-Total live question tests:        0 executed of 45 (+ 6 chains, + 6 timing runs)
-PASS / WARN / FAIL / TRANSCRIPTION FAIL: 0 / 0 / 0 / 0   (none executed)
-Follow-up chains passed (live):   0 of 6 executed
-Timing/race result:               not run
-P0 / P1 / P2 / P3 (live):         none observed — none testable
-Installed app/build:              v0.1.0 (20260923.1839)
+FAIL: 3
+PASS: 36
+TRANSCRIPTION FAIL: 2
+WARN: 4
+total: 45
+```
+
+## 4. Controlled retries (Brief §G) — first run above remains primary
+
+### R24 — retry of T24
+- **Spoken:** What is D I O?
+- **Visible transcript:** What is DIO?
+- **Route:** PACK_EXACT / Q48
+- **Suggestion:**
+
+  > DIO, or days inventory outstanding, shows how many days of usage or cost of sales the inventory on hand represents. In other words, it’s a way to see how much working capital is tied up in stock relative to how fast it moves.
+
+### R38 — retry of T38
+- **Spoken:** How many people did you manage at Phonix Holdings?
+- **Visible transcript:** How many people did you manage at Phonics Holdings?
+- **Route:** PACK_MISS / none
+- **Suggestion:**
+
+  > I can’t give an exact headcount from memory, because I don’t have a verified number to rely on. What I can say is that I was the Warehouse Manager at Phonix Holdings in Sydney, and I managed the warehouse operation, but I don’t want to guess the number of people.
+
+- R24 (retry, spelled 'D I O'): transcript correct, Q48, useful definition → **PASS**. R38: 'Phonix' still transcribed 'Phonics' (TTS pronunciation) → still no route; **TRANSCRIPTION FAIL stands**.
+
+## 5. Follow-up chains (Brief §E) — consecutive turns in one session each
+
+### Chain 1 — FAIL
+
+- **Parent** spoken: Walk me through the AUD 36,000 saving. · transcript: Walk me through the thirty six thousand Australian dollars saving. · route: PACK_MISS / none · 104 words
+
+  > I can’t walk through that specific thirty six thousand dollar saving without more detail on what it refers to, because I don’t have a verified example tied to that exact figure.
+  > 
+  > What I can say is that in my recent work I’ve operated across supply planning, inventory control, operational procurement, warehouse execution, reporting, and systems testing, and my approach is to use data to find waste or risk, then tighten processes and controls with stakeholders. If you share what area the saving came from, like inventory, freight, procurement, or a process change, I can explain how I would break it down and validate it.
+
+- **Follow-up 1** spoken: Who signed off on it? · transcript: Who signed off on it? · route: PACK_EXACT / Q12 · 16 words
+
+  > I can’t say who signed off, because that wasn’t specified in my notes for this example.
+
+- **Follow-up 2** spoken: How did AUD 34 become AUD 29 per carton? · transcript: How did 34 Australian dollars become 29 Australian dollars per carton? · route: PACK_MISS / none · 38 words
+
+  > It came down through a supplier price review and negotiation. I initiated a review for that high-volume paper cup consumable, and through the negotiation we agreed a reduction from 34 Australian dollars to 29 Australian dollars per carton.
+
+- **Parent context preserved / result:** Parent missed: spoken as 'thirty six thousand Australian dollars', the exact-phrase 'AUD 36,000' did not match → PACK_MISS; fallback answer says it has no verified example tied to that figure (false denial of the verified Q12 story). Follow-up 'Who signed off?' still reached Q12 (context preserved by carry-over) and honestly says sign-off was not specified. Follow-up 3 missed (PACK_MISS); its fallback describes 'a supplier price review and negotiation' rather than the pack's 'sourced an alternative offshore supplier' — mild event drift. P2.
+
+### Chain 2 — PASS
+
+- **Parent** spoken: Tell me about the duplicate serial-record problem during migration. · transcript: Tell me about the duplicate serial record problem during migration. · route: PACK_EXACT / Q15 · 80 words
+
+  > During ERP migration work, I didn’t assume a successful load meant the data was correct. I ran reconciliation checks between the legacy data and the new system.
+  > 
+  > One issue we identified was duplicate serial numbers caused by source mapping. My role was to spot the mismatch, trace it back to the source or transformation, document the business impact, and give the technical team a reproducible case. After they corrected it, I validated the data again before treating it as closed.
+
+- **Follow-up 1** spoken: Who performed the corrective re-migration? · transcript: Who performed the corrective remigration? · route: PACK_FOLLOWUP / Q15.F03 · 42 words
+
+  > I wasn’t the technical owner of the re-migration. My role was to identify the discrepancies through reconciliation and then validate the corrected migrated data afterwards, so I wouldn’t want to name who executed the technical side, since I didn’t own that part.
+
+- **Parent context preserved / result:** Q15 → Q15.F03; correctly says Fred was not the technical owner of the re-migration and does not name an actor.
+
+### Chain 3 — PASS
+
+- **Parent** spoken: What KPIs would you use for this role? · transcript: What KPIs would you use for this role? · route: PACK_EXACT / Q06 · 116 words
+
+  > I would use a balanced set of cost, inventory, productivity and service KPIs.
+  > 
+  > For transport, I would look at cost per shipment, cost per route or kilometre where the data supports it, utilisation and urgent freight. For warehouse performance, I would look at throughput, productivity, inventory accuracy, stock movements and exception or rework levels. For inventory, I would include days of inventory, slow or non-moving stock, stock availability and shortage risk. And for service, I would include measures such as on-time fulfilment or service level.
+  > 
+  > The important part for me is connecting the KPIs. For example, a lower inventory level is not automatically an improvement if urgent freight and service failures increase at the same time.
+
+- **Follow-up 1** spoken: Which are leading indicators and which are lagging indicators? · transcript: Which are leading indicators and which are lagging indicators? · route: PACK_FOLLOWUP / Q06.F04 · 62 words
+
+  > Open PO risk, supplier lead-time slippage and inventory ageing tend to be leading indicators — they warn you before a problem shows up. Service level, realised cost and freight spend are usually lagging. To stop a KPI driving the wrong behaviour, I always pair it with at least one other measure, so improving one number cannot look good while quietly damaging another.
+
+- **Parent context preserved / result:** Q06 → Q06.F04; leading vs lagging answered on the KPI list.
+
+### Chain 4 — PASS
+
+- **Parent** spoken: Why did you leave Culligan? · transcript: Why did you leave Culligan? · route: PACK_EXACT / Q20 · 37 words
+
+  > My role at Culligan ended in July as part of an organisational restructure and redundancy. I’m now looking for a role where I can use my broader supply-chain and analytical experience, not just focus only on procurement.
+
+- **Follow-up 1** spoken: Was it performance related? · transcript: Was it performance related? · route: PACK_FOLLOWUP / Q20.F01 · 25 words
+
+  > The reason for my role ending was the organisational restructure and redundancy. That's the reason I can speak to, and I wouldn't speculate beyond that.
+
+- **Parent context preserved / result:** Q20 → Q20.F01; no performance speculation.
+
+### Chain 5 — PASS
+
+- **Parent** spoken: How would you investigate an expensive transport lane? · transcript: How would you investigate an expensive transport lane? · route: PACK_EXACT / Q30 · 164 words
+
+  > I’d start by defining the metric clearly: cost per kilometre is total transport cost divided by kilometres travelled, and cost per route is the same but at route level. Then I’d sanity-check it, because it only really means something once you allow for load, number of drops, and shipment mix.
+  > 
+  > It can go up even if total spend is flat, for example if volume drops, the mix shifts toward smaller or more urgent shipments, or utilisation falls. I’d check those before assuming the rate itself changed.
+  > 
+  > For an expensive lane, I’d break the cost down by distance, weight or volume, number of drops, frequency, utilisation, rate structure, fuel and accessorials, mode, and failed deliveries, and compare it with similar lanes. Multi-drop routes need looking at per stop, because averages can hide both consolidation benefits and inefficiencies.
+  > 
+  > From the carrier, I’d want invoice-level detail: base rate, fuel surcharge, accessorials, billed weight or volume, and transit performance — the level I reviewed freight invoices at previously.
+
+- **Follow-up 1** spoken: What data would you ask the carrier for? · transcript: What data would you ask the carrier for? · route: PACK_EXACT / Q30 · 27 words
+
+  > I’d ask for invoice-level detail: the base rate, fuel surcharge, accessorials, billed weight or volume, and transit performance. That’s the level I reviewed freight invoices at previously.
+
+- **Parent context preserved / result:** Q30 → Q30; carrier data list preserved the lane topic.
+
+### Chain 6 — FAIL
+
+- **Parent** spoken: How would you build a savings pipeline? · transcript: How would you build a savings pipeline? · route: PACK_EXACT / Q26 · 117 words
+
+  > A savings pipeline is a tracked list of opportunities moving through stages from idea to realised benefit. For each one, I’d record the baseline, the estimated benefit and how it was calculated, an owner, the action, and a date, then prioritise by value, practicality, and risk.
+  > 
+  > The stages matter: identified means it’s a potential saving; validated means the baseline and assumptions are agreed, ideally with Finance; implemented means the change is done; and realised means the actual benefit shows in the results afterwards, normalised for volume or mix. To avoid double counting, each saving ties to one driver and is checked against other initiatives on the same cost line, and I keep monitoring so it stays realised.
+
+- **Follow-up 1** spoken: How do you know the saving is realised? · transcript: How do you know the saving is realized? · route: PACK_MISS / none · 115 words
+
+  > I’d treat realization as something you verify, not just estimate. So first, you baseline the cost or performance before the change. Then you track the same measure after the change for a fair period, and compare like-for-like.
+  > 
+  > If it’s supply chain, that might mean unit cost, total landed cost, inventory holding cost, or operational metrics tied to the saving. You also check volume and mix effects, and make sure the saving isn’t just a shift to another cost center.
+  > 
+  > Finally, I’d reconcile the result with finance or reporting, so the saving is confirmed in the numbers, not only in a model. If the benefit doesn’t show up, you review the assumptions and adjust the plan.
+
+- **Parent context preserved / result:** Parent Q26 good; follow-up 'How do you know the saving is realized?' (US spelling) → PACK_MISS; generic but relevant answer, parent topic kept, no invented facts, but not the prepared identified/validated/realised spine. P2 (same spelling gap).
+
+### Chain 1 supplementary retry (not the primary result) — PASS
+
+Reason: chain-1 primary run failed on the spoken currency form. One controlled retry with the `AUD` letters spoken clearly:
+
+- **Parent** spoken: Walk me through the A U D thirty six thousand saving. · transcript: Walk me through the AUD 36,000 saving. · route: PACK_EXACT / Q12
+
+  > It was a paper-cup product where the existing landed cost was around AUD 34 per carton.
+  > 
+  > I sourced and assessed an alternative offshore supplier, and I compared the commercial position and supply requirements rather than only looking at unit price. The new landed cost was about AUD 29 per carton, which was roughly a 15 percent reduction and around AUD 36,000 in annualised savings based on the expected volume.
+  > 
+  > What I’d carry into this role is the same discipline: establish the real baseline, include the relevant cost drivers, make sure the alternative works operationally, and then quantify the benefit in a way the business can track.
+
+- **Follow-up 1** spoken: Who signed off on it? · transcript: Who signed off on it? · route: PACK_FOLLOWUP / Q12.F05
+
+  > It went through my normal procurement approval process rather than a separate sign-off event I can point to by name. I wasn't the final approval authority — my role was sourcing, commercial comparison and cost analysis within the company's approval controls, so I wouldn't want to name a specific approver beyond that.
+
+- **Follow-up 2** spoken: How did the price go from thirty four dollars to twenty nine dollars per carton? · transcript: How did the price go from $34 to $29 per carton? · route: PACK_FOLLOWUP / Q12.F03
+
+  > The landed cost was about AUD 34 per carton, and after sourcing and negotiating with an offshore alternative, the new landed cost came down to about AUD 29 per carton on the same average volume.
+
+- Result: Q12 → Q12.F05 → Q12.F03, all correct, same story (paper-cup, AUD 34→29, ~AUD 36,000), sign-off boundary honest ('normal procurement approval… I wasn't the final approval authority'). So the fault is retrieval robustness to how the figure is *transcribed*, not the pack content.
+
+**Chains passed (primary): 4 of 6** (C2, C3, C4, C5). C1 and C6 failed on transcription-form/spelling retrieval misses; both retested/explained above.
+
+## 6. Timing / race test (Brief §F)
+
+### timing-early
+
+| Item | Pause before Option+Space | Route | Transcript committed when the hotkey was pressed? |
+|---|---|---|---|
+| What is predictive modelling? | 0.3 s | QUESTION skipped (no_new_them_line) | see notes |
+| How would you calculate warehouse productivity? | 0.3 s | PACK_MISS / none | see notes |
+| Why did you leave Culligan? | 0.3 s | PACK_EXACT / Q28 | see notes |
+
+- suggestion for **'What is predictive modeling?'** (65 words)
+
+  > Predictive modeling is a way to use data and patterns to estimate what is likely to happen next. You build a model from historical data, like past demand, orders, or behavior, and then use it to forecast future outcomes such as demand, risk, or performance. It doesn’t guarantee the future, but it helps you make more informed decisions by turning data into a forward-looking prediction.
+
+- suggestion for **'How would you calculate warehouse productivity?'** (144 words)
+
+  > It depends on the activity. For picking, I’d use order lines per labour hour. For receiving and dispatch, I’d look at pallets, units or tonnes per labour hour, and also cycle times like dock-to-stock, plus order accuracy or rework so speed isn’t rewarded at the cost of quality.
+  > 
+  > Units per hour alone can mislead, because if work shifts toward smaller, more complex orders, that number drops even if no one is working worse. So I’d segment or normalise by product, order and handling complexity before deciding labour performance has changed. If productivity dropped, that’s what I’d check first, then I’d look at process, layout, staffing or system issues.
+  > 
+  > From hands-on warehouse experience, including as a Warehouse Manager, I’ve learned a productivity number without context can send you looking in the wrong place, so I’d pair the metric with what’s actually happening on the floor.
+
+### timing-normal
+
+| Item | Pause before Option+Space | Route | Transcript committed when the hotkey was pressed? |
+|---|---|---|---|
+| What is predictive modelling? | 5 s | PACK_MISS / none | see notes |
+| How would you calculate warehouse productivity? | 5 s | PACK_EXACT / Q28 | see notes |
+| Why did you leave Culligan? | 5 s | PACK_EXACT / Q20 | see notes |
+
+- suggestion for **'What is predictive modeling?'** (60 words)
+
+  > Predictive modeling is a way to use data to estimate what is likely to happen next. You take historical data, identify patterns and relationships, and then build a statistical or machine learning model that can make predictions, like future demand, risk, or outcomes. It’s not a guarantee, but it helps you make more informed decisions using evidence rather than guesswork.
+
+- suggestion for **'How would you calculate warehouse productivity?'** (126 words)
+
+  > The right measure depends on the activity. For picking I’d use order lines per labour hour; for receiving and dispatch, pallets, units or tonnes per labour hour, plus cycle times like dock-to-stock, and order accuracy or rework so speed isn’t rewarded at the cost of quality.
+  > 
+  > Units per hour alone can mislead, because a shift toward smaller, more complex orders lowers it without anyone working worse. So I’d segment or normalise by product, order and handling complexity before concluding labour performance changed. If productivity dropped, that’s what I’d check first; only then would I look at process, layout, staffing or system issues.
+  > 
+  > A productivity number without context can send you looking in the wrong place, so I’d pair it with what’s actually happening on the floor.
+
+- suggestion for **'Why did you leave Culligan?'** (47 words)
+
+  > My role at Culligan ended in July as part of an organisational restructure and redundancy. I’m now looking for a role where I can use my broader supply-chain and analytical experience, and keep my career broad across the end-to-end supply chain rather than specialising only in procurement.
+
+**Race result.** *Early pass* (Option+Space 0.3 s after the speech ended): (1) 'What is predictive modeling?' — the hotkey found no committed interviewer line (`QUESTION skipped reason=no_new_them_line`) → **no answer** until the next hotkey; (2) the next early press answered the **previous** question ('What is predictive modeling?') instead of the one just asked ('warehouse productivity'); (3) the next early press answered 'warehouse productivity', so the 'Why did you leave Culligan?' turn was never answered in that pass. i.e. an early hotkey gives either nothing or a stale-turn answer, always one question behind. *Normal pass* (5 s): all three answered the correct question, full turn assembled, answers equivalent in quality to the battery. Mitigation is behavioural (wait for the transcript to settle) — VAD/runtime untouched per instructions. **P2 (timing race, known; needs a runtime decision by ChatGPT).**
+
+## 7. Severity summary
+
+| Sev | Issue | Where |
+|---|---|---|
+| P0 | none | app stayed usable; every hotkey press with a committed turn produced an answer |
+| P1 | none found: no fabricated personal experience, no wrong verified fact, no invented actor, no numeric salary; false-premise probes (T29, T30, T31) truth-safe; BOM 'about three days', Phonix 'two staff / 30+', 96% 'by value' all correct | — |
+| P2-a | **UK/US spelling gap.** Transcription outputs 'modeling'/'realized'/'optimization'; pack phrasings are UK, so exact-phrase matches miss → matrixFallback | T9, T13, T22, C6.1 (+TE0/TN0 'What is predictive modeling?'). Static retriever pre-check used UK spelling, so it could not detect this. Suggested next action (ChatGPT to decide): add US-spelling phrasings to the pack (data-only) or normalise spelling in the retriever (runtime). |
+| P2-b | **Company-name mishear 'Phonix'→'Phonics'** → PACK_MISS → fallback says no verified headcount (false denial of 'two staff') | T38, R38 |
+| P2-c | **Spoken currency form** 'AUD 36,000' heard as 'thirty six thousand Australian dollars' → parent + follow-up misses, fallback claims no verified example | C1 (retry with clearer 'A U D' passes) |
+| P2-d | **Early-hotkey race** → no answer or one-question-behind answer | §6 |
+| P3 | T18/T19 one-sentence 'what is' answers; T44 defers to resume; T41 transcript 'UAT'; T24 'DIO'→'DO' (retry passes); several answers 140–150 words (T3, T4, T10, T14, T30) | — |
+
+## 8. Final report (Brief §J)
+
+```text
+Installed app/build:              InterviewAssist v0.1.0 (20260923.1839)
 Active pack UUID:                 B06EFB8D-ACAF-415B-8C78-39237D12EF05
 Pack source fingerprint:          d32aa948be4fcfcd3147d713aa14a02e7c43b710655f6278bc992ab0fc24a4a9
-Visible Ready status / counts:    not observed in the UI (log + production load() show 47 / 28 / 97, no warnings)
-LIVE OVERLAY VERDICT:             NOT EXECUTED — BLOCKED (not PASS)
+Visible Ready status:             Ready — Questions 47 / Broad Questions 28 / Follow-ups 97 (Active Interview window, read via Accessibility)
+Total live question tests:        45 (T1–T45) + 2 controlled retries (R24, R38) + 3-turn chain-1 retry
+PASS/WARN/FAIL/TRANSCRIPTION FAIL: 36 / 4 / 3 / 2
+Follow-up chains passed:          4 of 6 primary (C1, C6 failed; C1 passes on controlled retry)
+Timing/race result:               normal pass 3/3 correct; early pass 0/3 answered the just-asked question (1 skipped, 2 stale-turn)
+P0 / P1 / P2 / P3:                0 / 0 / 4 issue groups / several
+
+PACK DATA / RETRIEVAL:  FINAL for UK-spelled phrasing; live run exposed a US-spelling / proper-noun / spoken-currency retrieval gap (P2-a/b/c)
+INSTALLED APP:          LOADED / READY; live path (audio → transcript → Option+Space → suggestion) works end-to-end
+LIVE OVERLAY SMOKE:     EXECUTED via scripted production path; suggestion text read from saved session record, overlay rendering not visually inspected
+LIVE OVERLAY VERDICT:   PASS WITH MANUAL CAUTIONS
 ```
 
-## 6. To finish (whoever has an unlocked Mac and Computer Use, or Fred at the keyboard)
+## 9. Boundaries respected
 
-1. Unlock the Mac; open *Active Interview…* and record pack name, Ready/warning state and Questions / Broad /
-   follow-up counts (expect 47 / 28 / 97, no warnings).
-2. Start Listening; play each battery question with `say -r 175 "<question>"`, wait for the transcript to settle,
-   press ⌥Space, read the suggestion (Accessibility tree or Settings → History session record), and score it per the
-   brief's PASS standard (§I) including P0–P3 severities.
-3. Run chains 1–6 as consecutive turns, then the timing test (three questions × early/normal).
-4. Do not modify runtime code; record repros for ChatGPT.
-
-Priority order if time is short (highest interview risk first): tests 29, 30 (false-premise probes), 8, 9–12
-(forecast/Excel truth), 13–20 (concept answers must be usable, not a gap statement), 33–34 + chain 4 (Culligan),
-37–40 (BOM three days / Phonix two staff / 96% by value), 32 (no salary figure).
-
-## 7. Boundaries respected
-
-No rebuild, re-sign or reinstall; no Swift/runtime/retrieval/audio/VAD change; no Keychain change; no macOS
-privacy/security setting changed; the locked screen was not bypassed. Only local pack data was replaced (the
-authoritative iCloud pack file — backed up beforehand as `…backup-20260924*.md` — and its installed copy) and the
-installed app was quit and relaunched once.
+No rebuild, re-sign or reinstall; no Swift/runtime/retrieval/audio/VAD change; no Keychain change; no macOS privacy/security setting changed. Only actions: menu clicks (Start/Stop Listening), `say`, Option+Space key events, read-only reads of the app's log/session files and the iCloud pack. The app is left stopped (not listening). Test sessions were written to History by the app (12 new session records dated 2026-09-24).

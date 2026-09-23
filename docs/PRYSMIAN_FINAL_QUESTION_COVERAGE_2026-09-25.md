@@ -487,14 +487,14 @@ multi-part because a cold hit carries only the parent answer).
 ```text
 PACK DATA / RETRIEVAL: FINAL / COVERAGE-COMPLETE (pass 7)
 INSTALLED APP:         LOADED / READY (fresh process loaded the pack UUID; corrected pack written and relaunched)
-LIVE OVERLAY SMOKE:    NOT EXECUTED — BLOCKED (see docs/PRYSMIAN_COMPUTER_USE_SMOKE_2026-09-24.md)
+LIVE OVERLAY SMOKE:    EXECUTED 2026-09-24 via scripted production path — PASS WITH MANUAL CAUTIONS (see docs/PRYSMIAN_COMPUTER_USE_SMOKE_2026-09-24.md)
 ```
 
 Activation evidence: the corrected pack was written with the production `InterviewPackPersistence`; the
 production `load()` returned `packs: 5`, active `B06EFB8D-ACAF-415B-8C78-39237D12EF05`, no warnings, active
 Q/B/follow-ups **47 / 28 / 97**, `importWarnings: []`; the installed app was quit and relaunched (no rebuild) and its
 own log shows `PACK loaded count=5 active=B06EFB8D-…` on the fresh process. The Active Interview *UI* was not
-inspected (no window could be opened: the Mac's screen was locked).
+inspected at that time (screen locked); it was inspected in the later live run: Ready, 47 / 28 / 97.
 
 ## Pack structure (final)
 
@@ -517,8 +517,12 @@ inspected (no window could be opened: the Mac's screen was locked).
 
 ## Remaining P2 / manual-prep items
 
-- **Live overlay smoke (45 questions, 6 chains, 3×2 timing tests) not run** — needs Computer Use or Fred at the
-  keyboard on an unlocked Mac; see the smoke document for the exact pre-check already done and the blocker.
+- **Live overlay smoke run (45 questions, 6 chains, 3×2 timing tests)** — 0 P0 / 0 P1; open P2s from the live run:
+  (a) US-spelling gap ('modeling'/'realized' → PACK_MISS: T9, T13, T22, chain-6 follow-up); (b) 'Phonix' heard as
+  'Phonics' → no route, fallback denies a verified headcount; (c) 'AUD 36,000' heard as 'thirty six thousand
+  Australian dollars' → chain 1 parent/follow-up miss; (d) Option+Space pressed ~0.3 s after speech gives no answer or
+  a one-question-behind answer. Overlay rendering was not visually inspected (overlay is invisible to capture);
+  suggestion text was read from the app's session record. Details: docs/PRYSMIAN_COMPUTER_USE_SMOKE_2026-09-24.md.
 - Concept answers 144–161 words: deliberate; spoken in full they exceed a comfortable 30-second answer.
 - B28 has no headcounts (resume: ~10 SOPs, ~8 + ~5 users trained) — confirm and add to Matrix if Fred wants numbers spoken.
 - "30+ outbound orders per day" exists only in the resume, not the Matrix.
@@ -531,7 +535,7 @@ inspected (no window could be opened: the Mac's screen was locked).
 ```text
 PACK DATA / RETRIEVAL: FINAL / COVERAGE-COMPLETE
 INSTALLED APP: LOADED / READY
-LIVE OVERLAY SMOKE: NOT EXECUTED (BLOCKED) — manual/Computer-Use check still pending
+LIVE OVERLAY SMOKE: EXECUTED — PASS WITH MANUAL CAUTIONS (overlay rendering itself still to be eyeballed)
 ```
 
 Pass 7 changed only the Interview Pack Markdown (iCloud `JOBS/`) and its installed copy, plus repository docs.
