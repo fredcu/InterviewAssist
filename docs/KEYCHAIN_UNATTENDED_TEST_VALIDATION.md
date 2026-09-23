@@ -455,7 +455,24 @@ Current self-signed fresh rebuilds remain an interim HOLD, not a durable unatten
 
 §12.6 (pass 4) mischaracterized `security find-generic-password -g` as a safe metadata-only read. It is not: macOS's `-g` flag requests and can print the item's actual secret value, not just attributes like `cdat`/`mdat`. That line has been struck through in §12.6 and must not be used as a template for future inspection.
 
-**Safe alternative for any future item inspection**: `security find-generic-password -s "com.stealth.app" -a "openai-api-key"` (no `-g`) — returns attributes only (`cdat`, `mdat`, `acct`, `svce`, ACL info), never `kSecValueData`. Equivalently, a `SecItemCopyMatching` query that omits `kSecReturnData` (as `KeychainStore.checkAvailability()`'s own non-interactive probe already does for the app's runtime code — this correction is about the *audit/diagnostic* command used from the shell during this validation work, not the app's Keychain-access code, which was never at issue).
+**Safe alternative for any future item inspection** — and this is a distinct concern from the runtime code, kept separate on purpose:
+
+```text
+For audit/metadata inspection (shell/CLI, this validation work):
+- security find-generic-password -s "com.stealth.app" -a "openai-api-key" (no -g)
+  can be used for non-secret item attributes/metadata (e.g. cdat/mdat).
+  For detailed ACL inspection, use the read-only Security.framework ACL APIs
+  already used in the earlier audit (§11.1) — not this CLI form.
+
+For InterviewAssist runtime readiness (unchanged, correct, not being revised here):
+- KeychainStore.checkAvailability() intentionally requests kSecReturnData=true
+  in a no-UI child-process probe (KeychainStore.decryptProbeOnce() via
+  nonInteractiveReadQuery()), because it must prove the actual secret can be
+  decrypted non-interactively — item existence alone (kSecReturnData=false,
+  pass 1's original approach, §10.1) is not sufficient for that guarantee.
+```
+
+The important guarantee for the safe CLI path is only that it does not request/display the password value — it is not, and was never meant to be, a description of what the app's own runtime probe does.
 
 **Exposure investigation for the pass-4 command** (not rerun — investigated from this session's own recorded command/output only, per the closure prompt's instruction not to replay it):
 
