@@ -134,14 +134,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Rebind live whenever Settings records a new shortcut.
         coordinator.onHotkeysChanged = { [weak self] in self?.hotkeys.reload() }
 
-        // Await the real (non-"checking") result before deciding whether to surface Settings —
-        // `keychainAvailability` starts as `.checking`, and treating that placeholder as "missing"
-        // would open Settings on every launch even when a valid key is already stored, stealing
-        // focus during unattended live tests.
+        // Await the real (non-"checking") result before deciding whether to surface Settings.
+        // Only `.missing` (genuine first-run/no-key) auto-opens Settings — see
+        // `KeychainLaunchPolicy`. `.interactionRequired`/`.accessDenied`/`.otherError` mean a key
+        // exists but couldn't be read non-interactively (e.g. a fresh rebuild under the current
+        // self-signed identity), and must NOT auto-open Settings or steal focus during unattended
+        // live tests.
         Task { @MainActor [weak self] in
             guard let self else { return }
             await self.coordinator.refreshKeyStateAsync()
-            if !self.coordinator.hasAPIKey {
+            if KeychainLaunchPolicy.shouldAutoOpenSettings(for: self.coordinator.keychainAvailability) {
                 self.openSettings()
             }
         }

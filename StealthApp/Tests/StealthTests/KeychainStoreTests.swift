@@ -265,4 +265,16 @@ final class KeychainStoreTests: XCTestCase {
     func testCheckingIsDistinctFromMissing() {
         XCTAssertNotEqual(KeychainAvailability.checking, KeychainAvailability.missing)
     }
+
+    // MARK: - KeychainLaunchPolicy (final-closure Finding A)
+
+    /// Only genuine first-run/no-key should auto-open Settings and steal focus at launch.
+    func testShouldAutoOpenSettingsOnlyForMissing() {
+        XCTAssertTrue(KeychainLaunchPolicy.shouldAutoOpenSettings(for: .missing))
+        XCTAssertFalse(KeychainLaunchPolicy.shouldAutoOpenSettings(for: .checking))
+        XCTAssertFalse(KeychainLaunchPolicy.shouldAutoOpenSettings(for: .available))
+        XCTAssertFalse(KeychainLaunchPolicy.shouldAutoOpenSettings(for: .interactionRequired))
+        XCTAssertFalse(KeychainLaunchPolicy.shouldAutoOpenSettings(for: .accessDenied))
+        XCTAssertFalse(KeychainLaunchPolicy.shouldAutoOpenSettings(for: .otherError(errSecParam)))
+    }
 }

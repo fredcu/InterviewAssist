@@ -36,6 +36,18 @@ enum KeychainAvailability: Equatable {
     }
 }
 
+/// Pure policy for whether launch should auto-open Settings, kept separate from `AppDelegate` so
+/// it's testable without spinning up AppKit. Only a genuine first-run/no-key condition should
+/// steal focus — `.interactionRequired`/`.accessDenied`/`.otherError` are all "a key exists but
+/// something's wrong," and popping Settings for those on every unattended fresh rebuild (where
+/// the self-signed identity's cdhash changed and existing trust hasn't carried over) would steal
+/// focus during live tests.
+enum KeychainLaunchPolicy {
+    static func shouldAutoOpenSettings(for availability: KeychainAvailability) -> Bool {
+        availability == .missing
+    }
+}
+
 /// Result of `KeychainStore.save(_:)` — lets callers show success only when the write actually
 /// succeeded, rather than assuming it did.
 enum KeychainSaveResult: Equatable {

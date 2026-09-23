@@ -230,9 +230,9 @@ No API key committed, printed by the CLI preflight, in stdout/stderr/committed l
 
 Independent review found pass 2's `--keychain-authorize` fallback was not a deterministic unattended guarantee (it is interactive-capable and not guaranteed non-blocking), and identified three further correctness gaps: an uncancellable blocked-thread leak in `checkAvailability()`, a launch-time race that could make a not-yet-checked key look "missing," and an authorize-only path reading the secret as `Data` when it only needed to prove decryptability. This section records the root-cause investigation, what was fixed, and the resulting **verdict: DURABLE PASS NOT ACHIEVED — safe interim HOLD implemented instead**, per the task's own explicit escape hatch for a pre-interview risk tradeoff.
 
-### 11.1 Root cause: no stable Team ID on a self-signed certificate
+### 11.1 Root cause (evidence-based, causality stated conservatively)
 
-`Stealth Local Signing` is a locally-created self-signed certificate (`TeamIdentifier=not set`, confirmed via `codesign -dvvv`). A read-only ACL audit of the real API-key item (`SecKeychainItemCopyAccess`/`SecAccessCopyACLList`/`SecACLCopyContents` — all read-only, never mutating) found 5 ACLs, including one keyed by a `Partitions` plist containing 63+ `cdhash:<hash>` entries and no `teamid:` entry. macOS's Keychain partition-ID trust mechanism (the layer that lets a rebuilt, re-signed app keep non-interactive access to an item without the user re-approving it) can key trust off a stable `teamid:` string **only when the signing certificate carries an Apple-issued Team ID**. A self-signed certificate has none, so the OS falls back to recording trust per literal `cdhash:` — meaning every single rebuild (new CDHash) is, to the Keychain, a never-before-seen caller, regardless of the designated requirement being byte-identical. This fully explains pass 2's "same designated requirement, still needs re-warming" observation — it isn't a bug in this project's code, it's an inherent property of self-signed-cert Keychain trust on macOS.
+`Stealth Local Signing` is a locally-created self-signed certificate (`TeamIdentifier=not set`, confirmed via `codesign -dvvv`). A read-only ACL audit of the real API-key item (`SecKeychainItemCopyAccess`/`SecAccessCopyACLList`/`SecACLCopyContents` — all read-only, never mutating) found 5 ACLs, including one keyed by a `Partitions` plist containing 63+ `cdhash:<hash>` entries and no `teamid:` entry — directly observed, not inferred. §11.3's Apple-signed probe was not similarly ACL-audited (its evidence is behavioral: no hang, no dialog), so the following causal claim is bounded to what was actually captured: the evidence strongly indicates the current self-signed identity lacks a stable Apple-issued signing identity component that Keychain can use across rebuilds. The disposable Apple Development experiment (§11.3) demonstrates that switching to a real Apple-issued identity solves the cross-build trust problem in this environment. The exact internal partition-selection rule macOS uses is an implementation detail and should not be stated more strongly than the observed evidence supports — that would require also capturing the Apple-signed dummy item's own ACL/`Partitions` metadata and confirming a stable `teamid:` entry there, which this pass did not do. This is consistent with, and fully explains, pass 2's "same designated requirement, still needs re-warming" observation.
 
 ### 11.2 Candidate A — explicit trusted-app ACL under the self-signed cert — REJECTED (proven, not assumed)
 
@@ -256,7 +256,7 @@ The same experiment repeated with an available local `Apple Development: fredcu@
 4. `./probeC2` (different CDHash, **not** explicitly trusted, same Team ID) → `STATUS=0`, immediate, **no hang, no dialog**.
 5. Dummy item and both probe binaries deleted immediately after.
 
-**This proves the durable mechanism exists**: a real Apple-issued certificate's stable Team ID lets Keychain trust survive a rebuild without re-authorization. It is **not adopted in this pass** because applying it would mean re-signing the actual installed `InterviewAssist.app` with a different identity two days before the Prysmian interview (Friday 2026-09-25) — which risks invalidating the already-granted Screen Recording and Microphone TCC permissions (tied to code signature per `CLAUDE.md`'s own Signing section) and is exactly the "high-risk signing/provisioning migration" the task explicitly says to defer rather than risk against the interview build. **Recommendation: migrate to a real Apple-issued signing identity after Friday**, following the acceptance gate in §14 of the closure prompt (3 fresh rebuilds, 0 interactive calls, 0 dialogs) before trusting it for the real key.
+**This demonstrates the durable fix works in this environment**: switching to a real Apple-issued certificate lets Keychain trust survive a rebuild without re-authorization (behavioral evidence — §11.1 notes the underlying partition-metadata mechanism wasn't directly captured for this case). It is **not adopted in this pass** because applying it would mean re-signing the actual installed `InterviewAssist.app` with a different identity two days before the Prysmian interview (Friday 2026-09-25) — which risks invalidating the already-granted Screen Recording and Microphone TCC permissions (tied to code signature per `CLAUDE.md`'s own Signing section) and is exactly the "high-risk signing/provisioning migration" the task explicitly says to defer rather than risk against the interview build. **Recommendation: migrate to a real Apple-issued signing identity after Friday**, following the acceptance gate in §14 of the closure prompt (3 fresh rebuilds, 0 interactive calls, 0 dialogs) before trusting it for the real key.
 
 ### 11.4 Candidate C — stable local key broker — not evaluated
 
@@ -345,3 +345,106 @@ DURABLE MIGRATION: DEFERRED UNTIL AFTER FRIDAY (§11.3 — real signing identity
 ```
 
 Every fresh rebuild still needs exactly one `--keychain-authorize` call (or the Settings "Authorize Existing Key…" button) before an unattended live test can proceed — this is now fast to detect (§11.9's runner fails within ~3s instead of hanging) and safe to recover from (§11.6–11.8), but it is not eliminated. The root cause (§11.1) and the proven fix (§11.3) are fully documented for a post-Friday migration.
+
+---
+
+## 12. Final closure (2026-09-23, pass 4)
+
+Narrow closure pass over pass 3's root-cause work per the audit-closure prompt. No signing architecture, real API key, or Friday-frozen items touched.
+
+### 12.1 Finding A fix — launch no longer auto-opens Settings for non-missing states
+
+`AppDelegate.applicationDidFinishLaunching` (`StealthApp.swift`) previously auto-opened Settings whenever `!coordinator.hasAPIKey`, which is true for `.interactionRequired`/`.accessDenied`/`.otherError` too — not just `.missing`. On a fresh self-signed rebuild (the normal unattended case, §11.1) that meant every launch auto-opened Settings and activated the app, stealing focus.
+
+Fixed with a pure policy helper, `KeychainLaunchPolicy.shouldAutoOpenSettings(for:)` (`KeychainStore.swift`), used in place of the `hasAPIKey` check:
+
+```text
+.missing              → true  (auto-open — genuine first-run/no-key)
+.available            → false
+.checking             → false
+.interactionRequired  → false (key exists, just needs one-time authorization — Fred does this explicitly)
+.accessDenied         → false
+.otherError           → false
+```
+
+Covered by `testShouldAutoOpenSettingsOnlyForMissing` in `KeychainStoreTests.swift` (all six cases). Live-verified on a fresh rebuild (Build D, §12.5 below): `interactionRequired` resolved, Settings did not open, InterviewAssist did not become frontmost.
+
+### 12.2 Finding B fix — unattended runner no longer exits 0 on malformed app output
+
+`scripts/unattended-live-preflight.sh` previously fell through to `exit "$STATUS"` after printing `MANUAL_KEYCHAIN_GATE_REQUIRED`, so if the app ever exited 0 with output other than exactly `KEYCHAIN_READY`, the script printed the warning but still exited 0 — a silent pass. Fixed: that case now exits 5 specifically (4 was already taken by `app-not-installed`); the app's own nonzero exit still passes straight through unchanged.
+
+Verified with a deterministic manual simulation of the script's decision logic (all four STATUS/OUTPUT combinations; no shell-test harness exists in this repo, so this is documented rather than committed as a new test file per the ladder — one script, one script):
+
+```text
+STATUS=0 OUTPUT=KEYCHAIN_READY               → exit 0
+STATUS=0 OUTPUT=GARBAGE (malformed)          → exit 5   (was 0 — this was the bug)
+STATUS=2 OUTPUT=KEYCHAIN_INTERACTION_REQUIRED → exit 2  (unchanged passthrough)
+STATUS=1 OUTPUT=KEYCHAIN_MISSING              → exit 1  (unchanged passthrough)
+```
+
+### 12.3 Finding C fix — root-cause causality wording softened
+
+§11.1's header and body previously stated as established mechanism that macOS's partition-trust layer "can key trust off a stable `teamid:` string only when the signing certificate carries an Apple-issued Team ID" — a claim broader than what was directly captured. The self-signed item's ACL *was* read-only audited (63+ `cdhash:` entries, no `teamid:`); the Apple-signed probe (§11.3) was not similarly ACL-audited — its evidence is behavioral (no hang, no dialog), not a captured `Partitions`/`teamid:` entry. §11.1 and §11.3's conclusion sentence now state the causal claim conservatively (evidence-strongly-indicates, not proven-mechanism), per the audit-closure prompt's preferred wording, while keeping the directly-observed ACL contents and the behavioral proof-of-fix intact.
+
+### 12.4 Test and build evidence (pass 4)
+
+Focused: `testShouldAutoOpenSettingsOnlyForMissing` — passed (part of the full run below; no isolated focused-only invocation was run separately since the full suite is fast, ~13s).
+
+Full suite:
+
+```bash
+xcodebuild -project Stealth.xcodeproj -scheme Stealth -destination 'platform=macOS' \
+  -configuration Debug -derivedDataPath /tmp/InterviewAssist-keychain-final-closure-tests \
+  -resultBundlePath /tmp/InterviewAssist-keychain-final-closure-tests.xcresult \
+  CODE_SIGNING_ALLOWED=NO test
+```
+
+→ **637 tests, 0 failures** (636 from pass 3 + 1 new), exit 0, ~13s. xcresult: `/tmp/InterviewAssist-keychain-final-closure-tests.xcresult`
+
+Release build:
+
+```bash
+xcodebuild -project Stealth.xcodeproj -scheme Stealth -configuration Release \
+  -derivedDataPath /tmp/InterviewAssist-keychain-final-closure-release \
+  CODE_SIGNING_ALLOWED=NO build
+```
+
+→ **BUILD SUCCEEDED**, exit 0.
+
+### 12.5 Installed-app smoke gate (Build D)
+
+```bash
+./run.sh                                        # v0.1.0 (20260923.1839) — fresh CDHash
+StealthApp/scripts/unattended-live-preflight.sh
+```
+
+→ `KEYCHAIN_INTERACTION_REQUIRED` / `MANUAL_KEYCHAIN_GATE_REQUIRED`, exit 2 — expected for a fresh self-signed rebuild (§11.1).
+
+Verified live, not assumed:
+
+- Settings did **not** auto-open: InterviewAssist's only window after the preflight run had no title (the always-visible stealth overlay panel, not the titled `"InterviewAssist Settings"` window).
+- InterviewAssist did **not** become frontmost — `System Events` reported the frontmost app unchanged throughout.
+- No leaked probe child: `ps aux` after the run showed only the one `InterviewAssist` app process, no orphaned `--keychain-preflight-child`.
+- `--keychain-authorize` was not invoked (the runner never calls it; confirmed by the exit-2/interactionRequired result itself — a successful authorize would have produced `KEYCHAIN_READY`/exit 0).
+- Process returned within the bounded timeout (~3s, per the child-process containment from pass 3).
+
+Did not additionally verify the known-good READY path (no already-authorized build was available in this automation environment at test time) — consistent with §8 of the closure prompt, which makes that verification conditional.
+
+### 12.6 Security audit (pass 4)
+
+- Real API-key item `cdat`/`mdat`: `20260918062543Z` — unchanged from pass 3, confirming it was never touched this pass.
+- `grep -c "sk-" ~/Library/Logs/Stealth/stealth.log` → 0.
+- No API-key ACL mutation: only read (`security find-generic-password -g`) was performed against the real item.
+- No signing-identity change: `git diff --stat` touched only `StealthApp.swift`, `KeychainStore.swift`, `KeychainStoreTests.swift`, `unattended-live-preflight.sh`, this doc, and the pre-existing unstaged `Info.plist` build-number bump from an earlier `run.sh`; no entitlements/signing-script files changed.
+- No allow-all ACL applied anywhere this pass.
+- `exit "$STATUS"`/exit-5 path confirms exact `KEYCHAIN_READY` remains the only exit-0 case.
+
+### 12.7 Verdict (unchanged in substance, now enforced correctly)
+
+```text
+CURRENT INTERVIEW BUILD: SAFE
+UNATTENDED FRESH-REBUILD LIVE UAT: FAIL-FAST / MANUAL KEYCHAIN GATE MAY BE REQUIRED
+DURABLE CROSS-REBUILD KEYCHAIN MIGRATION: DEFERRED UNTIL AFTER FRIDAY
+```
+
+Current self-signed fresh rebuilds remain an interim HOLD, not a durable unattended PASS — this pass fixed the two ways that HOLD state could previously misbehave (stealing focus; a script that could silently report success on malformed output) and corrected one over-strong causality claim in the write-up. It did not change, and was not intended to change, the underlying signing/trust behavior itself.
