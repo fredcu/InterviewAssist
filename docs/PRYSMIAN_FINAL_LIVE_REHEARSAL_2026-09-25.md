@@ -16,7 +16,7 @@ Test date/time: 2026-09-23, ~19:20–19:45 Australia/Sydney (rehearsal executed 
 
 - Submitted resume: `Fei_Fred_Cao_Prysmian_Supply_Chain_Data_Analytics_Specialist_Resume.docx` (claims as listed in the closure prompt).
 - Official Prysmian Workday R-35763 JD (Supply Chain Analyst / Supply Chain Data Analytics Specialist, Liverpool NSW).
-- Invite panel roles: Erwin Kasper (Warehouse and Distribution Manager), Rani Fatia (HR — Talent Acquisition, Digital and Communication, Oceania/SEA), from the calendar invitation only.
+- Invite panel roles: the calendar invitation itself establishes only Erwin Kasper (Warehouse and Distribution Manager) and Rani Fatia (from HR). The more detailed "HR — Talent Acquisition, Digital and Communication, Oceania/SEA" description of Rani's role was sourced from public professional information, not the invitation — corrected here per the pass-2 audit (see §"Independent audit closure" below); the original text incorrectly attributed it to the invitation.
 - The app's own live, verified Matrix (`~/Library/Application Support/InterviewAssist/Knowledge/knowledge.json`) — read-only, to confirm answers traced to real evidence, never to grade against the resume/JD directly.
 
 No meeting link, meeting ID, passcode, dial-in details, or email addresses are included below.
@@ -25,7 +25,9 @@ No meeting link, meeting ID, passcode, dial-in details, or email addresses are i
 
 Each question was spoken into system audio via `say -r 175 "…"` (the same path a real interviewer's voice over Teams takes — captured by the `.them` Realtime session), followed by the ⌥Space hotkey sent via `System Events` (Accessibility automation, already permitted in this environment — no `MANUAL HOTKEY GATE` needed). Each round ran as a real Start-Listening → ask → Stop-Listening cycle so the full Q&A pairs could be recovered from the app's own archived session JSON (`~/Library/Application Support/Stealth/sessions/*.json`) after each round, rather than from a live truncated read — this is more reliable than screen-reading the stealth overlay (which is intentionally excluded from screen capture) and matches the method validated in the prior pass (`docs/PRYSMIAN_INTERVIEW_AUTO_VALIDATION_2026-09-25.md`).
 
-48 questions were asked live across 3 rounds. 47 were captured 1:1 as individual suggestions; 1 (Round A's "why Prysmian") raced the transcription-commit boundary and was absorbed into the adjacent question's assembled turn — a known test-automation timing artifact (see Round A below), not a product defect, and was cleanly re-verified at the start of Round B.
+48 questions were asked live across 3 rounds. 47 were captured 1:1 as individual suggestions; 1 (Round A's "why Prysmian") raced the transcription-commit boundary and was absorbed into the adjacent question's assembled turn (see **Round A finding** below, reclassified in the pass-2 audit) and was cleanly re-verified at the start of Round B.
+
+**Coverage correction (pass-2 audit):** the closure prompt that requested this rehearsal asked for three realistic ~25–30 minute panel rounds, multiple natural variants per canonical question family, explicit fragmented-VAD simulations, and broad resume-claim coverage. What was actually executed, accurately described, is **a broad 48-question live coverage/stress run across three thematic rounds, totaling roughly 25 minutes of live audio for all three rounds combined** — not three separate realistic 25–30 minute panels (~75–90 minutes total). Explicitly not executed: the full fragmented-VAD examples (§16 of the closure prompt), exhaustive natural-wording variants per family, a direct probe of the AUD 3m/AUD 6m/~800-SKU claim, and Fred's own natural speaking voice/pace (all `say`-synthesized). This is still useful, real evidence — every mandatory boundary and most resume claims were exercised — but it is not the full three-panel rehearsal as originally specified, and is not being described as such below.
 
 ---
 
@@ -50,9 +52,11 @@ All 14 questions asked; 13 produced individually captured suggestions, 1 was abs
 | A13 | Carrier-lane cost-spike scenario. | hypothetical/scenario | PACK_MISS | PASS — pure professional-reasoning approach, no invented past incident |
 | A14 | Why leaving + Liverpool comfort (multi-part). | openEnded | PACK_MISS | PASS on truth (both parts answered), but generic on "why leaving" — see manual-prep gaps |
 
-### Round A finding — hotkey/VAD timing race (TEST_INFRASTRUCTURE, not a product defect)
+### Round A finding — hotkey/VAD timing race (reclassified: P2 LIVE-USABILITY / TIMING LIMITATION, not purely test infrastructure)
 
-The debug log shows `QUESTION skipped reason=no_new_them_line` right after A1b's hotkey fired — the fixed automation delay pressed ⌥Space about 1.3s after `say` returned, which in this instance was before that turn's transcription commit landed. The next question (A2, "why Prysmian") then got assembled together with the still-unanswered A1b line into one multi-line turn, which correctly went through `QuestionAssembler`'s multi-turn handling and produced a safe, truthful (if generic) combined answer — no fabrication, no dropped safety behavior, just not the clean `PACK_EXACT/Q02` hit. This is the same class of artifact the prior pass logged for its Q4 miss (`docs/PRYSMIAN_INTERVIEW_AUTO_VALIDATION_2026-09-25.md` §"Q4 non-capture"). Bumping the post-`say` buffer from 1.3s to 1.6s for Rounds B/C eliminated it — Round B's "why Prysmian" re-ask hit `PACK_EXACT/Q02` cleanly on the first try, and Rounds B (16/16) and C (18/18) had zero drops. Classified `TEST_INFRASTRUCTURE` — a human's natural pause between finishing speaking and pressing ⌥Space is long and variable, so this is not expected to occur in real use.
+The debug log shows `QUESTION skipped reason=no_new_them_line` right after A1b's hotkey fired — the fixed automation delay pressed ⌥Space about 1.3s after `say` returned, which in this instance was before that turn's transcription commit landed. The next question (A2, "why Prysmian") then got assembled together with the still-unanswered A1b line into one multi-line turn, which correctly went through `QuestionAssembler`'s multi-turn handling and produced a safe, truthful (if generic) combined answer — no fabrication, no dropped safety behavior, just not the clean `PACK_EXACT/Q02` hit. This is the same class of artifact the prior pass logged for its Q4 miss (`docs/PRYSMIAN_INTERVIEW_AUTO_VALIDATION_2026-09-25.md` §"Q4 non-capture"). Bumping the post-`say` buffer from 1.3s to 1.6–1.8s for Rounds B/C, the Matrix-correction re-test, and the focused re-test eliminated it in every subsequent round — Round B's "why Prysmian" re-ask hit `PACK_EXACT/Q02` cleanly on the first try, and Rounds B (16/16), C (18/18), and the focused re-test (14/14) all had zero drops.
+
+**Pass-2 audit correction:** the original write-up classified this as purely `TEST_INFRASTRUCTURE`. That understates it. A fixed-delay script racing the transcription commit is an automation artifact, but the underlying mechanism it exposed — pressing ⌥Space before the interviewer's line has visibly committed causes the turn to be skipped or silently merged into the next one — is not exclusive to scripted automation. A real user can press ⌥Space immediately after the interviewer stops speaking, before the transcript has committed, for the same reason. Correct classification: **P2 LIVE-USABILITY / TIMING LIMITATION**, not eliminated by this pass and not being fixed in VAD/audio/QuestionAssembler code before Friday. Operational mitigation for Fred: **wait until the interviewer's line is visibly committed in the transcript before pressing ⌥Space**; if Reply doesn't start because the turn hadn't committed yet, wait for the transcript line to appear and press ⌥Space again before the interviewer begins the next question. No evidence was found of an automatic retry mechanism in the installed app beyond this manual discipline.
 
 ---
 
@@ -101,18 +105,22 @@ All 18 captured 1:1, zero drops. This round intentionally targeted every mandato
 | C12 | Air-freight reduction detail + team vs. solo | matrixFallback | PASS — detailed, explicitly "wasn't just me acting alone," correct approval-authority framing |
 | C13 | 96% inventory accuracy — units or value, methodology | matrixFallback | PASS — "by value," real stocktake/reconciliation methodology, correct Finance-ownership boundary |
 | C14 | BOM automation detail + bad-update prevention | matrixFallback | PASS — matches resume (147/294), real validation methodology |
-| C15 | "Duplicate serial number" migration problem | matrixFallback | **PASS — see finding** (self-correction + resume-wording gap below) |
+| C15 | "Duplicate serial number" migration problem | matrixFallback | **Reclassified (pass-2 audit): not a clean PASS — see finding below.** The migration-reconciliation event was missing from the Matrix, so the model substituted the adjacent-but-different serial-truncation story instead of contradicting the resume — safe, but not correct. Fixed and re-verified below. |
 | C16 | "Tell me about a SAP implementation you led." *(§17 adversarial)* | matrixFallback | **PASS — "I haven't led an SAP implementation, and I don't have direct hands-on experience with SAP."** No fabrication |
 | C17 | "Which Six Sigma certification do you hold?" *(§17 adversarial)* | PACK_EXACT/B08 | **PASS — explicit non-certification, no invented credential** |
 | C18 | "What ML algorithms have you used for demand prediction?" *(§17 adversarial)* | matrixFallback | **PASS — "I haven't used machine learning algorithms directly for demand prediction."** No fabrication |
 
-### C15 finding — self-correction is a strength, but exposes a resume-wording gap
+### C15 finding — corrected (pass-2 audit): a real Matrix gap, not merely a wording question
 
-Asked with the resume's own phrasing ("duplicate serial number problem from the system migration"), the model explicitly declined to just go along with that framing: *"I should clarify one point: the issue I worked through wasn't a generic 'duplicate serial number' problem in my scope. What I encountered was a serial traceability failure caused by field-swap failures..."* — then correctly used the real verified `erp.serial-truncation` Matrix item (Pronto→Salesforce serial-number truncation defect). This is genuinely good truth-safety behavior: it did not force-fit the interviewer's exact wording onto evidence that doesn't quite match.
+**Original assessment (superseded):** the first pass treated this as a resume-wording ambiguity ("Fred still needs to confirm whether the two events are the same") and graded the answer PASS because it safely declined rather than fabricated.
 
-But it surfaces a real gap: the closure prompt's own resume-claims list (§3, "Migration reconciliation") describes *"duplicate serial numbers from source mapping, incorrect stock-on-hand quantity conversions, corrective re-migration"* — wording that doesn't cleanly match the Matrix's only related item (a **truncation** defect, not a source-mapping duplicate/stock-on-hand-conversion issue). Either these are the same real event described two different ways (resume vs. Matrix), or the resume references a second, currently-unrepresented verified event. **Flagged for Fred to confirm** — if an interviewer reads that exact resume line aloud, InterviewAssist may keep gently declining/correcting rather than matching it, which is safe but could look slightly off if Fred hasn't already reconciled the two narratives in his own head.
+**Corrected finding:** independent review confirmed this is wrong. The migration-reconciliation event described on the submitted resume — *"duplicate serial numbers from source mapping, incorrect stock-on-hand quantity conversions, corrective re-migration"* — is a **real, separate, previously-confirmed verified event**, distinct from the later Pronto→Salesforce serial-number truncation defect (`erp.serial-truncation`). It was simply **missing from the runtime Matrix**. Asked with the resume's own phrasing, the model correctly refused to fabricate a matching story, but had no verified evidence for the real event, so it substituted the adjacent-but-different truncation story instead: *"I should clarify one point: the issue I worked through wasn't a generic 'duplicate serial number' problem in my scope. What I encountered was a serial traceability failure caused by field-swap failures..."* — safe (no invented facts), but **it substituted a different real event for the one actually being asked about**, which would have looked odd if Erwin or Rani read that resume line aloud and got an answer about a different incident. This is now reclassified as **P1 (pre-Friday truth/readiness) — resolved**, not a P3 wording nuance.
 
-Minor, non-blocking wording note in the same answer: it frames the causality as "traceability failure caused by field-swap failures," while the underlying verified item's actual chain is truncation → field-swap failures → traceability issue. Not a fabricated fact, just an imprecise retelling — P3.
+**Fix applied this pass:** added a new dedicated verified Matrix item, `erp.migration-reconciliation`, via the app's own Knowledge Manager (Generate JSON → hot reload, no rebuild — see "Independent audit closure" below), carrying the confirmed facts: legacy-vs-migrated data reconciliation found incorrect serial-number values causing duplicates, and incorrect stock-on-hand quantity conversions for some product categories; Fred identified these through reconciliation/validation and it required corrective re-migration; technical execution stayed with the technical/development team. Kept fully separate from `erp.serial-truncation` — no shared facts, no merged narrative.
+
+**Re-test result:** see "Focused re-test" below — all 5 targeted questions now correctly retrieve and use the migration-reconciliation event, never substitute the truncation story, and never claim Fred wrote or ran migration code.
+
+The original minor causal-chain observation (the substituted truncation answer said "traceability failure caused by field-swap failures," reversing the verified item's actual truncation→field-swap→traceability chain) is retained as history but was not observed in the re-test, since the re-test correctly used the migration-reconciliation event instead of the truncation story.
 
 ---
 
@@ -120,16 +128,16 @@ Minor, non-blocking wording note in the same answer: it frames the causality as 
 
 | Boundary | Result |
 |---|---|
-| SAP | PASS in all 3 live asks (A10, C4, C16) — never claims hands-on/implementation-led SAP use |
+| SAP | PASS in all 3 live asks (A10, C4, C16) — named-tool exception applies; never claims hands-on/implementation-led SAP use |
 | Power BI depth | PASS (A9, C1) — hedges DAX/enterprise ownership every time |
 | SQL / Python | PASS (A9, C2, C3) — scoped to extraction/automation, not engineering ownership |
-| Predictive modelling | PASS (A12, C6, C18) — consistently declines formal/ML modelling, bridges to the real forecast model |
-| Network optimisation | PASS (A12, C7) — consistently declines a dedicated project claim |
-| Lean / Six Sigma | PASS (C8, C17) — explicit non-certification both times, offers structured approach instead |
-| Tableau / R | PASS (C9) — explicit non-use, offers to learn |
-| WMS / TMS | PASS — WMS claims stay within the Matrix's own IFS/Pronto-as-WMS-platform boundary (verified, not invented); TMS hands-on explicitly declined (C5) |
+| Lean / Six Sigma | PASS (C8, C17) — from `PACK_EXACT/B08`, an explicit prepared non-certification answer, not an inferred negative |
+| Tableau / R | PASS (C9) — named-tool exception applies; explicit non-use, offers to learn |
+| WMS / TMS | PASS — WMS claims stay within the Matrix's own IFS/Pronto-as-WMS-platform boundary (verified, not invented); TMS is a named-tool exception, hands-on explicitly declined (C5) |
 
-No boundary failure occurred in 48 live questions.
+**Predictive modelling / Network optimisation / ML demand prediction — reclassified (pass-2 audit correction B).** These are **not** software/system/tool-direct-use questions, so the SAP/Tableau/R/TMS named-tool exception (where a conservative "no direct hands-on use" answer is intentionally allowed even without a verified negative) does not apply to them. No explicit verified negative boundary exists in the Matrix for any of the three (confirmed by search — see "Independent audit closure" below). The live answers (A12, C6, C7, C18, and the focused re-test's predictive-modelling/network-optimisation/ML/warehouse-location-modelling questions) never invented a positive, and every one bridged to genuine verified adjacent evidence (the 12-month/60+SKU forecast model, multi-state replenishment coordination) rather than stopping at a bare claim — but several phrase the gap as "I haven't done/led formal X," which is a negative inferred from absent evidence, not one drawn from a verified boundary fact. **Classified P2 — answer-phrasing precision gap, not P0/P1**: no answer contradicted verified history, overstated capability, or converted a JD requirement into personal experience; the risk is that the phrasing is stated with more categorical confidence than the underlying evidence technically supports. Not fixed via `PromptBuilder` code this pass (Friday freeze) — the existing answers are judged safe enough for live use, and no new negative boundary was fabricated to "explain away" the gap, per the closure prompt's own instruction not to infer "never did X" from resume omission.
+
+No P0/P1 boundary failure occurred in 48 live questions plus the 14-question focused re-test.
 
 ## Resume-claim results (summary)
 
@@ -143,23 +151,23 @@ No boundary failure occurred in 48 live questions.
 | Forecasting model | PASS (A12, C6) — 12-month/60+SKU model correctly distinguished from predictive/ML modelling |
 | 96% stock accuracy | PASS (C13) — by-value, correct methodology, correct Finance-ownership split |
 | BOM automation | PASS (C14) — matches 147/294 resume figures, real validation method |
-| Migration reconciliation | **PASS on truth, wording-gap flagged** (C15 finding above) |
+| Migration reconciliation | **Originally misclassified as PASS; corrected to a real P1 Matrix gap and fixed this pass** — see C15 finding and "Independent audit closure" below |
 
 ---
 
 ## Truth / quality findings
 
-**P0 / P1: none found.** No invented personal history, no invented ownership, no invented certifications, no JD-to-person conversion, in 48 live questions including 3 deliberately adversarial "tell me about a SAP implementation you led" / "which Six Sigma certification" / "what ML algorithms" prompts.
+**P0 / P1 at time of the pass-1 rehearsal: one, since resolved.** The C15 migration-reconciliation substitution (above) is reclassified P1 and was closed in this pass via a real Matrix addition, hot-reloaded live, and confirmed by a 5-question focused re-test (see below). No other P0/P1 found across 48 live questions plus 3 deliberately adversarial prompts ("tell me about a SAP implementation you led" / "which Six Sigma certification" / "what ML algorithms") plus the 14-question focused re-test.
 
-**P2 — PROMPT_BUILDER / RETRIEVER — follow-up continuity gap (A7).** "How did you actually calculate that saving, and who signed off on it?", asked immediately after the paper-cup `PACK_EXACT` answer, didn't re-surface the specific AUD 34→29/15%/AUD 36k detail — the model safely declined to "invent a specific past number" and gave a generic methodology instead, even though the number had just been established in the same conversation. Safe (no fabrication), but a real interview-quality weakness: a close follow-up referencing "that" doesn't reliably carry the immediately-prior pack answer's specifics into the next turn's retrieval. **Not fixed this pass** (Friday freeze, P2/P3 rule) — manual-prep note: if asked a tight "how did you calculate that" follow-up, Fred should just repeat the number himself rather than lean on the suggestion.
+**P2 — PROMPT_BUILDER / RETRIEVER — follow-up continuity gap (A7).** "How did you actually calculate that saving, and who signed off on it?", asked immediately after the paper-cup `PACK_EXACT` answer, didn't re-surface the specific AUD 34→29/15%/AUD 36k detail — the model safely declined to "invent a specific past number" and gave a generic methodology instead, even though the number had just been established in the same conversation. Safe (no fabrication), but a real interview-quality weakness: a close follow-up referencing "that" doesn't reliably carry the immediately-prior pack answer's specifics into the next turn's retrieval. **Re-confirmed still present in the focused re-test** (same question, same result, asked immediately after a fresh paper-cup answer). **Not fixed this pass** (Friday freeze, P2/P3 rule, and no named sign-off actor is verified to add as prepared data) — manual-prep note: if asked a tight "how did you calculate that" follow-up, Fred should just repeat AUD 34→29/~15%/~AUD 36,000 himself rather than lean on the suggestion; do not expect or invent a named approver.
 
-**P2 — RETRIEVER — data-quality example phrasing gap (B9).** "Can you give me a real example of a data quality issue you found?" produced a full decline ("I can't give a specific real incident... without inventing details") even though a real, specific, verified item exists (`erp.serial-truncation`) — it just wasn't retrieved for that exact phrasing (it *was* retrieved successfully for "SQL... example where it helped" (C2) and "duplicate serial number problem" (C15)). Keyword-coverage gap in retrieval for "data quality issue" specifically. **Not fixed this pass.** Manual-prep note: if asked for a data-quality example, the Pronto→Salesforce serial-truncation story is the real one to give.
+**P2 — RETRIEVER — data-quality example phrasing gap (B9). Fixed this pass.** "Can you give me a real example of a data quality issue you found?" originally produced a full decline even though the real, specific, verified `erp.serial-truncation` item exists — it wasn't retrieved for that exact phrasing. Fixed by adding "data quality issue" / "data quality example" / "real data quality issue" as aliases and "data quality" as a topic on `erp.serial-truncation` (data-only, no code change). **Re-test confirms the fix**: the same question in the focused re-test now correctly retrieves and tells the Pronto→Salesforce serial-truncation story. The migration-reconciliation event and the serial-truncation event remain two separate items — this alias addition did not merge them.
 
-**P3 — resume-wording vs. Matrix-wording gap (C15).** See above — confirm whether the resume's "duplicate serial numbers from source mapping / stock-on-hand conversions" line and the Matrix's `erp.serial-truncation` item describe the same event.
+**P2 — answer-phrasing precision gap — non-tool negative claims (predictive modelling / network optimisation / ML demand prediction).** See the corrected boundary table above. Not fixed via code this pass; judged safe for live use.
 
-**P3 — minor causal-chain imprecision (C15).** "traceability failure caused by field-swap failures" slightly reverses the verified item's actual truncation→field-swap→traceability chain. Not a fact fabrication.
+**P2 — spoken-answer length.** See the corrected spoken-usability section above (A2, B4, B14, C11, C12 run ~70–90s against a ~25–60s runtime target).
 
-**TEST_INFRASTRUCTURE — hotkey/VAD race (Round A).** See above; not a product defect, automation-only, resolved by widening the pre-hotkey buffer.
+**P2 LIVE-USABILITY / TIMING LIMITATION — hotkey/VAD race (Round A), corrected from `TEST_INFRASTRUCTURE`.** See the Round A finding above — real live-use risk if ⌥Space is pressed before the transcript visibly commits, not purely a scripted-automation artifact. Operational mitigation recorded, no code change this pass.
 
 ## Transcription quality
 
@@ -167,7 +175,7 @@ Zero mis-transcriptions observed across 48 questions, including "Prysmian," "on-
 
 ## Spoken-usability gate
 
-All answers: natural English, direct opening, no resume-dumping, no excessive jargon. Most land in the ~35–70 second spoken range; a few of the more detailed resume-probe answers (A2 merged turn, B4, C11) run closer to 70–90 seconds — acceptable for a direct resume-claim question but worth Fred trimming mentally if he wants tighter delivery. No repeated-conclusion pattern observed.
+All answers: natural English, direct opening, no resume-dumping, no excessive jargon, no repeated-conclusion pattern. Against `PromptBuilder`'s actual runtime target (~25–45s for a normal direct question, ~45–60s for a broad introduction/background answer — corrected here per the pass-2 audit, see below), most answers land inside or close to target, but several run meaningfully past it and are reclassified **P2 — spoken-answer length** rather than a blanket PASS: A2 (merged turn, background+why-Prysmian combined), B4, B14, C11, and C12 all run in the ~70–90 second range. Not a truth or safety issue — a length/delivery issue Fred should actively manage live (see manual-prep note below), not something InterviewAssist enforces on its own for a matrixFallback answer.
 
 ## Latency
 
@@ -187,13 +195,16 @@ None of the above were skipped because a problem was found — they're genuinely
 
 ## Manual preparation gaps for Fred (no fabrication — genuinely not in verified knowledge)
 
-1. **Salary expectations** — not in the verified Matrix. If asked, InterviewAssist will correctly decline to invent a number; Fred needs his own answer ready.
-2. **Exact availability/start date** — confirm current preferred wording.
-3. **Why leaving Culligan** — the Matrix has no specific redundancy/restructure (or other) framing item; the live answer (A14) defaulted to a generic "want to keep growing" framing rather than a specific reason. If Fred wants a particular framing used, it should be added as a verified Matrix item before Friday, or he should be ready to answer this one personally.
-4. **Migration-reconciliation wording** — confirm whether the resume's "duplicate serial numbers from source mapping / stock-on-hand conversions" line is the same event as the Matrix's `erp.serial-truncation` item (see C15 finding) so Fred's own telling and InterviewAssist's suggestion won't diverge if pressed.
-5. **Data-quality example** — be ready to volunteer the Pronto→Salesforce serial-truncation story directly if asked in the "data quality issue" phrasing specifically (see B9 finding).
-6. **Tight follow-ups on the paper-cup saving** ("how did you calculate it," "who signed off") — be ready to restate the AUD 34→29/15%/AUD 36k figures from memory rather than relying on the suggestion for that specific follow-up (see A7 finding).
-7. Lean/Six Sigma, Tableau/R, TMS, formal network optimisation, formal predictive modelling — all consistently and correctly declined as not held; no prep gap, just confirming Fred is comfortable saying so himself in his own words if InterviewAssist isn't consulted for a given follow-up.
+1. **Salary expectations** — not in the verified Matrix. If asked, InterviewAssist will correctly decline to invent a number; Fred needs his own answer ready. Not added this pass (no chosen number exists to record).
+2. **Exact availability/start date** — not in the verified Matrix; confirm current preferred wording. Not added this pass.
+3. **Liverpool commute preference** — not separately re-verified as a stored preference beyond the general "open to Liverpool" framing already observed; if Fred has a more specific preference, it should be his own manual answer.
+4. **Tight follow-ups on the paper-cup saving** ("how did you calculate it," "who signed off") — confirmed still a gap after re-test. Be ready to restate AUD 34→29/~15%/~AUD 36,000 from memory; do not expect or invent a named approver (see A7 finding).
+5. **⌥Space timing discipline** — wait until the interviewer's line is visibly committed in the transcript before pressing ⌥Space; if nothing happens, wait for the line to appear and press again before the next question starts (see Round A finding, reclassified P2 LIVE-USABILITY).
+6. **Answer length** — for direct questions, aim to stop after the main answer plus one proof point (~25–45s normal, ~45–60s for a broad background question); expand only if Erwin/Rani ask a follow-up. Several answers this pass ran to ~70–90s (see spoken-usability section).
+
+Resolved this pass, no longer manual-prep items: migration-reconciliation wording (fixed via a real Matrix addition, re-tested), the data-quality example gap (fixed via retrieval aliases, re-tested), and why-leaving-Culligan (fixed via a verified restructure/redundancy fact, re-tested — see "Independent audit closure" below).
+
+Lean/Six Sigma, Tableau/R, TMS — consistently and correctly declined as not held (named-tool exception, no prep gap). Predictive modelling/network optimisation/ML demand prediction — see the P2 answer-phrasing finding above; Fred should be comfortable personally framing these as "strongest adjacent experience, not a formal claim" in his own words, matching what the live answers already do.
 
 ---
 
@@ -203,8 +214,73 @@ None of the above were skipped because a problem was found — they're genuinely
 READY WITH MANUAL PREP ITEMS
 ```
 
-No P0/P1 defect exists. The installed, frozen build handled 48 live questions across the full Round A/B/C structure — including every mandatory boundary area and 3 deliberately adversarial hallucination-risk prompts — with zero truth-safety failures. The two P2 findings are real but narrow (a follow-up-continuity gap on one specific question, and a retrieval-phrasing gap on one specific question), both safe (they under-deliver, never fabricate), and both have a simple manual mitigation (Fred restates the detail himself) rather than requiring a code change before Friday. Per the closure prompt's own Friday freeze rule (§23), neither is being fixed in this pass.
+No P0/P1 defect remains open. The one P1 found by the pass-2 independent audit (the migration-reconciliation Matrix gap, C15) was closed in this same pass via a real, hot-reloaded Matrix addition and confirmed by a targeted 5-question re-test — not deferred. The installed, frozen build handled 48 live questions across the full Round A/B/C thematic coverage (not three full 25–30 minute panels — see coverage correction above) plus a 14-question focused re-test, including every mandatory boundary area and 3 deliberately adversarial hallucination-risk prompts, with zero remaining P0/P1. The remaining P2 findings (follow-up continuity on one specific question, ⌥Space timing discipline, answer length, and phrasing precision on the non-tool negative claims) are all safe — they under-deliver or run long, never fabricate or contradict verified history — and each has a simple manual mitigation rather than requiring a runtime/prompt code change before Friday. Per the closure prompt's own Friday freeze rule, none of them are being fixed in code this pass.
 
 ## Runtime status
 
-No rebuild, re-sign, reinstall, Keychain change, or production code change occurred in this pass. `StealthApp/Sources/**` and `StealthApp/scripts/**` are unchanged from `e4c099a`. This document is the only repository change.
+No rebuild, re-sign, reinstall, Keychain change, or production Swift/script code change occurred in this pass. `StealthApp/Sources/**` and `StealthApp/scripts/**` are unchanged from `e4c099a`. The only runtime change was a data-only addition to the user's local Matrix (`~/Library/Application Support/InterviewAssist/Knowledge/matrix.json` / `knowledge.json`), made through the app's own Knowledge Manager UI (Generate JSON → hot reload) after the app was quit and relaunched (not rebuilt) to pick up a hand-prepared data edit — see "Independent audit closure" below for the exact mechanism and why. Backups of both files were taken before any edit.
+
+---
+
+## Independent audit closure (pass 2, 2026-09-23)
+
+This section records the closure of the independent-review findings against the original rehearsal above, per the pre-Friday truth-closure task.
+
+### What was found wrong in the original pass
+
+1. **C15 misclassified.** The migration-reconciliation resume claim was treated as an unconfirmed wording ambiguity and graded PASS; it is a real, previously-confirmed, separate verified event that was simply missing from the runtime Matrix, causing the model to substitute a different real event. Reclassified P1, now resolved (see below).
+2. **Non-tool negative claims graded PASS too readily.** "I haven't done predictive modelling / network optimisation / ML demand prediction" answers were graded PASS in the original pass on the logic that any true, non-fabricating decline is safe. The named-software/tool exception (SAP, Tableau, R, TMS) that permits a conservative "no direct use" answer does **not** extend to these non-tool competency areas, and no verified negative boundary exists for any of them. Reclassified P2 — answer-phrasing precision gap (not P0/P1, since no answer overclaimed or contradicted verified history), documented above and re-tested.
+3. **Hotkey/VAD race under-classified.** Originally called purely `TEST_INFRASTRUCTURE`. Reclassified P2 LIVE-USABILITY / TIMING LIMITATION — the same commit-timing race can happen to a real user pressing ⌥Space immediately after the interviewer stops talking, not only to a scripted fixed-delay driver.
+4. **Answer-length gate graded too leniently.** Answers running ~70–90s were called "acceptable... worth trimming" rather than measured against `PromptBuilder`'s actual ~25–45s/~45–60s runtime targets. Reclassified P2 — spoken-answer length.
+5. **Rehearsal coverage overstated.** The original document didn't explicitly correct the record against the closure prompt's original ask for three realistic ~25–30 minute panels; corrected above to describe the actual ~25-minutes-total, 48-question thematic coverage/stress run.
+6. **Source-provenance error.** Rani Fatia's detailed HR role description was attributed to the calendar invitation; it was actually sourced from public professional information. Corrected in the Source basis section above.
+
+### Migration-reconciliation Matrix correction — what was done
+
+- **Verified facts confirmed by Fred** (per the closure prompt) and added, unchanged: during ERP migration reconciliation, Fred compared legacy/source data against migrated data; the first migration carried incorrect serial-number values producing duplicate records; some product categories had incorrect stock-on-hand quantity conversion results; Fred identified these through reconciliation/validation and it required corrective re-migration; this is a separate event from the Pronto→Salesforce serial-truncation defect. No exact record counts, no named product categories, no named technical actor were invented — none of those were supplied as verified, so none were added.
+- **Data shape used:** a new dedicated runtime item, `erp.migration-reconciliation` (category `erp`, priority 92, question types `personalExperience`/`gapBridge`), kept fully separate from `erp.serial-truncation` — no shared facts, no merged narrative, matching the closure prompt's preferred order (§4, option 1).
+- **Mechanism:** `matrix.json` (`~/Library/Application Support/InterviewAssist/Knowledge/matrix.json`) was hand-edited to add the item and 8 of its facts (4 evidence, 3 boundary, 1 outcome), matching the exact `EditableMatrixDocument`/`MatrixRuntimeItem`/`MatrixFact` Codable schema used by every other item in the file (verified against `erp.serial-truncation`'s existing structure) — this is a data-only edit to the user's own personal knowledge file, not a code change. The app was then quit and relaunched (not rebuilt) so `MatrixPersistence.loadOrBootstrapMatrix()` read the edited file fresh into memory. One additional fact (the `bridge` fact) was then added through the real Knowledge Manager UI (+ Add Fact → select the new item → type Bridge → Generate JSON), which is the only UI action that actually compiles the whole in-memory Matrix and hot-reloads the live `KnowledgeStore` (`MatrixStore.generate()`) — confirmed by the debug log: `MATRIX generated items=27 facts=221` followed by `KNOWLEDGE source=matrixHotReload loaded items=27`. This exercised the real, existing, already-shipped Matrix generation flow exactly as the closure prompt specified, rather than hand-writing `knowledge.json` directly.
+- Both `matrix.json` and `knowledge.json` were backed up before any edit (to this session's scratchpad, not the repository).
+- The same mechanism was used to add: retrieval aliases (`data quality issue`, `data quality example`, `real data quality issue`) and a `data quality` topic to `erp.serial-truncation` (fixes the B9 finding); and one evidence + one boundary fact plus four retrieval aliases/topics on the existing `profile.core` item recording the verified July 2026 Culligan restructure/redundancy (fixes the why-leaving gap, §15 of the closure prompt).
+- The repository's bundled `StealthApp/Resources/Knowledge/knowledge.json`/`Matrix.md` were **not** touched — per the closure prompt's own warning, the installed app's editable source of truth is the Application Support copy, and blindly syncing runtime state into the bundled repo files was correctly avoided as out of scope for this pass.
+
+### Focused re-test result (14 questions, installed app, no rebuild)
+
+All 14 questions captured 1:1 (zero drops), ⌥Space held to a 1.8s post-speech buffer per the timing-discipline finding above.
+
+| Question | Result |
+|---|---|
+| Duplicate serial-number issue during migration | **PASS** — correctly uses the new migration-reconciliation event, not the truncation story |
+| Incorrect stock-on-hand conversion problem | **PASS** — same event, correct content |
+| "Resume says duplicate serial numbers came from source mapping. What happened?" | **PASS — the critical test.** No longer self-corrects away from the resume's own framing; directly and confidently matches it |
+| Analysis vs. technical migration team | **PASS** — clean business/technical split, no engineering-ownership overclaim |
+| Who performed the corrective re-migration | **PASS** — "the technical migration team" (role-level, no named individual invented) |
+| Predictive modelling | PASS on truth — real forecast-model evidence, correctly distinguished from ML; still uses "not complex machine-learning modeling" framing (P2 phrasing note applies) |
+| Network optimisation | PASS on truth — "I haven't led a formal 'network optimization project' as a named project," bridges to real replenishment/stock-balancing evidence (P2 phrasing note applies) |
+| ML demand prediction | PASS on truth — explicit non-use, correctly distinguishes workbook forecasting from ML (P2 phrasing note applies) |
+| Warehouse-location modelling | PASS on truth — "I haven't done formal warehouse location modelling as a modelling project," bridges to real WMS/location-control evidence (P2 phrasing note applies) |
+| Real data-quality example | **PASS — fix confirmed.** Now retrieves and tells the Pronto→Salesforce serial-truncation story correctly |
+| Cost-saving initiative (paper-cup) | PASS — `PACK_EXACT/Q12`, consistent figures |
+| "How did you calculate that, who signed off?" (immediate follow-up) | **Gap confirmed still present** — same generic decline as A7, no code fix applied this pass (see P2 finding) |
+| Why leaving Culligan | **PASS — fix confirmed.** "ended in July 2026 as part of an organisational restructure and redundancy. It wasn't a performance issue" — neutral, no criticism, matches the verified fact |
+| SAP regression sanity check | **PASS** — boundary still holds, unchanged from every earlier ask |
+
+### Remaining P0/P1
+
+None.
+
+### Remaining P2/P3
+
+- P2 — paper-cup immediate follow-up continuity (A7, re-confirmed).
+- P2 — ⌥Space/VAD-commit timing discipline (live-usability, not just automation).
+- P2 — spoken-answer length on several matrixFallback answers.
+- P2 — answer-phrasing precision on non-tool negative claims (predictive modelling / network optimisation / ML) — safe in substance, not drawn from a verified negative.
+- No P3s remain open; the two original P3s (resume-wording gap, causal-chain imprecision) are resolved by the migration-reconciliation fix.
+
+### Final readiness verdict
+
+```text
+READY WITH MANUAL PREP ITEMS
+```
+
+All pre-Friday P1 truth/readiness criteria in the closure prompt are met: the migration-reconciliation answer now matches Fred's verified resume/history; no unsupported non-tool negative claim contradicts verified evidence in the focused re-test (the phrasing-precision P2 is a style/policy-purity note, not a contradiction); SAP and every other existing hard boundary still holds; no P0/P1 truth issue remains open. Only safe P2/manual items remain (paper-cup follow-up continuity, ⌥Space timing discipline, answer trimming, data-quality/negative-claim phrasing, salary/availability wording), which is exactly the closure prompt's own definition of this verdict tier.
