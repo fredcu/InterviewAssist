@@ -15,6 +15,235 @@ https://prysmiangroup.wd3.myworkdayjobs.com/it-IT/Careers/job/Supply-Chain-Data-
 
 Verify Liverpool, AU and compare the pack against the actual live JD text. The prior report incorrectly said the live JD could not be fetched. Update the source-basis section with what is actually verified.
 
+
+### 1A. Embedded authoritative JD snapshot — use when live Workday fetch is unavailable
+
+If Claude cannot access the live Workday page during execution, **do not stop and do not substitute a generic Prysmian role**.
+
+Use the embedded snapshot below as the authoritative JD basis for this audit. It was captured from Prysmian's official Workday requisition **R-35763** and is sufficient for question-coverage validation.
+
+If the live page is reachable, re-verify against it. If the live page is not reachable, state:
+
+```text
+Live Workday fetch unavailable in this execution.
+Coverage audited against the embedded official R-35763 JD snapshot in next-execute-prompt.md.
+```
+
+Do not claim a fresh live verification when using only this snapshot.
+
+#### Role identity
+
+```text
+Company: Prysmian
+Current role title on the official posting: Supply Chain Analyst
+Earlier/original posting title: Supply Chain Data Analytics Specialist
+Location: Liverpool, AU
+Employment type: Full time
+Job requisition ID: R-35763
+```
+
+#### Company / operating context from the posting
+
+Prysmian describes itself as a global energy and telecommunications cable and connectivity business.
+
+The posting describes products and systems across:
+
+```text
+underground and submarine power transmission/distribution cables
+medium- and low-voltage cables for construction/infrastructure
+optical fibre
+copper cable
+connectivity systems for voice, video and data transmission
+```
+
+The posting describes a global network of roughly 30,000 colleagues across about 50 countries.
+
+This company context may support "Why Prysmian?" and industry-transferability preparation, but it must never be converted into Fred's past experience.
+
+#### Role purpose
+
+The role is seeking a highly analytical, results-driven supply-chain professional to identify:
+
+```text
+operational efficiency opportunities
+cost savings
+warehouse improvement opportunities
+transport improvement opportunities
+distribution-network improvement opportunities
+```
+
+The role is expected to use:
+
+```text
+advanced data analytics
+modelling
+business insight
+```
+
+to:
+
+```text
+identify optimisation opportunities
+improve service levels
+deliver measurable financial benefits
+```
+
+#### What the role is expected to do
+
+Question coverage must explicitly include all of the following JD responsibilities:
+
+```text
+1. Identify, quantify and deliver cost-saving initiatives across:
+   - warehouse operations
+   - transportation
+   - distribution network
+
+2. Build and track savings pipelines.
+   - savings must be measurable
+   - savings must be realised, not just theoretically identified
+
+3. Analyse large datasets to identify:
+   - process inefficiencies
+   - cost drivers
+   - service bottlenecks
+
+4. Apply advanced analytics, including:
+   - predictive modelling
+   - scenario simulations
+   - what-if analysis
+
+5. Support:
+   - network design
+   - network reconfiguration projects
+
+6. Analyse:
+   - warehouse-location strategy
+   - inventory placement
+   - service-level versus cost trade-offs
+
+7. Evaluate impact from:
+   - demand changes
+   - growth scenarios
+   - new-market entry
+
+8. Define and track critical KPIs, including:
+   - cost per unit / tonne
+   - warehouse productivity
+   - transport cost per km / route
+   - inventory days / DIO
+   - service levels
+
+9. Collaborate cross-functionally with:
+   - warehouse and distribution
+   - 3PL service provider
+   - planning team
+   - IT / Digital teams
+
+10. Translate analytical insight into actionable operational improvement.
+```
+
+#### What the successful candidate needs
+
+The posting asks for:
+
+```text
+Bachelor's degree in Supply Chain, Engineering, Data Analytics or a related field
+OR relevant experience in supply-chain analytics, logistics optimisation or operations improvement
+
+Advanced Excel, including advanced modelling
+
+Power BI / Tableau
+
+Python / R / SQL — described as a plus
+
+ERP / WMS / TMS data-environment experience, e.g. SAP — described as a plus
+
+Strong analytical skills
+
+Strong problem-solving skills
+
+Ability to translate data into business actions
+
+Continuous-improvement mindset
+
+Lean / Six Sigma — preferred
+```
+
+Important interpretation for coverage:
+
+```text
+The JD explicitly allows relevant experience as an alternative to the named bachelor's-degree path.
+
+Power BI/Tableau, Python/R/SQL and SAP-type ERP/WMS/TMS exposure must be tested as skill/gap questions without inventing Fred's experience.
+
+Lean / Six Sigma is preferred, not a mandatory certification statement.
+```
+
+#### Why Join Us / environment context
+
+The posting also describes:
+
+```text
+global leadership in energy and telecom cable/connectivity systems
+a dynamic and inclusive environment
+a driven and safety-focused environment
+competitive salary and benefits
+```
+
+Therefore the pack should contain explicit preparation for:
+
+```text
+safety versus efficiency
+industry transferability into cable/manufacturing/distribution
+working in a global operational environment
+why Prysmian
+```
+
+#### Mandatory JD-to-question coverage checklist
+
+At the end of the audit, there must be at least one clear Q/B owner and useful deep follow-up coverage for each row below:
+
+```text
+cost-saving initiative
+savings pipeline
+identified vs realised saving
+large-dataset analysis
+process inefficiency
+cost-driver analysis
+service bottleneck
+predictive modelling
+scenario / what-if analysis
+network design
+network reconfiguration
+warehouse-location strategy
+inventory placement
+service-level vs cost trade-off
+demand-change scenario
+growth scenario
+new-market-entry scenario
+cost per unit / tonne
+warehouse productivity
+transport cost per km / route
+DIO
+service level
+warehouse/distribution collaboration
+3PL collaboration
+planning collaboration
+IT/Digital collaboration
+turning insight into operational action
+advanced Excel modelling
+Power BI / Tableau
+Python / R / SQL
+ERP / WMS / TMS / SAP
+analytical/problem-solving capability
+continuous improvement
+Lean / Six Sigma
+safety-focused decision making
+```
+
+No row above may be marked FULL only because generic Matrix fallback exists. For Fred's stated preparation goal, likely JD questions need explicit prepared coverage or parent-scoped follow-ups.
+
+
 ## 2. Critical truth-policy audit — non-tool negative claims
 
 The prior report says that statements such as “I haven't led a network-optimisation or predictive model project” are FULL correct boundaries. That is not automatically true.
