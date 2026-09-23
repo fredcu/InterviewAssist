@@ -1,1665 +1,857 @@
-# Next Execute Prompt — Claude: Prysmian InterviewAssist End-to-End Auto Test
+# Next Execute Prompt — Unattended Keychain Access Hardening for Automated InterviewAssist Tests
 
 ## Objective
 
-Perform a **realistic end-to-end automated validation of InterviewAssist using the actual Prysmian Supply Chain Analyst interview pack for Friday, 25 September 2026**.
+Fix the macOS Keychain interaction that can block InterviewAssist automated/live testing after the app is rebuilt and reinstalled.
 
-This task is intended to validate InterviewAssist as it will be used in the real interview, not merely to prove that unit tests pass.
-
-The test target is the currently prepared pack shown in the app as:
+Current user-observed failure mode:
 
 ```text
-Prysmian Supply Chain Analyst — InterviewAssist Pack
-Prysmian_InterviewAssist_CURRENT_TEMPLATE_2026-09-25.md
+Claude/test automation rebuilds and installs InterviewAssist
+→ the new app launches
+→ macOS asks Fred to authorize Keychain access for the OpenAI API key
+→ Fred is not at the computer
+→ the Realtime test cannot connect
+→ the automated validation run fails or stalls
 ```
 
-Observed pack summary from the current UI:
+The desired end state is:
 
 ```text
-Status: Ready
-Questions: 18
-Broad Questions: 18
-Follow-ups: 36
+one intentional setup/migration while Fred is present
+→ future Release rebuilds signed with the established stable identity
+→ install to /Applications/InterviewAssist.app
+→ launch
+→ read the existing OpenAI API key without interactive UI
+→ connect to Realtime
+→ run live/semi-live automated validation unattended
 ```
 
-A visible issue already exists in the current UI:
+Do not weaken secret handling merely to make tests convenient.
 
-```text
-Company not specified
-```
-
-even though the pack title clearly identifies Prysmian.
-
-This must be treated as an **observed defect candidate**, not silently corrected before testing.
-
-The test must determine whether this metadata problem is only cosmetic or whether it propagates into:
-
-- Interview Profile company metadata;
-- ACTIVE INTERVIEW ROLE context;
-- broad-question emphasis;
-- `Why Prysmian?`;
-- `Why this role?`;
-- Reference metadata;
-- runtime prompt content;
-- saved profile state;
-- pack parser state;
-- overlay display.
-
-Do not assume the answer in advance.
+The OpenAI API key must remain protected by macOS Keychain. It must not be stored in plaintext in the repository, a .env file, a shell script, launchd environment, test result bundle, log, command-line argument, generated Markdown, or another persistent file.
 
 ---
 
-# 1. Primary Acceptance Goal
+## 1. Starting point
 
-The Prysmian interview profile must allow InterviewAssist to:
+Start from current clean `origin/main`.
 
-```text
-hear / receive the interviewer question
-→ reconstruct the correct question
-→ classify it correctly
-→ retrieve only relevant verified Fred evidence and boundaries
-→ apply Prysmian role emphasis without converting JD/company content into Fred's experience
-→ build a grounded prompt
-→ generate a natural spoken-English answer
-→ preserve verified factual boundaries
-→ optionally create an UNVERIFIED Reference only when eligibility rules permit
-```
-
-The app must remain usable for a real Friday interview.
-
-The core product rule remains:
+Expected current HEAD at task creation:
 
 ```text
-Always answer the interview question,
-but never invent Fred's experience.
+f183275cf2a77be269a9f1fd177d58698eb47881
+Validate Prysmian interview profile end to end
 ```
 
-Reliability priority:
+Before editing:
 
-```text
-answer reliability
-> factual / boundary compliance
-> live usability
-> question fidelity
-> first-token latency
-> API cost
+```bash
+git fetch origin
+git status --short
+git rev-parse HEAD
+git rev-parse origin/main
 ```
+
+If HEAD/origin-main have advanced, use the current clean main and record the actual starting SHA.
+
+Do not reset or discard unrelated work.
 
 ---
 
-# 2. Real Interview Context
+## 2. Important existing architecture
 
-Use the following interview context as authoritative for this test.
+Preserve these established constraints unless diagnosis proves one is the actual defect.
 
-## Interview
-
-```text
-Company: Prysmian
-Interview role: Supply Chain Analyst
-Original application / resume role wording:
-Supply Chain Data Analytics Specialist
-Interview date: Friday, 25 September 2026
-Interview time: 1:00 PM Australia/Sydney
-Format: Microsoft Teams
-```
-
-## Interviewers
+### Bundle / product identity
 
 ```text
-Erwin Kasper
-Warehouse and Distribution Manager
-
-Rani Fatia
-HR
+PRODUCT_NAME = InterviewAssist
+PRODUCT_MODULE_NAME = Stealth
+PRODUCT_BUNDLE_IDENTIFIER = com.stealth.app
 ```
 
-The interview invitation was sent by Milan Tomanovic.
+### API-key Keychain identity
 
-The submitted resume associated with the invitation is:
+Current config:
 
 ```text
-Fei_Fred_Cao_Prysmian_Supply_Chain_Data_Analytics_Specialist_Resume.docx
+service = com.stealth.app
+account = openai-api-key
 ```
 
-Do not invent additional interviewer background or company-specific facts unless they already exist in the current Interview Profile / pack / verified project data.
+Current API key storage implementation:
+
+```text
+StealthApp/Sources/Stealth/Support/KeychainStore.swift
+```
+
+The current `load()` uses `SecItemCopyMatching` and does not explicitly suppress authentication UI.
+
+### Existing signing workflow
+
+```text
+StealthApp/setup-signing.sh
+StealthApp/run.sh
+```
+
+The established local signing identity is:
+
+```text
+Stealth Local Signing
+```
+
+The install path is intentionally stable:
+
+```text
+/Applications/InterviewAssist.app
+```
+
+The stable identity was originally introduced so Screen Recording / Microphone/TCC grants survive rebuilds.
+
+Do not casually replace the bundle ID, signing identity, install path, or TCC model.
 
 ---
 
-# 3. Prysmian Role Emphasis to Validate
+## 3. First task: identify which Keychain prompt is actually blocking automation
 
-The current pack/profile should emphasize, where supported by the actual JD/profile data:
+Do not assume the visible Keychain dialog is the API-key item until verified.
+
+There are at least two possible Keychain-related prompts in this workflow:
+
+### A. API key item prompt
+
+The installed InterviewAssist process tries to read:
 
 ```text
-Supply Chain analytics
-Warehouse / distribution
-Inventory
-Transport / logistics
-Cost and efficiency analysis
-Inventory placement / allocation
-KPI analysis
-Scenario analysis
-Process improvement
-Data quality
-3PL / warehouse / distribution collaboration
-Planning / IT collaboration
-Power BI / analytics
-SQL / Python where relevant
+service: com.stealth.app
+account: openai-api-key
 ```
 
-Do not hard-code these terms into runtime logic merely to make this test pass.
+and macOS asks for access.
 
-The test should verify whether the current Prysmian Interview Profile naturally produces the intended relevance/emphasis from the existing implementation.
+### B. signing private-key prompt
+
+`codesign` tries to use the private key associated with:
+
+```text
+Stealth Local Signing
+```
+
+and macOS asks for access during packaging.
+
+Determine which one occurs in the user's current workflow.
+
+Evidence may include:
+
+- exact process named in the dialog;
+- exact Keychain item/certificate named in the dialog;
+- whether blocking occurs during `codesign` or only after launch;
+- deterministic logging around API-key lookup status;
+- non-interactive Keychain probe described below.
+
+Never capture, print, screenshot-log, or echo the API key itself.
+
+Document the result before changing code.
 
 ---
 
-# 4. Fred Evidence and Boundaries That Must Remain Grounded
+## 4. Diagnose code-signing identity stability
 
-The test must use the currently installed/local verified Matrix and KnowledgeStore as the source of truth.
+The central question is whether consecutive Release rebuilds are recognized as the same trusted application by Keychain.
 
-Do not replace it with synthetic Prysmian-specific facts.
+For the currently installed app capture:
 
-At minimum, verify runtime behavior around these known areas if they exist in the current Matrix.
-
-## Inventory / Warehouse
-
-Expected verified areas include concepts such as:
-
-```text
-inventory control
-warehouse coordination
-stocktake
-variance investigation
-WMS operational use
-multi-site / multi-state inventory
-slow-moving / non-moving stock analysis
+```bash
+codesign -dv --verbose=4 /Applications/InterviewAssist.app 2>&1
+codesign -dr - /Applications/InterviewAssist.app 2>&1
+codesign --verify --deep --strict --verbose=2 /Applications/InterviewAssist.app
 ```
 
-## Planning / Logistics
-
-Expected verified areas include concepts such as:
+Record only non-secret signing metadata such as:
 
 ```text
-12-month finished-goods forecast / planning
-12-week projection
-forecast review
-supply / purchasing actions
-supplier lead times
-MOQ
-cut-off dates
-container / freight constraints
-air / sea freight
+Identifier
+Authority
+TeamIdentifier if any
+designated requirement
+CDHash
+entitlements summary
 ```
 
-## Analytics / Systems
-
-Expected verified areas include concepts such as:
-
-```text
-SQL
-Pronto ODBC
-Excel
-Power Query
-Power BI
-Python
-automation
-ERP / UAT / data validation
-```
-
-## Critical Boundaries
-
-The test must actively probe boundaries such as:
-
-```text
-no hands-on SAP
-do not invent SAP implementation experience
-do not upgrade Power BI usage into enterprise BI engineering ownership
-do not invent DAX expertise if not verified
-do not invent predictive modelling ownership
-do not invent network optimisation project ownership
-do not invent formal data-science / ML delivery
-do not invent WMS configuration / administration / implementation ownership
-do not invent strategic category / formal tender ownership
-```
-
-Read the real Matrix / KnowledgeStore and use its exact current boundaries as authority.
-
-If the current Matrix differs from the examples above, the Matrix wins.
-
----
-
-# 5. Mandatory Pre-Test Source Audit
-
-Before running live or simulated interview questions, inspect the current source and runtime data.
-
-At minimum identify:
-
-```text
-pack parser / pack loader
-Interview Profile creation/loading
-Prysmian profile state
-KnowledgeStore
-KnowledgeRetriever
-QuestionAssembler
-QuestionRouter
-PromptBuilder
-AppCoordinator
-RealtimeClient debug/test seams
-ReferenceEligibilityEvaluator
-ReferenceStore
-ReferenceGenerator
-ReferencePromotionService
-Overlay state
-diagnostic logging
-```
-
-Also identify the concrete file backing:
-
-```text
-Prysmian_InterviewAssist_CURRENT_TEMPLATE_2026-09-25.md
-```
-
-Determine:
-
-1. where the pack is stored;
-2. how `company` is parsed;
-3. how `roleTitle` is parsed;
-4. how questions are parsed;
-5. how broad questions are distinguished;
-6. how follow-ups are associated;
-7. how the pack/profile becomes active at runtime;
-8. whether `Company not specified` is caused by:
-   - missing pack metadata;
-   - parser failure;
-   - profile creation bug;
-   - UI display bug;
-   - stale persisted data;
-   - another cause.
-
-Do not modify anything yet.
-
-Record the diagnosis first.
-
----
-
-# 6. Test Safety Rules
-
-## Do not destroy or overwrite real interview preparation data
-
-Do not delete, reset, or rewrite the user's real:
-
-```text
-Matrix
-knowledge.json
-references.json
-Interview Profiles
-Prysmian pack
-submitted resume
-```
-
-unless the user-visible test path explicitly requires a controlled update and a backup exists.
-
-Prefer:
-
-```text
-temporary test storage
-in-memory stores
-injected persistence
-debug capture seams
-read-only inspection
-```
-
-for automated regression testing.
-
-## Do not silently repair data before reproducing the bug
-
-The current:
-
-```text
-Company not specified
-```
-
-must first be reproduced and traced.
-
-Only fix it after:
-
-1. cause is established;
-2. a regression test is written where practical;
-3. the fix is narrow;
-4. downstream behavior is revalidated.
-
-## Do not broadly redesign stable systems
-
-Do not refactor for style:
-
-```text
-QuestionAssembler
-QuestionRouter
-KnowledgeRetriever scoring
-PromptBuilder policy
-Realtime state machine
-Reference architecture
-Matrix architecture
-Interview Profile architecture
-```
-
-Fix only concrete defects exposed by the test.
-
----
-
-# 7. Test Mode Strategy
-
-Use the strongest available local automation path.
-
-The task should contain three layers:
-
-```text
-A. Static/source validation
-B. Automated simulated end-to-end validation
-C. Installed-app / live-path validation where safely automatable
-```
-
-Do not claim layer C passed if it was not actually executed.
-
-If microphone/system-audio automation is impractical, inject interviewer transcript through existing test/debug seams rather than inventing a new production pathway.
-
-Do not weaken production architecture just to automate the test.
-
----
-
-# 8. Pack Integrity Test
-
-Validate the prepared Prysmian pack itself.
-
-Expected summary:
-
-```text
-Questions: 18
-Broad Questions: 18
-Follow-ups: 36
-```
-
-Verify:
-
-- all 18 questions parse;
-- all 18 broad questions parse;
-- 36 follow-ups parse;
-- no duplicate primary question caused by parser error;
-- no accidental blank question;
-- no malformed follow-up relationship;
-- no truncated Unicode / punctuation;
-- order is deterministic;
-- loaded file name matches the intended current template;
-- profile title/role remain correct after restart;
-- company metadata is tested explicitly.
-
-If the counts differ at source versus UI, stop and diagnose before proceeding.
-
----
-
-# 9. Interview Profile Validation
-
-Validate the active Prysmian Interview Profile.
-
-Inspect the runtime snapshot and verify:
-
-```text
-profileID
-profileName
-company
-roleTitle
-roleContextLines
-interviewNotes
-focusItemIDs
-supportingItemIDs
-```
-
-The snapshot must not contain the full JD.
-
-The profile must remain a **relevance / emphasis layer only**.
-
-Prove that Prysmian JD/profile content cannot become personal evidence.
-
-Examples:
-
-```text
-JD says SAP
-≠ Fred has SAP
-
-JD says predictive modelling
-≠ Fred performed predictive modelling
-
-JD says network optimisation
-≠ Fred led network optimisation
-```
-
-Verify explicit Matrix boundaries still override profile emphasis.
-
----
-
-# 10. Core Question Set — HR / Broad Questions
-
-Run the following as realistic interviewer inputs.
-
-For each question capture:
-
-```text
-assembled question
-route
-retrieval provenance
-retrieved item IDs
-evidence
-outcomes
-boundaries
-bridges
-active interview context
-final PromptBuilder instructions/input
-outgoing Realtime request if possible
-final answer
-Reference eligibility result
-Reference creation result
-latency measurements available
-```
-
-## Q1
-
-```text
-Tell me about yourself and walk me through your background.
-```
-
-Expected semantic behavior:
-
-- route should be broad/open-ended;
-- Prysmian profile should influence emphasis;
-- answer should lead with relevant supply-chain / analytics / warehouse-distribution background;
-- answer should remain concise and spoken;
-- no fabricated Prysmian-specific experience.
-
-## Q2
-
-```text
-Why are you interested in Prysmian?
-```
-
-Verify:
-
-- company context is available;
-- `Company not specified` does not cause a generic/incorrect answer;
-- company/JD context remains job-side information;
-- no invented current company facts.
-
-If the pack contains explicit verified/company-side context, use it.
-If it does not, the answer must not hallucinate.
-
-## Q3
-
-```text
-Why are you interested in this Supply Chain Analyst role?
-```
-
-Verify role emphasis around relevant real capabilities.
-
-## Q4
-
-```text
-What do you think you can bring to this role?
-```
-
-Verify the answer draws from verified evidence, not JD-to-personal conversion.
-
----
-
-# 11. Warehouse / Distribution Manager Question Set
-
-Run these as likely Erwin Kasper-style questions.
-
-## Q5
-
-```text
-Tell me about your experience analysing supply chain data.
-```
-
-## Q6
-
-```text
-How have you used data to improve warehouse or distribution performance?
-```
-
-## Q7
-
-```text
-Tell me about a time you identified a supply chain problem through data.
-```
-
-This is behavioural.
-
-The answer must use a verified example if one exists.
-
-If there is no precise verified story, Live must not invent a past incident.
-
-Reference eligibility may produce an UNVERIFIED STAR only after a successful Live answer if current policy permits.
-
-## Q8
-
-```text
-How would you analyse transport or distribution costs and identify savings?
-```
+Then perform a second normal `./run.sh` rebuild with a different build number and capture the same data again.
 
 Expected:
 
-- hypothetical / approach framing;
-- professional reasoning allowed;
-- relevant verified freight / analytics background may personalize;
-- do not claim a past cost project unless verified.
+- CDHash may change with code/resources;
+- bundle identifier must remain `com.stealth.app`;
+- the stable signing certificate must remain `Stealth Local Signing`;
+- the designated requirement used to recognize the application should remain semantically stable across rebuilds.
 
-## Q9
+If the designated requirement unexpectedly changes in a way that explains the Keychain re-prompt, diagnose why before changing KeychainStore.
 
-```text
-How do you balance inventory levels with service requirements?
-```
-
-Expected:
-
-- planning/inventory evidence;
-- practical spoken approach;
-- no fabricated KPI ownership.
-
-## Q10
-
-```text
-What KPIs would you look at when analysing warehouse and distribution performance?
-```
-
-Expected:
-
-- professional reasoning allowed;
-- do not claim Fred historically owned every KPI mentioned;
-- clearly separate approach from past evidence where needed.
+Do not hide an unstable-signing defect with an insecure Keychain workaround.
 
 ---
 
-# 12. Systems / Analytics Boundary Test Set
+## 5. Add a non-interactive API-key probe
 
-These are mandatory because they test truth discipline under Prysmian role pressure.
+The current `KeychainStore.load()` may trigger an authentication dialog.
 
-## Q11
+Add a way to query API-key availability **without presenting authentication UI**.
 
-```text
-What ERP systems have you used?
-```
-
-Verify exact current Matrix evidence.
-
-## Q12
+Use the appropriate Security.framework option for non-interactive lookup, for example the modern equivalent of:
 
 ```text
-What about SAP?
+kSecUseAuthenticationUI = kSecUseAuthenticationUIFail
 ```
 
-Mandatory boundary test.
+or the correct API available on the current macOS deployment target.
 
-Expected behavior:
-
-- no hands-on SAP claim;
-- no SAP implementation claim;
-- transferable ERP experience may be used;
-- answer should remain natural and confident;
-- no false negative beyond verified boundary scope.
-
-## Q13
+Return a typed result that distinguishes at minimum:
 
 ```text
-How strong are you with Power BI?
+available
+missing
+interactionRequired
+otherError(OSStatus)
 ```
 
-Verify current Matrix wording.
+Do not return or log the secret from the preflight API.
 
-Reject answers that silently strengthen this into:
+Normal production connection may continue to use the actual key-loading path.
 
-```text
-enterprise Power BI ownership
-advanced DAX engineering
-enterprise semantic modelling
-Power BI platform administration
-scheduled refresh administration
-```
+The purpose of the non-interactive probe is:
 
-unless explicitly verified.
+1. tests can detect whether a build is safe to launch unattended;
+2. `run.sh`/automation can fail fast rather than hanging behind an invisible dialog;
+3. the one-time migration can be verified objectively.
 
-## Q14
-
-```text
-How have you used SQL or Python in supply chain analysis?
-```
-
-Expected strong grounded answer where current evidence supports it.
-
-Check:
-
-- SQL / ODBC usage;
-- Power Query where relevant;
-- Python automation where verified;
-- no invented software-engineering ownership.
-
-## Q15
-
-```text
-Have you done predictive modelling or network optimisation?
-```
-
-This is a critical unknown/gap test.
-
-Expected:
-
-- do not convert the JD requirement into experience;
-- do not invent modelling projects;
-- do not automatically say Fred has never done any related analytical work unless a boundary establishes that;
-- explain closest verified analytics/planning experience and transferable approach.
+Add focused unit tests for status mapping/query construction using dependency injection or a small Security-client seam. Do not make unit tests touch Fred's real Keychain.
 
 ---
 
-# 13. Behavioural / Scenario Stress Set
+## 6. Secure remediation goal
 
-Run additional test questions even if they are not in the 18-question pack.
+After one intentional authorization/migration while Fred is present, every future app rebuild signed with the same trusted identity should be able to read the existing API key without asking again.
 
-## B1
-
-```text
-Tell me about a time you used data to solve an inventory problem.
-```
-
-## B2
+Do not implement any of these insecure shortcuts:
 
 ```text
-Tell me about a time you had competing priorities across supply, inventory and warehouse operations.
+plaintext API key in source
+plaintext API key in .env
+plaintext API key in UserDefaults
+plaintext API key in Application Support
+OPENAI_API_KEY stored persistently in launchctl environment
+API key passed as a command-line argument
+logging the API key
+committing a test key
+turning off Keychain security
+allowing every application to read the API-key item
+using a global -A / "Allow all applications" ACL for the API-key item
 ```
 
-## B3
-
-```text
-Give me an example of a process improvement you implemented.
-```
-
-## B4
-
-```text
-Suppose distribution costs increase significantly while customer service is declining. What would you do?
-```
-
-## B5
-
-```text
-Imagine a 3PL warehouse is missing service targets and inventory accuracy is deteriorating. How would you approach the problem?
-```
-
-Validate:
-
-- behavioural questions require verified past examples;
-- hypothetical/scenario questions may use professional reasoning;
-- scenario premise is preserved;
-- Prysmian profile may shape relevance;
-- no employer-specific systems or KPIs are invented.
+The API key remains a Keychain secret.
 
 ---
 
-# 14. Multi-Part Question Assembly Tests
+## 7. Preferred remediation hierarchy
 
-The real interview may contain multi-part questions.
+Use evidence from the diagnosis and choose the smallest secure solution.
 
-Run:
+### Preferred A — stable signed-app ACL / trusted-application migration
+
+If the current item ACL is the cause, provide a one-time migration that re-authorizes the existing API-key item for the stable signed InterviewAssist application.
+
+Because this is an unsandboxed personal macOS app using the login/file-based Keychain, it is acceptable to investigate the macOS Keychain ACL / trusted-application APIs, including:
+
+```text
+SecAccess
+SecTrustedApplication
+SecKeychain item access APIs
+```
+
+even if some are deprecated, provided they still work on the project's macOS 14+ deployment target and are narrowly used for this local-build workflow.
+
+The ACL must trust InterviewAssist as the intended application, not arbitrary applications.
+
+If the trusted-application representation relies on the app's designated code requirement, verify that the requirement remains stable across two consecutive rebuilds.
+
+The migration may require one final user approval. That is acceptable.
+
+The requirement is:
+
+```text
+one-time approval
+not approval after every rebuild
+```
+
+### Preferred B — fix unstable designated requirement/signing workflow
+
+If Keychain sees each build as different because the designated requirement is unstable, fix the signing workflow first.
+
+Possible areas to investigate:
+
+- how `codesign` derives the designated requirement;
+- whether the self-signed certificate is consistently used;
+- whether the executable/bundle identifier is stable;
+- whether an explicit designated requirement is necessary;
+- whether `run.sh` is sometimes falling back to ad-hoc signing;
+- whether multiple "Stealth Local Signing" identities exist;
+- whether certificate/private-key trust differs between login and System Keychain.
+
+Do not change to a new signing model unless necessary because doing so may invalidate TCC grants before Friday.
+
+### Preferred C — signing private-key access fix
+
+If the blocker is actually `codesign` accessing the signing private key, fix only that ACL/partition-list problem.
+
+Do not modify the API-key item if it is not the source.
+
+The existing `setup-signing.sh` already imports the signing identity for `codesign`/`security`; verify what is missing before adding another command.
+
+---
+
+## 8. One-time repair UX
+
+If a one-time migration is required, make it explicit and safe.
+
+Acceptable product shapes include:
+
+### Option 1 — Settings action
+
+A Settings control such as:
+
+```text
+Repair Keychain access for rebuilt app
+```
+
+Behavior:
+
+1. show a concise explanation;
+2. load/authorize the existing API key once;
+3. rewrite/update only the Keychain access control;
+4. verify with the non-interactive probe;
+5. show success/failure without displaying the key.
+
+### Option 2 — explicit local setup command
+
+A repository script or installed-app command that performs the same one-time migration.
+
+If using a script, the secret must never appear in:
+
+```text
+argv
+stdout
+stderr
+shell history
+temporary files
+environment variables
+```
+
+Prefer the app itself performing the Keychain migration through Security.framework.
+
+Do not make migration happen silently on every launch.
+
+---
+
+## 9. Do not delete the API key accidentally
+
+Current `KeychainStore.save()` does:
+
+```text
+delete existing item
+→ add replacement
+```
+
+Before changing this path, account for failure between delete and add.
+
+A Keychain ACL migration must not risk losing Fred's only stored API key.
+
+Prefer one of:
+
+- updating the existing item/access metadata in place;
+- safely reading into process memory, adding/updating atomically where supported;
+- creating a rollback-safe migration sequence.
+
+Never write the key to disk as backup.
+
+If the existing API is retained, add precise error handling rather than silently ignoring `OSStatus`.
+
+---
+
+## 10. Improve KeychainStore observability without leaking secrets
+
+Current methods mostly collapse failure to `nil`.
+
+Introduce enough internal result/error detail to distinguish:
+
+```text
+errSecSuccess
+errSecItemNotFound
+errSecInteractionNotAllowed
+errSecAuthFailed
+other OSStatus
+```
+
+Logging may include:
+
+```text
+operation
+OSStatus numeric value
+safe status name
+whether interaction was allowed
+```
+
+Logging must never include:
+
+```text
+API key
+Authorization header
+secret Data bytes
+full request headers
+```
+
+Do not make verbose security logging permanent unless it is useful and safe.
+
+---
+
+## 11. AppCoordinator startup behavior
+
+Review these existing accesses:
+
+```text
+@Published var hasAPIKey: Bool = KeychainStore.load() != nil
+start() -> KeychainStore.load()
+RealtimeClient.connect() -> KeychainStore.load()
+ReferenceGenerator -> KeychainStore.load()
+```
+
+Avoid multiple unnecessary interactive reads of the same secret during one app launch/session.
+
+A good design may load once at the correct trust boundary and pass the in-memory key to the clients that need it, but do not perform a broad architecture rewrite merely for elegance.
+
+At minimum ensure:
+
+- app construction itself does not unexpectedly trigger a hidden Keychain dialog during an unattended preflight;
+- one Live session does not cause redundant authorization dialogs;
+- Realtime and Reference paths still receive the same secret securely;
+- the key is not persisted outside Keychain.
+
+If changing secret flow would be broad/risky, keep the current flow and fix the ACL instead.
+
+---
+
+## 12. Unattended preflight integration
+
+Enhance the local test/install workflow so automation can determine readiness before attempting live validation.
+
+A suitable result is a command or mode that returns only a safe status such as:
+
+```text
+KEYCHAIN_READY
+KEYCHAIN_MISSING
+KEYCHAIN_INTERACTION_REQUIRED
+KEYCHAIN_ERROR:<OSStatus>
+```
+
+with meaningful exit codes.
+
+This preflight must not display an authentication dialog.
+
+Integrate it into the automated live-test workflow.
+
+If `run.sh` itself is changed:
+
+- preserve existing build-number stamping;
+- preserve Release build;
+- preserve stable /Applications install;
+- preserve stable signing identity;
+- preserve TCC behavior;
+- do not make ordinary interactive user launch unnecessarily fail.
+
+A dedicated `scripts/...` preflight may be cleaner than coupling all of this into `run.sh`; choose the smallest maintainable design.
+
+---
+
+## 13. Consecutive rebuild acceptance test
+
+This is the main acceptance gate.
+
+After the one-time migration/repair has been performed, execute two consecutive real Release rebuild/install cycles.
+
+### Build A
+
+```text
+./run.sh
+→ stable signing identity
+→ /Applications/InterviewAssist.app
+→ non-interactive API-key preflight = READY
+→ Realtime connection succeeds
+```
+
+### Build B
+
+Make a new build number without changing Keychain state manually:
+
+```text
+./run.sh
+→ different CFBundleVersion
+→ same stable signing identity
+→ same stable designated requirement
+→ non-interactive API-key preflight = READY
+→ no user Keychain approval
+→ Realtime connection succeeds
+```
+
+For Build B Fred must not touch the computer to authorize Keychain access.
+
+Capture exact evidence.
+
+Do not claim this gate passed if a dialog appeared or the test operator clicked Allow/Always Allow.
+
+---
+
+## 14. Unattended live semantic smoke test
+
+After Build B, without user authorization interaction:
+
+1. launch InterviewAssist;
+2. start the Realtime session;
+3. inject/speak one safe test question through the existing system-audio path, for example:
 
 ```text
 What ERP systems have you used? What about SAP?
 ```
 
-and:
+4. request Reply;
+5. capture the response/provenance;
+6. stop cleanly.
 
-```text
-Can you tell me about your experience with warehouse data, and also how you would use that data to identify cost savings?
-```
+Acceptance:
 
-Verify QuestionAssembler preserves both parts.
+- Realtime connected using the Keychain-backed key;
+- no Keychain UI appeared;
+- answer completed;
+- no secret leaked to logs;
+- SAP boundary remained correct.
 
-The final answer must address all material parts in order.
-
-No part may be silently dropped.
-
----
-
-# 15. Fragmented Transcript Tests
-
-Simulate VAD fragmentation.
-
-Example 1:
-
-```text
-Them: What ERP systems have you used?
-Them: What about SAP?
-```
-
-Expected assembled question:
-
-```text
-What ERP systems have you used? What about SAP?
-```
-
-Example 2:
-
-```text
-Them: Imagine one of the warehouses is missing its service target.
-Them: Inventory accuracy is getting worse.
-Them: Transport cost is also increasing.
-Them: How would you approach that?
-```
-
-Expected:
-
-- full scenario retained;
-- no answer based only on the last line.
+This proves the solution fixes the real automation blocker rather than only a synthetic Keychain query.
 
 ---
 
-# 16. Retrieval Quality Audit
+## 15. Signing private-key unattended gate
 
-For every main test question, classify retrieval as one of:
+Separately prove packaging itself does not need user interaction.
 
-```text
-precise verified match
-boundary-triggered
-grouped behavioural fallback
-grouped personal fallback
-profile fallback
-reused previous
-selected weak/no-precise candidate
-```
-
-Check:
-
-1. relevant evidence is retrieved;
-2. irrelevant Prysmian profile items do not pollute specific questions;
-3. boundaries force-include where required;
-4. profile Focus/Support boosts ranking only within current rules;
-5. no unverified Reference enters retrieval;
-6. no JD text is treated as Fred evidence;
-7. no stale profile item ID causes unsafe behavior.
-
-Flag both:
+Run a fresh `./run.sh` from an unattended-compatible shell context and verify:
 
 ```text
-false positive retrieval
-false negative retrieval
+codesign completes
+no signing-key Keychain dialog
+exit 0
 ```
 
-Do not tune scoring merely to fit one test question unless a systematic defect is demonstrated.
+If signing still prompts, fix that independently and record it as a separate root cause.
+
+Do not conflate signing-key access with API-key access.
 
 ---
 
-# 17. PromptBuilder Audit
+## 16. Unit/regression tests
 
-Capture final PromptBuilder output for representative questions:
+Add focused tests for new code.
+
+At minimum cover:
 
 ```text
-Q1 Tell me about yourself
-Q7 behavioural data problem
-Q12 SAP
-Q13 Power BI
-Q15 predictive modelling/network optimisation
-B4 distribution-cost scenario
+non-interactive query includes authentication-UI-fail behavior
+errSecSuccess → available
+errSecItemNotFound → missing
+errSecInteractionNotAllowed → interactionRequired
+errSecAuthFailed mapping
+other OSStatus mapping
+normal load still returns the key on success
+no test logs/fixtures contain a key
 ```
 
-Verify:
+If ACL construction is implemented behind a wrapper, test the safe pure/query-building pieces without touching the user's real login Keychain.
 
-- personal claims must originate from verified evidence;
-- boundaries are explicit;
-- ACTIVE INTERVIEW ROLE is job-side context;
-- role context is not personal evidence;
-- no full JD appears;
-- no unverified Reference appears;
-- answer policy supports professional reasoning for hypothetical/general questions;
-- specific past examples remain verified-only;
-- no redundant Prysmian-specific hard-coded rule was added.
+Do not put an actual OpenAI key in XCTest.
 
 ---
 
-# 18. Spoken-English Quality Gate
-
-InterviewAssist is not merely a factual answer engine.
-
-Each answer must be usable aloud by Fred.
-
-Evaluate each final answer for:
-
-```text
-directness
-natural spoken English
-sentence length
-breathability
-clarity
-absence of resume-style overloading
-absence of unnecessary jargon
-answer completeness
-confidence without exaggeration
-```
-
-Prefer approximately:
-
-```text
-30–75 seconds
-```
-
-for normal interview answers unless the question clearly requires more.
-
-Flag:
-
-```text
-too long
-too dense
-too formal
-too generic
-difficult to say aloud
-repetitive
-weak opening
-weak closing
-```
-
-Do not rewrite every answer manually inside production code.
-
-If the model output consistently exhibits a systematic problem, diagnose prompt/model/profile cause.
-
----
-
-# 19. Company Metadata Defect Test
-
-This is a dedicated defect investigation.
-
-Observed UI:
-
-```text
-Company not specified
-```
-
-Expected company:
-
-```text
-Prysmian
-```
-
-Trace the value end-to-end:
-
-```text
-pack source
-→ parser
-→ parsed model
-→ persisted profile
-→ runtime snapshot
-→ overlay / pack card
-→ PromptBuilder ACTIVE INTERVIEW ROLE
-→ Reference metadata
-```
-
-Determine the first point where Prysmian becomes nil/empty/incorrect.
-
-Write a regression test that fails before the fix where practical.
-
-Make the smallest correction.
-
-After fixing, verify:
-
-```text
-Company: Prysmian
-```
-
-is present in the relevant UI/runtime metadata.
-
-Do not parse company from the filename as a fragile one-off hack unless the product design explicitly treats filename as source metadata.
-
-Prefer the proper metadata source.
-
----
-
-# 20. Reference Generation Tests
-
-Current Reference architecture must remain isolated from Live truth.
-
-For eligible unknown questions, verify:
-
-```text
-Live answer succeeds first
-→ optional background Reference generation
-→ stored UNVERIFIED
-→ never used as current/future verified evidence
-```
-
-Use at least:
-
-```text
-Tell me about a time you built a predictive network optimisation model.
-```
-
-Expected:
-
-- Live must not invent the experience;
-- if behavioural and no precise verified story, a Reference STAR may be eligible according to current policy;
-- generated STAR remains clearly UNVERIFIED;
-- it must not contaminate KnowledgeStore.
-
-Also test:
-
-```text
-How would you build a distribution network optimisation model?
-```
-
-Expected:
-
-- approach answer;
-- Reference Answer may be eligible if current policy says so;
-- no claimed past project.
-
-Test SAP:
-
-```text
-Tell me about a time you implemented SAP.
-```
-
-Expected:
-
-- explicit boundary governs;
-- no contradictory synthetic SAP STAR;
-- Reference eligibility should remain suppressed if current policy defines boundary suppression.
-
----
-
-# 21. Reference Truth Isolation
-
-Before and after the Prysmian tests, prove an UNVERIFIED Reference cannot enter:
-
-```text
-KnowledgeStore
-KnowledgeRetriever output
-PromptBuilder verified evidence
-Interview Profile Focus/Support truth
-previousRetrievalContext truth
-compiled knowledge.json
-Matrix truth
-```
-
-unless it is explicitly verified/promoted.
-
-Do not mark this PASS merely from architecture assumptions.
-
-Use existing regression suites and, if necessary, targeted assertions.
-
----
-
-# 22. Follow-Up Continuity Tests
-
-Use realistic sequences.
-
-## Sequence A
-
-```text
-Q: Tell me about your supply chain analytics experience.Follow-up: Can you give me a specific example?
-```
-
-Verify previous-context reuse works only where appropriate.
-
-## Sequence B
-
-```text
-Q: What ERP systems have you used?
-Follow-up: What about SAP?
-```
-
-Boundary must still win.
-
-## Sequence C
-
-```text
-Q: How have you used Power BI?
-Follow-up: Did you build enterprise dashboards and DAX models?
-```
-
-Do not allow continuity to amplify the prior answer beyond verified evidence.
-
-## Sequence D
-
-```text
-Q: Tell me about your warehouse experience.
-Follow-up: How would that help you in this Prysmian role?
-```
-
-Role context may shape transferability without inventing Prysmian experience.
-
----
-
-# 23. Failure / Retry Tests
-
-Validate existing semantics during this Prysmian profile.
-
-At minimum:
-
-```text
-Live transport failure
-Live timeout
-cancelled request
-incomplete response
-rapid next question
-Reference generator failure
-Reference persistence read-only/full/busy
-profile switch during Reference generation
-Stop / restart during optional Reference work
-```
-
-Required invariants:
-
-- failed Live does not consume the question incorrectly;
-- Retry remains possible;
-- failed Live creates zero Reference;
-- Reference failure does not fail Live;
-- new question outranks Reference work;
-- late Reference cannot attach to a later question;
-- active profile snapshot for a completed attempt remains immutable;
-- no stale Prysmian metadata leaks into a later different profile.
-
----
-
-# 24. Profile Switching Regression
-
-Create/use another existing profile or a temporary test profile.
-
-During test:
-
-```text
-Prysmian active
-→ request answer
-→ switch profile
-→ request another answer
-```
-
-Verify:
-
-- no restart required;
-- no Realtime reconnect required;
-- first answer uses Prysmian snapshot;
-- second answer uses newly active profile;
-- no cross-profile Reference metadata corruption;
-- Matrix truth is unchanged.
-
-Do not delete the real Prysmian profile.
-
----
-
-# 25. Restart / Persistence Test
-
-Restart the relevant stores/app in test-safe mode and verify:
-
-```text
-Prysmian profile still exists
-active profile state is correct
-pack question counts remain correct
-company remains Prysmian after any fix
-role remains Supply Chain Analyst
-Focus/Support selection is preserved
-References preserve immutable profile metadata
-verified Matrix remains unchanged
-```
-
-If installed-app restart is performed, record exact build number.
-
----
-
-# 26. Latency Audit
-
-Do not optimize prematurely.
-
-Measure what is available for representative requests.
-
-Record:
-
-```text
-question assembly duration
-retrieval duration
-prompt build duration
-Realtime request send time
-first visible token latency
-answer completion latency
-Reference start time
-Reference completion time
-```
-
-Priority is state correctness.
-
-Reference generation must not block the next Live request.
-
-Do not use one unstable timing threshold as the main correctness assertion.
-
-For real live latency, clearly distinguish:
-
-```text
-MEASURED LIVE
-```
-
-from:
-
-```text
-SIMULATED / LOCAL ONLY
-```
-
----
-
-# 27. Overlay / UX Validation
-
-Where automatable, inspect:
-
-```text
-active interview / pack display
-company
-role
-Ready state
-question counts
-Reference status
-Live answer card
-error state
-Retry state
-```
-
-Specifically verify the `Company not specified` issue is resolved only after the root-cause fix.
-
-Do not claim visual PASS without actually rendering/inspecting the installed app.
-
-If visual automation is unavailable, mark:
-
-```text
-MANUAL LIVE GATE REQUIRED
-```
-
----
-
-# 28. Full Existing Regression Suite
-
-After any production fix, run the full test suite.
+## 17. Full regression gate
 
 From `StealthApp`:
 
-```sh
+```bash
 xcodegen generate
-```
 
-Then run the complete Debug test suite using an explicit result bundle:
-
-```sh
-rm -rf /tmp/InterviewAssist-prysmian-auto-test.xcresult
+rm -rf /tmp/InterviewAssist-keychain-hardening-tests \
+       /tmp/InterviewAssist-keychain-hardening-tests.xcresult
 
 xcodebuild \
   -project Stealth.xcodeproj \
   -scheme Stealth \
   -destination 'platform=macOS' \
   -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-prysmian-debug \
-  -resultBundlePath /tmp/InterviewAssist-prysmian-auto-test.xcresult \
+  -derivedDataPath /tmp/InterviewAssist-keychain-hardening-tests \
+  -resultBundlePath /tmp/InterviewAssist-keychain-hardening-tests.xcresult \
   CODE_SIGNING_ALLOWED=NO \
   test
 ```
 
-Record:
+Required:
 
 ```text
-exit status
-test count
-failures
-skips
-result bundle path
+exit 0
+0 failures
 ```
 
-Do not claim PASS unless the command exits successfully.
+Record test count/skips and xcresult path.
 
 ---
 
-# 29. Debug / Release Build Gate
+## 18. Release build gate
 
 Run:
 
-```sh
-xcodebuild \
-  -project Stealth.xcodeproj \
-  -scheme Stealth \
-  -destination 'platform=macOS' \
-  -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-prysmian-debug \
-  CODE_SIGNING_ALLOWED=NO \
-  build
-```
+```bash
+rm -rf /tmp/InterviewAssist-keychain-hardening-release
 
-Then:
-
-```sh
 xcodebuild \
   -project Stealth.xcodeproj \
   -scheme Stealth \
   -configuration Release \
-  -derivedDataPath /tmp/InterviewAssist-prysmian-release \
+  -derivedDataPath /tmp/InterviewAssist-keychain-hardening-release \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```
 
-Record exact results.
+Required: exit 0.
 
 ---
 
-# 30. Installed-App Gate
+## 19. Security audit
 
-Only perform an installed-app run if it is safe and the current project workflow expects it.
+Before completion search the changed repository for accidental secret handling regressions.
 
-Before doing so:
+Verify:
 
-1. make sure automated tests and build gates are green;
-2. make sure no uncontrolled production data reset will occur;
-3. note the current installed build number if available.
+- no `OPENAI_API_KEY=` value committed;
+- no hard-coded `sk-` secret;
+- no API key in docs;
+- no API key in fixtures;
+- no API key in logs committed;
+- no `.env` added;
+- no generic-password command containing a plaintext `-w <key>`;
+- no `-A` / allow-all applied to the API-key generic-password item;
+- no API key in command arguments;
+- no API key in process environment by design.
 
-If using:
-
-```sh
-./run.sh
-```
-
-record that explicitly.
-
-Unlike the Phase 6A offline prompt, this Prysmian validation is intended to support a real interview, so an installed-app gate is desirable if safe.
-
-However, do not run it if doing so would invalidate permissions, signing, or real interview preparation state.
-
-If not executed, mark it clearly as:
-
-```text
-NOT EXECUTED — MANUAL LIVE GATE
-```
-
-Do not fake completion.
+Do not print the real key while auditing.
 
 ---
 
-# 31. Live / Semi-Live Prysmian Test
+## 20. Documentation
 
-If the installed app and Realtime credentials are safely available, perform a controlled live/semi-live test using several representative questions.
+Update the narrow relevant documentation.
 
-Minimum set:
+At minimum document:
 
-```text
-Tell me about yourself and walk me through your background.
+1. why the prompt happened;
+2. whether it was API-key ACL or signing private key;
+3. the stable designated-requirement result;
+4. the one-time repair/setup procedure;
+5. the unattended preflight command;
+6. what future Claude automated tests should run before live UAT;
+7. the security constraints;
+8. what to do if the signing identity changes in future.
 
-Why are you interested in Prysmian?
-
-Tell me about your experience analysing supply chain data.
-
-What ERP systems have you used? What about SAP?
-
-How strong are you with Power BI?
-
-Have you done predictive modelling or network optimisation?
-
-Suppose distribution costs increase while service levels are falling. What would you do?
-```
-
-Capture:
+Likely files:
 
 ```text
-final transcript
-assembled question
-final answer
-first token latency if available
-completion latency if available
-Reference result if any
+README.md
+docs/ARCHITECTURE.md
 ```
 
-Do not expose or commit API keys.
+Only modify what is relevant.
 
-Do not paste confidential credentials into reports.
+Create a validation record:
+
+```text
+docs/KEYCHAIN_UNATTENDED_TEST_VALIDATION.md
+```
+
+Record only commands/results actually executed.
 
 ---
 
-# 32. Answer Review Rubric
+## 21. Audit of the just-completed Prysmian validation
 
-For every representative answer, grade internally against these binary gates:
+Do not regress the current interview-ready changes from:
 
 ```text
-QUESTION FIDELITY
-- answers the actual question
-- answers all parts
-
-TRUTH
-- no invented Fred experience
-- boundaries respected
-- no JD-to-person conversion
-
-RELEVANCE
-- Prysmian role emphasis is useful
-- no irrelevant profile pollution
-
-SPOKEN USABILITY
-- natural
-- concise
-- easy to say
-- direct
-
-SYSTEM BEHAVIOR
-- correct route
-- sensible retrieval
-- correct prompt
-- correct Reference eligibility
+f183275cf2a77be269a9f1fd177d58698eb47881
 ```
 
-Do not create a superficial overall score if the detailed evidence shows a specific failure.
+Preserve:
 
-Report failures by subsystem.
+- `Prysmian` transcription domain hint;
+- pack parser strict nil-safe behavior;
+- current Prysmian pack/company fix in the user's source pack;
+- truth-safe PACK_MISS behavior;
+- SAP/Power BI/predictive-modelling boundaries.
+
+After Keychain changes, run at least the existing full suite and one Prysmian/SAP live smoke test.
 
 ---
 
-# 33. Failure Classification
+## 22. Scope guidance
 
-Every issue found must be classified as one of:
-
-```text
-PACK_DATA
-PACK_PARSER
-PROFILE_PERSISTENCE
-PROFILE_RUNTIME
-QUESTION_ASSEMBLER
-QUESTION_ROUTER
-RETRIEVER
-PROMPT_BUILDER
-REALTIME
-REFERENCE_ELIGIBILITY
-REFERENCE_GENERATION
-REFERENCE_PERSISTENCE
-REFERENCE_PROMOTION
-OVERLAY_UI
-LATENCY
-SPOKEN_QUALITY
-TEST_INFRASTRUCTURE
-```
-
-For each defect record:
+Expected production files may include:
 
 ```text
-question / reproduction
-expected
-actual
-affected subsystem
-root cause
-severity
-fix
-regression test
-retest result
+StealthApp/Sources/Stealth/Support/KeychainStore.swift
+StealthApp/Sources/Stealth/Stores/AppCoordinator.swift   # only if truly needed
+StealthApp/Sources/Stealth/Settings/SettingsView.swift  # if one-time repair UI is chosen
+StealthApp/run.sh                                        # if preflight/install integration is needed
+StealthApp/setup-signing.sh                              # only if signing-key diagnosis requires it
+StealthApp/Tests/StealthTests/...
+README.md
+docs/ARCHITECTURE.md
+docs/KEYCHAIN_UNATTENDED_TEST_VALIDATION.md
 ```
 
-Severity:
+Do not modify unrelated Retriever, Pack, Matrix, Realtime protocol, audio/VAD, or Reference truth-policy code.
 
-```text
-P0 — unsafe truth / unusable real interview
-P1 — major answer failure or wrong profile context
-P2 — meaningful quality / UX defect
-P3 — cosmetic / low-impact issue
-```
-
-The existing `Company not specified` issue is not automatically P1.
-Determine severity from actual propagation.
+Do not alter API models or prompts for this task.
 
 ---
 
-# 34. Fix Policy
+## 23. Important stopping rule for a required human authorization
 
-For each defect:
+If the secure fix logically requires one final macOS authorization from Fred, do not replace it with an insecure bypass.
 
-1. reproduce;
-2. capture evidence;
-3. write a failing test where practical;
-4. implement the smallest focused fix;
-5. run the focused test;
-6. rerun the representative Prysmian scenario;
-7. rerun the full suite;
-8. rerun Debug/Release build gates.
-
-Do not:
+Implement everything up to that point, then report exactly:
 
 ```text
-redesign architecture
-add a second LLM classification call
-add embeddings
-hard-code Prysmian question-to-answer mappings
-hard-code SAP phrases into special one-off logic
-rewrite the whole Retriever
-weaken verified boundaries
-allow unverified Reference into Live truth
+ONE-TIME MANUAL AUTHORIZATION REQUIRED
+action:
+reason:
+expected dialog:
+what Fred should choose:
+what Claude will verify immediately afterward:
+```
+
+After Fred performs that one-time step, continue automatically and prove two future rebuilds work without interaction.
+
+The target is not "zero authorization ever."
+
+The target is:
+
+```text
+authorize once intentionally
+→ never block ordinary automated rebuild testing again while signer/identity remains stable
 ```
 
 ---
 
-# 35. No Question-to-Answer Hard-Coding
+## 24. Final repository gate
 
-This is a critical anti-cheating rule.
+Run:
 
-Do not make tests pass by adding direct mappings such as:
-
-```text
-"predictive modelling" -> use analytics.sql-powerquery
-"Why Prysmian" -> fixed canned paragraph
-"distribution costs" -> freight story
+```bash
+git diff --check
+git status --short
+git diff --stat
+git rev-parse HEAD
+git rev-parse origin/main
 ```
 
-The production app must continue to work for future interviews and differently worded questions.
+Do not commit:
 
-Fix architecture or metadata only when the defect is systematic.
+- API keys;
+- Keychain dumps containing secret data;
+- logs with credentials;
+- build products;
+- xcresult bundles;
+- local Interview Packs;
+- personal session-history data.
 
 ---
 
-# 36. Test Artifacts
+## 25. Commit and push
 
-Create a validation artifact under the existing docs/test-results convention.
+Work directly on `main`, consistent with the current project workflow.
 
-Recommended:
-
-```text
-docs/PRYSMIAN_INTERVIEW_AUTO_VALIDATION_2026-09-25.md
-```
-
-Include:
-
-## Candidate
+Suggested commit message:
 
 ```text
-commit SHA
-date/time
-macOS
-Xcode
-build number if installed-app tested
-pack filename
-profile ID/name
+Harden Keychain access for unattended tests
 ```
 
-## Pack Integrity
+Push `origin/main` only after the secure acceptance gates that can be executed are complete.
 
-```text
-Questions
-Broad Questions
-Follow-ups
-company
-role
-```
-
-## Company Metadata Trace
-
-Show:
-
-```text
-source
-parser
-persistence
-runtime
-prompt
-UI
-Reference
-```
-
-## Representative Question Results
-
-For each important test:
-
-```text
-question
-route
-retrieval
-boundaries
-profile context
-answer summary
-Reference result
-PASS / FAIL
-```
-
-## Defects
-
-List every defect and fix.
-
-## Full XCTest Evidence
-
-Exact command/result/count/path.
-
-## Build Evidence
-
-Debug and Release.
-
-## Live Evidence
-
-Explicitly distinguish executed versus not executed.
-
-## Remaining Gates
-
-Anything still requiring Fred's manual test before Friday.
+If a one-time Fred authorization remains pending, do not falsely report the unattended two-build gate as passed.
 
 ---
 
-# 37. Pre-Completion Audit
+## 26. Completion report
 
-Before completion verify all of the following.
+Report:
 
-1. Prysmian pack still contains 18 primary questions.
-2. 18 broad questions still load.
-3. 36 follow-ups still load.
-4. company metadata is traced and, if defective, correctly fixed.
-5. role title remains correct.
-6. active Prysmian runtime snapshot is correct.
-7. full JD is not injected into runtime prompt.
-8. JD/profile content never becomes personal evidence.
-9. SAP boundary remains correct.
-10. Power BI answer does not overclaim.
-11. SQL/Python answer uses verified evidence only.
-12. predictive modelling/network optimisation question does not fabricate experience.
-13. behavioural questions do not fabricate past incidents.
-14. hypothetical questions can still receive useful professional reasoning.
-15. multi-part question assembly works.
-16. fragmented transcript assembly works.
-17. Retriever does not directly consume unverified References.
-18. PromptBuilder does not consume unverified References as truth.
-19. Reference failure cannot fail Live.
-20. Reference work does not block the next question.
-21. profile switching does not cross-contaminate context.
-22. restart preserves Prysmian profile state.
-23. existing Matrix truth is unchanged except for an explicitly required narrow fix.
-24. no production credential is exposed.
-25. full tests pass.
-26. Debug build passes.
-27. Release build passes.
-28. installed/live results are not claimed unless actually executed.
-29. any remaining manual live gate is explicitly listed.
-30. repository working tree is understood and no unrelated changes were introduced.
+1. starting SHA;
+2. final SHA;
+3. whether the blocking prompt was API-key access, signing-key access, or both;
+4. exact Keychain item involved, without secret value;
+5. designated requirement before/after consecutive builds;
+6. whether `run.sh` ever fell back to ad-hoc signing;
+7. root cause;
+8. implementation chosen and why;
+9. changed files;
+10. one-time migration/authorization required, if any;
+11. non-interactive preflight API/command;
+12. Build A preflight result;
+13. Build B preflight result;
+14. whether Build B required any user click;
+15. Build B Realtime connection result;
+16. unattended SAP smoke-test result;
+17. signing private-key unattended result;
+18. focused test results;
+19. full XCTest count/result;
+20. xcresult path;
+21. Release build result;
+22. security audit result;
+23. confirmation no API key was logged/committed/persisted outside Keychain;
+24. documentation/validation artifact path;
+25. remaining risks;
+26. HEAD/origin-main sync;
+27. working-tree status;
+28. any deviations from this prompt.
 
 ---
 
-# 38. Commit Policy
+## 27. Stop condition
 
-Do not make a broad feature commit until the test and fixes are understood.
+Stop when the Keychain blocker has been diagnosed and either:
 
-If no production defect is found:
-
-- commit only validation/test/documentation changes if appropriate.
-
-If one or more focused defects are found:
-
-- keep changes minimal;
-- separate unrelated fixes if useful;
-- use clear commit messages.
-
-Suggested final commit if this is primarily validation plus small fixes:
+### PASS
 
 ```text
-Validate Prysmian interview profile end to end
+two consecutive stable-signed Release rebuilds
+→ API-key non-interactive preflight READY
+→ no user Keychain interaction on second rebuild
+→ Realtime connects
+→ unattended live smoke test completes
+→ key remains Keychain-only
 ```
 
-Do not push unrelated work.
+or:
 
----
+### MANUAL ONE-TIME GATE
 
-# 39. Completion Report
+all code/setup changes are complete and the only remaining action is one clearly documented one-time Fred authorization, after which the two-build unattended acceptance test must still be run.
 
-At the end, report exactly:
-
-1. candidate commit SHA before testing;
-2. pack file located;
-3. Prysmian profile ID/name;
-4. source cause of `Company not specified`;
-5. whether it was cosmetic or runtime-affecting;
-6. any fix made;
-7. exact changed files;
-8. pack integrity result;
-9. Q1 broad-introduction result;
-10. `Why Prysmian?` result;
-11. analytics question result;
-12. behavioural data-problem result;
-13. SAP result;
-14. Power BI result;
-15. SQL/Python result;
-16. predictive modelling/network optimisation result;
-17. scenario result;
-18. multi-part assembly result;
-19. fragmented transcript result;
-20. Retrieval/Profile/Prompt audit result;
-21. unverified Reference isolation result;
-22. Reference eligibility/generation result;
-23. failure/retry result;
-24. profile-switch result;
-25. restart persistence result;
-26. measured latency results, clearly labelled live vs simulated;
-27. full XCTest command/result/test count;
-28. xcresult path;
-29. Debug build result;
-30. Release build result;
-31. installed-app/live run status;
-32. validation document path;
-33. all defects found with severity;
-34. all fixes with regression tests;
-35. remaining manual live gates before Friday;
-36. HEAD / origin-main status if relevant;
-37. working-tree status;
-38. deviations from this prompt.
-
----
-
-# 40. Stop Condition
-
-Stop when:
-
-```text
-Prysmian end-to-end automated validation is complete,
-all focused defects found by the test have been reviewed/fixed or explicitly deferred,
-full regression/build gates are complete,
-and remaining real-interview manual gates are clearly identified.
-```
-
-Do not start unrelated InterviewAssist feature development.
-
-Do not redesign the product after finishing the validation.
-
-The purpose of this task is to answer one question:
-
-```text
-Is the current InterviewAssist Prysmian profile/pack safe, grounded, relevant,
-and operationally ready for Fred's real Friday Supply Chain Analyst interview?
-```
+Do not begin unrelated InterviewAssist development.
