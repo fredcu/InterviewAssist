@@ -1,562 +1,660 @@
-# Next Execute Prompt — Keychain Preflight Audit Closure
+# Next Execute Prompt — Keychain Unattended Root-Cause Closure
 
 ## Objective
 
-Close the remaining correctness gaps in commit:
+Close the remaining Keychain automation gap after commit:
 
 ```text
-f4cd6721febd1e312e36373319e6bf71924b7939
-Harden Keychain access for unattended tests
+494514957dd1d0702841748a0812858033913849
+Fix Keychain preflight semantics
 ```
 
-The current machine did successfully complete two consecutive stable-signed Release rebuilds and a real unattended Realtime smoke test without a Keychain dialog. Preserve that success.
+Independent review accepts the correctness improvements in that commit, but the original user requirement is **not yet fully solved**:
 
-However, independent review found that the new *defensive preflight implementation* does not yet prove what its API and documentation claim. The current environment is working; the reusable unattended-preflight mechanism still needs one focused correction pass.
+```text
+Fred may be away from the Mac.
+Claude may rebuild/reinstall InterviewAssist.
+The live test must not depend on Fred clicking a Keychain authorization dialog.
+```
 
-Do not redesign unrelated InterviewAssist systems.
+The current implementation still reports `KEYCHAIN_INTERACTION_REQUIRED` after each fresh rebuilt binary and then runs an **interactive-capable** `--keychain-authorize` warm-up. That happened to show no visible dialog in the latest test session, but the implementation itself explicitly says a dialog is still possible and the operation can take 10–25 seconds.
+
+That is not a deterministic unattended guarantee.
+
+Do not describe this as fully solved.
+
+The goal of this task is to determine and implement the safest durable solution, or, if a durable solution cannot be made safely before the Friday interview, leave the current working app untouched and install a fail-fast automation policy that never hangs waiting for UI.
 
 ---
 
-## 1. Audit verdict
+## 1. Starting point
 
-### Current-machine operational state
+Start from current clean `origin/main`.
 
-```text
-PASS
-```
-
-The validation record provides credible evidence that, on the current Mac and current signing identity:
-
-- `Stealth Local Signing` remained stable;
-- the designated requirement stayed stable across consecutive rebuilds;
-- `./run.sh` did not fall back to ad-hoc signing;
-- two consecutive Release rebuilds completed without user Keychain interaction;
-- a real Realtime SAP smoke test completed unattended.
-
-Do not invalidate or remove this evidence.
-
-### Defensive preflight implementation
+Expected HEAD at task creation:
 
 ```text
-HOLD
+494514957dd1d0702841748a0812858033913849
+Fix Keychain preflight semantics
 ```
 
-The issues below must be fixed before `KEYCHAIN_READY` can be treated as proof that the OpenAI secret itself is readable without UI.
+Run:
+
+```bash
+git fetch origin
+git status --short
+git rev-parse HEAD
+git rev-parse origin/main
+```
+
+Do not discard unrelated work.
 
 ---
 
-## 2. Finding A — current preflight checks item existence, not secret decryptability
+## 2. Audit finding A — the original unattended requirement is still unresolved
 
-Current code in:
-
-```text
-StealthApp/Sources/Stealth/Support/KeychainStore.swift
-StealthApp/scripts/keychain-preflight.swift
-```
-
-uses:
-
-```swift
-kSecReturnData as String: false
-```
-
-while claiming:
+Latest real Build A/B evidence says:
 
 ```text
-"The item exists and is readable without presenting authentication UI."
+fresh rebuild
+→ --keychain-preflight
+→ KEYCHAIN_INTERACTION_REQUIRED
+→ --keychain-authorize
+→ KEYCHAIN_READY
 ```
 
-That claim is too strong.
-
-For a generic-password item, the protected/decrypted secret is the item data. A query that does not request the data can succeed when the item can be located even though reading/decrypting the secret would require interaction.
-
-Apple's Security documentation explicitly distinguishes password item data as secret/encrypted data and shows actual credential retrieval with `kSecReturnData = true`. Apple's Keychain guidance also notes that presence queries can behave differently from operations that require protected key material.
-
-Therefore the current path can theoretically do this:
+and the implementation itself documents `--keychain-authorize` as:
 
 ```text
-checkAvailability()
-→ errSecSuccess
-→ .available
-→ Start Listening enabled
-→ RealtimeClient.load() requests kSecReturnData=true
-→ macOS authorization UI appears
-→ unattended test blocks
+interactive-capable
+not guaranteed non-blocking
+not guaranteed silent forever
 ```
 
-That is the exact class of failure this feature is intended to prevent.
+Therefore:
+
+```text
+"no visible dialog happened in this run"
+≠
+"future unattended rebuilds cannot block on a dialog"
+```
+
+The original failure mode was specifically that Fred was not present to approve Keychain access after a rebuild.
+
+Do not close this task merely because `--keychain-authorize` was silent in one test session.
+
+A PASS requires either:
+
+### Durable PASS
+
+```text
+fresh Build A
+→ READY without interactive-capable warm-up
+
+fresh Build B
+→ READY without interactive-capable warm-up
+
+no user click
+no authorize command that may present UI
+Realtime succeeds
+```
+
+or:
+
+### Safe interim HOLD
+
+If the macOS security model / current signing setup makes that unsafe or impractical before Friday:
+
+```text
+automation detects INTERACTION_REQUIRED quickly
+→ exits cleanly
+→ does NOT invoke interactive authorization automatically
+→ does NOT hang
+→ preserves the known-good installed app and key
+→ reports MANUAL KEYCHAIN GATE REQUIRED
+```
+
+Do not trade away Keychain security for convenience.
+
+---
+
+## 3. Audit finding B — the timeout does not cancel the underlying Keychain call
+
+Current `KeychainStore.checkAvailability()` does:
+
+```text
+DispatchQueue.global.async {
+    SecItemCopyMatching(...)
+}
+semaphore.wait(timeout: 3s)
+→ return interactionRequired on timeout
+```
+
+The validation document says the underlying `SecItemCopyMatching` call can **hang indefinitely**.
+
+Returning from the caller after 3 seconds does not cancel that underlying synchronous Security.framework call.
+
+Therefore repeated checks in the long-running app can leave blocked GCD work/threads behind.
+
+Potential paths include:
+
+```text
+AppCoordinator init refresh
+Start Listening
+Settings save refresh
+manual refresh / authorization flows
+```
+
+This needs to be closed.
 
 ### Required correction
 
-The non-interactive app-owned preflight must actually attempt to read/decrypt the secret data while **forbidding authentication UI**.
+Do not leave an indefinitely blocked Security.framework call inside the long-running InterviewAssist process.
 
-Use an Apple-documented Security.framework non-interactive query.
-
-Preferred query semantics:
-
-```swift
-kSecClass = kSecClassGenericPassword
-kSecAttrService = Config.keychainService
-kSecAttrAccount = Config.keychainAccount
-kSecMatchLimit = kSecMatchLimitOne
-kSecReturnData = true
-kSecUseAuthenticationUI = kSecUseAuthenticationUIFail
-```
-
-You may keep an `LAContext` only if it is demonstrably necessary, but do not describe it as the replacement for `kSecUseAuthenticationUIFail`. Apple currently documents `kSecUseAuthenticationUI` with `kSecUseAuthenticationUIFail` as the mechanism that tells a SecItem query to fail rather than present UI.
-
-The function may receive the returned `Data` internally because proving decryptability necessarily requires accessing the protected item. It must:
-
-- immediately discard it;
-- never convert it to a String;
-- never return it;
-- never log it;
-- never persist it.
-
-The public result remains status-only.
-
-Rename comments/documentation so they accurately say:
+Preferred containment:
 
 ```text
-the secret was successfully decrypted/read without UI
+parent InterviewAssist
+→ launch a short-lived copy of the same signed executable in an internal probe mode
+→ child performs the blocking SecItem read
+→ parent enforces timeout
+→ parent terminates/kills the child if needed
+→ no blocked worker remains in the main app
 ```
 
-not merely "the item exists".
+The child must still run under the exact same signed InterviewAssist binary identity.
+
+You may choose another robust cancellation boundary if it is demonstrably safe, but a timeout around an uncancellable thread is not sufficient.
+
+Add a regression/stress test that proves repeated timeouts do not accumulate blocked work in the main process.
 
 ---
 
-## 3. Finding B — standalone Swift script is the wrong caller identity for ACL readiness
+## 4. Audit finding C — launch state has a race / false-missing placeholder
+
+Current `AppCoordinator` initializes:
+
+```swift
+keychainAvailability = .missing
+```
+
+then asynchronously runs `refreshKeyState()`.
+
+Current `AppDelegate.applicationDidFinishLaunching` still does:
+
+```swift
+if !coordinator.hasAPIKey { openSettings() }
+```
+
+At application startup, the asynchronous real Keychain state may not have completed yet.
+
+This means the app can open Settings merely because the placeholder is `.missing`, even when a valid key exists.
+
+On a fresh build whose strict probe takes the 3-second timeout, this false-missing state is guaranteed to exist during launch.
+
+### Required correction
+
+Add an explicit initial state, for example:
+
+```text
+checking
+available
+missing
+interactionRequired
+accessDenied
+error
+```
+
+or separate startup-check state.
+
+Do not treat "not checked yet" as "missing."
+
+Only auto-open Settings after a real result says that user action is appropriate.
+
+Do not let startup Keychain probing steal focus during unattended live tests.
+
+---
+
+## 5. Audit finding D — do not auto-run interactive authorization in unattended automation
+
+The current validation recommends:
+
+```text
+preflight
+→ if not available
+→ run --keychain-authorize
+→ preflight again
+```
+
+That is only safe if a human is available because `--keychain-authorize` intentionally permits native Keychain UI.
+
+For unattended mode, this can recreate the original hang.
+
+### Required policy
+
+Provide two distinct workflows:
+
+#### Unattended
+
+```text
+strict preflight
+READY → continue
+anything else → fail fast, no UI-capable operation
+```
+
+#### Interactive repair
+
+```text
+Fred present
+→ Authorize Existing Key…
+→ native Keychain interaction allowed
+→ strict preflight
+→ READY
+```
+
+Do not silently cross from unattended mode into an interactive-capable Keychain call.
+
+---
+
+## 6. Audit finding E — authorizeExisting() should not round-trip the secret as a String
 
 Current:
 
-```text
-StealthApp/scripts/keychain-preflight.swift
+```swift
+authorizeExisting()
+→ load()
+→ Data → String API key
+→ discard
+→ strict recheck
 ```
 
-runs under the Swift interpreter process, not the installed signed:
+The operation exists only to authorize access.
+
+Add a dedicated interactive authorization query:
+
+```text
+kSecReturnData = true
+normal UI behavior allowed
+read Data only
+immediately discard Data
+return typed OSStatus/result
+```
+
+Do not convert the API key to `String` in the authorization-only path.
+
+Keep `load()` for Realtime/Reference where the actual key is genuinely required.
+
+---
+
+## 7. Root-cause investigation — why does every new build/CDHash need warming?
+
+Do not accept "new CDHash needs a warm-up" as the final design without investigating the access model.
+
+The current app has:
+
+```text
+bundle ID: com.stealth.app
+stable self-signed identity: Stealth Local Signing
+file-based login Keychain
+generic password item:
+  service = com.stealth.app
+  account = openai-api-key
+```
+
+The latest validation found:
+
+```text
+designated requirement stays identical
+but fresh CDHash still produces interactionRequired/hang
+```
+
+That means the effective Keychain authorization is not behaving as the project originally expected.
+
+Perform a read-only audit of the real item and signing state.
+
+Do not print the key.
+
+Document:
+
+- keychain implementation in use;
+- item class/service/account;
+- current ACL authorizations;
+- trusted-application list;
+- prompt selector;
+- partition-list metadata if observable;
+- designated requirement;
+- CDHash;
+- signer certificate fingerprint;
+- whether current item appears to carry legacy per-build trusted-app/CDHash state.
+
+Do not mutate the real API-key ACL during diagnosis.
+
+---
+
+## 8. Evaluate durable solution candidates safely
+
+Before touching the real API key, test candidates with a **disposable dummy Keychain item and dummy secret**.
+
+The dummy secret must not be an actual OpenAI key.
+
+### Candidate A — file-based Keychain ACL/trusted-app creation
+
+Apple documents the file-based Keychain as ACL-based and allows creation of a `SecAccess` with explicitly trusted programs.
+
+Investigate whether creating a fresh dummy item with explicit trusted access for:
 
 ```text
 /Applications/InterviewAssist.app
-identifier com.stealth.app
-Stealth Local Signing designated requirement
 ```
 
-Keychain trusted-application/ACL decisions are caller-identity dependent.
+survives **two rebuilt binaries** signed with the same `Stealth Local Signing` identity without per-build authorization.
 
-Therefore a standalone `swift ...` query cannot be authoritative evidence that the signed InterviewAssist executable can decrypt the item without interaction.
+Do not assume it does.
 
-The current script is even less meaningful because it also uses `kSecReturnData=false`.
-
-### Required correction
-
-Make the authoritative unattended preflight run under the **installed InterviewAssist executable's own signed identity**.
-
-Preferred design:
+Prove:
 
 ```text
-/Applications/InterviewAssist.app/Contents/MacOS/InterviewAssist --keychain-preflight
+create dummy item under Build X
+rebuild Build Y
+strict no-UI decrypt
+rebuild Build Z
+strict no-UI decrypt
 ```
 
-The command-line mode must:
+If a `SecTrustedApplication` is tied to the exact binary/hash and does not survive rebuilds, reject this candidate.
 
-1. run before normal windows/overlay/hotkeys/audio startup;
-2. call the corrected non-interactive decryptability probe;
-3. print exactly one safe line:
-   - KEYCHAIN_READY
-   - KEYCHAIN_MISSING
-   - KEYCHAIN_INTERACTION_REQUIRED
-   - KEYCHAIN_ACCESS_DENIED
-   - KEYCHAIN_ERROR:<OSStatus>
-4. use deterministic exit codes;
-5. terminate immediately;
-6. never print/log/return the API key;
-7. never show authentication UI.
+Do not apply an allow-all application list to the real API key.
 
-A tiny wrapper shell script may invoke the installed binary if useful, but the actual SecItem call must occur in the signed InterviewAssist process.
+### Candidate B — supported data-protection Keychain + stable access group
 
-Do not treat a standalone `swift` interpreter query as the acceptance gate.
+Research and inspect whether this local macOS app can use the modern data-protection Keychain with a stable keychain access group.
+
+Relevant constraints to verify locally:
+
+- a provisioning profile / Apple signing identity may be required;
+- access-group entitlements must be authorized by the profile;
+- changing signing may affect TCC permissions;
+- current app intentionally uses a self-signed local identity and no app sandbox.
+
+Inspect available identities/profiles **without exposing private key material**.
+
+Do not switch production signing merely to experiment.
+
+If an Apple Development/Developer ID + stable access group is feasible, prove it first in a disposable test target/item.
+
+A major signing/keychain migration two days before the interview is not acceptable without rollback and proof.
+
+### Candidate C — stable local key broker/helper
+
+Only evaluate this if A/B cannot solve the requirement.
+
+A broker/helper would have to be:
+
+- installed once at a stable path;
+- not rebuilt on each InterviewAssist test;
+- keep the API key in Keychain;
+- never persist plaintext elsewhere;
+- authenticate callers robustly;
+- expose the minimum secret surface;
+- avoid creating a larger security hole than the current design.
+
+Do not implement this unless A/B are rejected and the security model is clearly documented.
 
 ---
 
-## 4. Finding C — current recovery documentation describes a path that does not exist
+## 9. No insecure shortcuts
 
-Current validation/docs say a future signer change can be repaired by:
-
-```text
-one interactive KeychainStore.load() — e.g. opening Settings once
-```
-
-But current `SettingsView` does not call `KeychainStore.load()` when opened.
-
-Also, `AppCoordinator.start()` now does:
+Forbidden:
 
 ```text
-checkAvailability()
-→ if not .available, return before RealtimeClient.load()
+API key in source
+.env plaintext
+UserDefaults
+Application Support plaintext
+launchctl persistent environment
+argv
+logs
+test fixtures
+GitHub secrets copied into local source
+"Allow all applications" on the API-key item
+automated UI-clicking of Keychain prompts
+hard-coded login Keychain password
+automatic interactive --keychain-authorize in unattended mode
 ```
 
-Once Finding A is corrected to a true non-interactive decryptability check, an `interactionRequired` result will prevent Start from ever reaching the normal interactive `load()`.
-
-So the app currently lacks the documented one-time repair path.
-
-### Required correction
-
-Add an explicit, intentional repair action for an existing stored key.
-
-Recommended Settings behavior:
-
-```text
-Key stored but authorization required.
-[Authorize Existing Key…]
-```
-
-When clicked:
-
-1. perform one normal interactive read of the existing Keychain item;
-2. do not display the key;
-3. discard it immediately after confirming success;
-4. rerun the non-interactive decryptability probe;
-5. report success only if the second probe returns READY;
-6. otherwise show the safe failure state.
-
-The action must be visible only when useful, for example `.interactionRequired` / `.accessDenied` as appropriate.
-
-Do not force Fred to paste the API key again merely to repair ACL trust.
-
-Do not silently present authorization UI at app launch.
+Do not weaken the real item's ACL merely to make tests pass.
 
 ---
 
-## 5. Finding D — errSecAuthFailed should not automatically mean "interaction required"
+## 10. Friday-interview safety rule
 
-Current mapping:
+The Prysmian interview is Friday, 25 September 2026.
 
-```swift
-case errSecInteractionNotAllowed, errSecAuthFailed:
-    return .interactionRequired
-```
+The currently installed app has already passed:
 
-This conflates:
+- Prysmian live validation;
+- SAP/Power BI boundaries;
+- Realtime smoke;
+- current Keychain live access after warm-up.
 
-- "UI would have been required but was forbidden";
-- "access/authentication failed".
+Do not destabilize that known-good state.
 
-Use precise semantics.
+Before any production keychain/signing migration:
 
-Recommended enum:
+1. prove the candidate on disposable data;
+2. document rollback;
+3. preserve the existing real key;
+4. preserve the current signing identity unless the final approved solution explicitly requires migration;
+5. do not invalidate microphone/screen-recording permissions without explicit reason.
 
-```swift
-enum KeychainAvailability {
-    case available
-    case missing
-    case interactionRequired
-    case accessDenied
-    case otherError(OSStatus)
-}
-```
-
-At minimum:
-
-```text
-errSecInteractionNotAllowed → interactionRequired
-errSecAuthFailed → accessDenied
-```
-
-If empirical behavior on the project's file-based Keychain proves a different mapping, document the exact observed status and why.
-
-Do not claim an interactive retry will solve `errSecAuthFailed` unless verified.
+If the durable solution requires a high-risk signing/provisioning migration, stop with a recommendation to perform it after Friday rather than changing the interview build now.
 
 ---
 
-## 6. Finding E — save() still reports no result to the UI
+## 11. App-owned probe containment
 
-The move from:
+Refactor the strict decryptability probe so the long-running GUI app never owns an indefinitely blocked `SecItemCopyMatching` worker.
 
-```text
-delete → add
-```
-
-to:
+A suggested shape:
 
 ```text
-update-in-place, add only if missing
+InterviewAssist GUI
+→ Process(executableURL: same installed InterviewAssist binary,
+          arguments: ["--keychain-probe-child"])
+→ child performs exactly one strict no-UI decrypt query
+→ child writes safe status only
+→ parent timeout
+→ terminate child if timeout
+→ map timeout to interactionRequired / indeterminate
 ```
 
-is a good improvement and must be preserved.
-
-But `KeychainStore.save(_:) -> Void` currently only logs the resulting OSStatus.
-
-`SettingsView` then unconditionally shows:
+Avoid recursive launching:
 
 ```text
-Saved ✓
+--keychain-probe-child
 ```
 
-after calling `save()`.
+must execute SecItem directly and exit; it must not spawn another child.
 
-A failed update/add can therefore be shown to Fred as success.
-
-### Required correction
-
-Make save return a typed success/failure result.
-
-For example:
-
-```text
-success
-failure(OSStatus)
-```
-
-or a small `KeychainStoreError`.
-
-Settings must:
-
-- show Saved only after actual success;
-- preserve the entered key on failure where safe/useful;
-- show a non-secret error message;
-- refresh Keychain state after successful write.
-
-No secret in logs.
-
----
-
-## 7. App startup/UI state
-
-Do not reduce everything to a misleading Boolean when a more precise state is already available.
-
-Current:
-
-```swift
-hasAPIKey = checkAvailability() == .available
-```
-
-causes `interactionRequired` to display:
-
-```text
-No API key — open Settings.
-```
-
-even when the key exists.
-
-Keep `hasAPIKey` if the UI needs it, but retain the actual `KeychainAvailability` state so Settings/startup can distinguish:
-
-```text
-missing
-authorization required
-access denied
-other error
-ready
-```
-
-Suggested user-facing messages:
-
-```text
-missing:
-No API key stored.
-
-interactionRequired:
-API key is stored, but InterviewAssist needs one-time Keychain authorization.
-
-accessDenied:
-API key is stored but Keychain access was denied.
-
-other:
-Keychain error <safe status>.
-```
-
-Do not expose the key itself.
-
----
-
-## 8. Correct app-owned command-line preflight
-
-Inspect `StealthApp.swift` and implement the smallest safe app-owned CLI mode.
-
-Current app uses:
-
-```swift
-@main
-struct StealthApp: App
-@NSApplicationDelegateAdaptor(AppDelegate.self)
-```
-
-A valid implementation can detect:
+The existing public:
 
 ```text
 --keychain-preflight
 ```
 
-early enough that no normal overlay/hotkey/audio/session startup occurs.
+can be the parent/timeout wrapper.
 
-Acceptance for CLI mode:
+Ensure both processes use the same signed executable identity.
+
+Add tests for:
+
+- child success;
+- child missing;
+- child auth denied;
+- child interaction required;
+- child hangs → parent kills it;
+- repeated hang probes do not leak child processes;
+- no GUI bootstrap in either CLI mode.
+
+---
+
+## 12. Settings / startup UX
+
+Implement precise user state.
+
+Suggested messages:
+
+```text
+checking:
+Checking Keychain access…
+
+available:
+API key is stored and ready.
+
+missing:
+No API key stored.
+
+interactionRequired:
+API key is stored but needs one-time authorization.
+
+accessDenied:
+Keychain access was denied.
+
+indeterminate/timeout:
+Keychain access could not be confirmed without interaction.
+```
+
+Do not show "No API key" for an existing-but-locked item.
+
+Only show `Authorize Existing Key…` when an interactive human repair is appropriate.
+
+Do not auto-open Settings because the app is merely still checking.
+
+---
+
+## 13. Automation runner contract
+
+Add/document one canonical command for Claude live-test setup.
+
+Example:
 
 ```bash
-/Applications/InterviewAssist.app/Contents/MacOS/InterviewAssist --keychain-preflight
+StealthApp/scripts/unattended-live-preflight.sh
 ```
 
-must:
+It must be **strictly non-interactive**.
 
-- execute under the signed app binary;
-- output one status line;
-- exit promptly;
-- not create an overlay;
-- not register hotkeys;
-- not start Realtime;
-- not touch session/Matrix/Pack data;
-- not present UI;
-- not expose the key.
-
-If SwiftUI lifecycle makes early termination awkward, use a minimal explicit bootstrap that preserves normal app behavior. Do not create a second unsigned helper that defeats the caller-identity requirement.
-
----
-
-## 9. Unit tests
-
-Update/add focused tests.
-
-Required:
-
-### Query semantics
-
-Assert the app-owned non-interactive read query contains:
+Expected behavior:
 
 ```text
-correct class
-correct service
-correct account
-kSecMatchLimitOne
-kSecReturnData = true
-kSecUseAuthenticationUI = kSecUseAuthenticationUIFail
-```
-
-Do not assert `kSecReturnData=false`.
-
-### Status mapping
-
-Cover:
-
-```text
-errSecSuccess → available
-errSecItemNotFound → missing
-errSecInteractionNotAllowed → interactionRequired
-errSecAuthFailed → accessDenied
-other → otherError
-```
-
-### Save status
-
-Cover update success, add-after-item-not-found success, and failure mapping through a small injectable Security client seam.
-
-Tests must not touch Fred's real Keychain.
-
-### CLI status formatting
-
-Test status → stdout text / exit-code mapping as pure logic.
-
----
-
-## 10. Real-Keychain test safety
-
-Do not mutate the real API-key ACL just to simulate a failure unless absolutely necessary.
-
-Do not delete the real API key.
-
-Do not regenerate the signing certificate.
-
-Do not alter the real signing identity.
-
-For failure-state automated tests, inject SecItem status via a wrapper/seam.
-
-The real Mac is currently in a working state; preserve it.
-
----
-
-## 11. Acceptance gate — authoritative preflight
-
-After building/installing with `./run.sh`, run:
-
-```bash
-/Applications/InterviewAssist.app/Contents/MacOS/InterviewAssist --keychain-preflight
-```
-
-Expected:
-
-```text
-KEYCHAIN_READY
+READY:
 exit 0
+print KEYCHAIN_READY
+
+not ready:
+nonzero exit
+print safe reason
+print MANUAL_KEYCHAIN_GATE_REQUIRED when applicable
+never invoke --keychain-authorize
+never wait for GUI input
 ```
 
-This app-owned command, not the standalone Swift interpreter, becomes the official preflight.
+The live UAT driver must run this before starting Realtime.
 
-Then perform two consecutive Release rebuilds:
+This guarantees that when Fred is away, the test fails fast instead of hanging.
+
+---
+
+## 14. Durable-solution acceptance
+
+If a secure durable solution is implemented in this pass, the acceptance gate is:
 
 ### Build A
 
 ```text
-./run.sh
-→ stable Stealth Local Signing
-→ app-owned --keychain-preflight = READY
+fresh rebuild/install
+strict app-owned no-UI preflight = READY
+Realtime connect = PASS
+no authorize command
+no user click
 ```
 
 ### Build B
 
 ```text
-./run.sh
-→ different CFBundleVersion
-→ same designated requirement
-→ app-owned --keychain-preflight = READY
-→ no Fred interaction
+fresh second rebuild/install
+different CDHash
+same intended signing identity/access group
+strict app-owned no-UI preflight = READY
+Realtime connect = PASS
+no authorize command
+no user click
 ```
 
-Record exact output and designated requirement.
+### Build C
 
----
+Repeat once more to exclude a one-off cached state.
 
-## 12. Realtime smoke test
-
-After Build B, with no Keychain click after the rebuild:
+Required:
 
 ```text
-start listening
-say "What ERP systems have you used? What about SAP?"
-request Reply
-capture completed answer
-stop
+3/3 fresh rebuilds READY immediately
+0 interactive authorization calls
+0 Keychain dialogs
+0 secret leakage
 ```
 
-Acceptance:
-
-- Realtime connects;
-- no Keychain UI;
-- response completes;
-- SAP boundary remains correct;
-- key does not appear in logs.
-
-This should remain equivalent to the successful test already recorded in the previous validation.
+Anything weaker is not a durable unattended PASS.
 
 ---
 
-## 13. Explicit recovery-path validation
+## 15. If durable PASS is not safely achievable before Friday
 
-Because the real Keychain is already READY, do not break it just to force a dialog.
+Do not fake the result.
 
-Validate the repair flow through injected/fake status tests:
+Leave the production Keychain/signing model at the known-good current state.
+
+Implement only the safe closure items:
+
+- no leaked hanging in-process probe;
+- correct startup state;
+- non-interactive fail-fast automation runner;
+- dedicated Data-only authorization path;
+- accurate docs.
+
+Report:
 
 ```text
-interactionRequired
-→ Settings exposes Authorize Existing Key
-→ interactive-authorize function invoked
-→ post-authorization noninteractive probe required
-→ UI only reports success when probe becomes available
+CURRENT INTERVIEW BUILD: SAFE
+UNATTENDED FRESH-REBUILD LIVE UAT: MANUAL KEYCHAIN GATE MAY STILL BE REQUIRED
+DURABLE MIGRATION: DEFERRED UNTIL AFTER FRIDAY
 ```
 
-If a safe throwaway temporary Keychain item/test key can exercise this without touching the real API-key item, that is optional.
-
-Do not use the actual API key in a test fixture.
+This is preferable to destabilizing the interview build.
 
 ---
 
-## 14. Full regression gate
+## 16. Focused tests
+
+Add/update tests for:
+
+```text
+startup checking state is not treated as missing
+AppDelegate does not auto-open Settings while checking
+strict probe child status mapping
+strict probe parent timeout kills child
+repeated timeout probe leaves no child process
+authorize-only read never converts/returns String secret
+unattended runner never calls authorize
+save success/failure remains correct
+CLI safe output
+```
+
+Do not use the real API key in tests.
+
+---
+
+## 17. Full regression gate
 
 Run:
 
@@ -564,16 +662,16 @@ Run:
 cd StealthApp
 xcodegen generate
 
-rm -rf /tmp/InterviewAssist-keychain-audit-closure-tests \
-       /tmp/InterviewAssist-keychain-audit-closure-tests.xcresult
+rm -rf /tmp/InterviewAssist-keychain-root-closure-tests \
+       /tmp/InterviewAssist-keychain-root-closure-tests.xcresult
 
 xcodebuild \
   -project Stealth.xcodeproj \
   -scheme Stealth \
   -destination 'platform=macOS' \
   -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-keychain-audit-closure-tests \
-  -resultBundlePath /tmp/InterviewAssist-keychain-audit-closure-tests.xcresult \
+  -derivedDataPath /tmp/InterviewAssist-keychain-root-closure-tests \
+  -resultBundlePath /tmp/InterviewAssist-keychain-root-closure-tests.xcresult \
   CODE_SIGNING_ALLOWED=NO \
   test
 ```
@@ -589,18 +687,18 @@ Record test count/skips/xcresult.
 
 ---
 
-## 15. Release gate
+## 18. Release gate
 
 Run:
 
 ```bash
-rm -rf /tmp/InterviewAssist-keychain-audit-closure-release
+rm -rf /tmp/InterviewAssist-keychain-root-closure-release
 
 xcodebuild \
   -project Stealth.xcodeproj \
   -scheme Stealth \
   -configuration Release \
-  -derivedDataPath /tmp/InterviewAssist-keychain-audit-closure-release \
+  -derivedDataPath /tmp/InterviewAssist-keychain-root-closure-release \
   CODE_SIGNING_ALLOWED=NO \
   build
 ```
@@ -609,147 +707,129 @@ Required: exit 0.
 
 ---
 
-## 16. Documentation corrections
+## 19. Documentation
 
-Correct statements introduced in the previous pass.
+Update only relevant docs.
 
-At minimum update:
+At minimum:
 
 ```text
 docs/ARCHITECTURE.md
 docs/KEYCHAIN_UNATTENDED_TEST_VALIDATION.md
-README.md
+README.md if the operator workflow changes
 ```
 
-Corrections must include:
+Correctly distinguish:
 
-1. authoritative preflight reads/decrypts the secret internally with UI forbidden, then discards it;
-2. `kSecUseAuthenticationUIFail` is the explicit SecItem no-UI control;
-3. standalone Swift interpreter is not the authoritative app-ACL probe;
-4. Settings now has the real one-time authorization action;
-5. opening Settings by itself was not previously sufficient;
-6. `errSecAuthFailed` is not described as automatically equivalent to interaction-required;
-7. previous current-machine two-build/live test remains valid evidence that the current environment was already working.
+```text
+current machine is warm/working
+strict noninteractive readiness
+interactive repair
+durable cross-rebuild readiness
+```
 
-Do not rewrite unrelated architecture history.
+Do not call per-build `--keychain-authorize` an unattended solution.
 
----
-
-## 17. Security audit
-
-Verify:
-
-- no API key committed;
-- no secret printed by CLI preflight;
-- no secret in stdout/stderr/logs;
-- no new .env;
-- no secret in argv;
-- no secret in UserDefaults;
-- no allow-all ACL applied to the API-key item;
-- real API-key item not deleted/recreated;
-- stable signing identity preserved.
-
-Do not print the actual key during the audit.
+Record candidate experiments and rejected approaches.
 
 ---
 
-## 18. Validation artifact
+## 20. Validation artifact
 
-Append an audit-closure section to:
+Append a Pass 3/root-cause section to:
 
 ```text
 docs/KEYCHAIN_UNATTENDED_TEST_VALIDATION.md
 ```
 
-or create a clearly linked closure document if that is cleaner.
+Include:
 
-Record:
+1. starting SHA;
+2. finding that per-build authorize did not meet the original requirement;
+3. blocked-worker leak analysis;
+4. startup placeholder race;
+5. real ACL/signing read-only audit;
+6. disposable Candidate A results;
+7. Candidate B feasibility result;
+8. Candidate C only if evaluated;
+9. solution selected or deferred;
+10. strict unattended runner behavior;
+11. Build A/B/C results if durable solution implemented;
+12. Realtime smoke result if executed;
+13. full tests/builds;
+14. remaining manual gate;
+15. Friday-risk decision.
 
-- why `kSecReturnData=false` was insufficient;
-- final app-owned preflight query shape;
-- caller identity used;
-- status mapping;
-- recovery UI path;
-- Build A result;
-- Build B result;
-- Build B designated requirement;
-- whether any user interaction occurred;
-- Realtime smoke result;
-- full test count;
-- Release result;
-- remaining risks.
-
-Only record evidence actually executed.
-
----
-
-## 19. Scope guardrails
-
-Do not modify:
-
-```text
-QuestionAssembler
-QuestionRouter
-KnowledgeRetriever
-PromptBuilder answer policy
-Realtime protocol/schema
-audio/VAD
-Interview Pack retrieval
-Matrix truth
-Reference truth policy
-Prysmian pack content
-```
-
-unless compilation requires a trivial unrelated correction, in which case report it before expanding scope.
-
-Preserve the `Prysmian` transcription hint and the current Friday interview readiness.
+Only record work actually performed.
 
 ---
 
-## 20. Commit / push
+## 21. Security audit
+
+Verify:
+
+- real API key never printed;
+- no key in repository;
+- no key in logs;
+- no key in argv/env/UserDefaults;
+- no allow-all ACL;
+- no automated GUI approval;
+- real API-key item not deleted accidentally;
+- signing private key unchanged unless explicitly approved;
+- disposable dummy items removed after testing.
+
+---
+
+## 22. Commit / push
 
 Work on `main`.
 
-Suggested commit:
+Suggested commit if durable solution is deferred:
 
 ```text
-Fix Keychain preflight semantics
+Make Keychain automation fail safe
 ```
 
-Push `origin/main` after all executed gates pass.
+Suggested commit if a durable secure solution is proven:
+
+```text
+Make Keychain access rebuild-stable
+```
+
+Push only after applicable gates pass.
 
 ---
 
-## 21. Completion report
+## 23. Completion report
 
 Report:
 
 1. starting SHA;
 2. final SHA;
 3. changed files;
-4. exact reason old `kSecReturnData=false` preflight was insufficient;
-5. final no-UI SecItem query shape;
-6. whether `LAContext` remains and why;
-7. authoritative preflight caller identity;
-8. CLI command;
-9. CLI READY output/exit code;
-10. final status mapping;
-11. one-time authorization UI flow;
-12. save failure handling;
-13. Build A result;
-14. Build B result;
-15. designated requirement equality;
-16. whether Fred clicked anything between A/B;
-17. Realtime SAP smoke result;
-18. focused tests;
-19. full XCTest count/result;
-20. xcresult path;
-21. Release build result;
-22. security audit result;
-23. documentation corrections;
-24. remaining risks;
+4. whether the original unattended fresh-rebuild requirement is truly PASS or still HOLD;
+5. whether per-build interactive-capable authorization remains;
+6. blocked SecItem timeout/leak fix;
+7. startup checking-state fix;
+8. unattended runner command/result;
+9. ACL/signing root cause;
+10. Candidate A result;
+11. Candidate B result;
+12. Candidate C result if evaluated;
+13. durable solution selected or reason deferred;
+14. any one-time manual action still required;
+15. Build A result;
+16. Build B result;
+17. Build C result if applicable;
+18. Realtime smoke result;
+19. focused test result;
+20. full XCTest count/result;
+21. xcresult path;
+22. Release build result;
+23. security audit result;
+24. Friday interview safety status;
 25. HEAD/origin-main sync;
 26. working-tree status;
 27. deviations.
 
-Stop after this audit-closure report.
+Stop after this root-cause closure report.
