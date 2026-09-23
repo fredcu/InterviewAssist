@@ -73,7 +73,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     @Published var isRunning = false
-    @Published var hasAPIKey: Bool = KeychainStore.load() != nil
+    @Published var hasAPIKey: Bool = KeychainStore.checkAvailability() == .available
     @Published var statusMessage: String = "Idle"
     @Published private(set) var audioMode: InterviewAudioMode = .standard
     @Published private(set) var referencePresentation: ReferencePresentation = .idle
@@ -508,7 +508,7 @@ final class AppCoordinator: ObservableObject {
 
     func start() async {
         guard !isRunning, !isStarting, !isStopping else { return }
-        hasAPIKey = KeychainStore.load() != nil
+        hasAPIKey = KeychainStore.checkAvailability() == .available
         guard hasAPIKey else {
             statusMessage = "No API key — open Settings."
             return
@@ -1182,6 +1182,6 @@ final class AppCoordinator: ObservableObject {
     }
 
     func refreshKeyState() {
-        hasAPIKey = KeychainStore.load() != nil
+        hasAPIKey = KeychainStore.checkAvailability() == .available
     }
 }

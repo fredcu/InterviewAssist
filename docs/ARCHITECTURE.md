@@ -134,7 +134,7 @@ All source lives under `StealthApp/Sources/Stealth/`.
 | **Support/** | |
 | `InterviewDiagnostics.swift` | Structured diagnostic logging (KNOWLEDGE loaded, QUESTION assembled/routed, RETRIEVAL, latency). |
 | `Config.swift` | All tuning knobs (model, sample rate, VAD, limits, prompts). |
-| `KeychainStore.swift` | OpenAI key in the macOS Keychain (never on disk). |
+| `KeychainStore.swift` | OpenAI key in the macOS Keychain (never on disk). `checkAvailability()` is a non-interactive preflight (never presents UI, never returns the secret) for unattended automation — see [Unattended Keychain access](#unattended-keychain-access-automated-live-tests). |
 | `AppInfo.swift` | Reads version/build from the bundle (the build number shown in the UI). |
 | `DebugLog.swift` | File logger → `~/Library/Logs/Stealth/stealth.log`. |
 
@@ -240,6 +240,12 @@ Phase 6C closed the remaining product experience refinements:
 - **App Sandbox is OFF** for the MVP (`Resources/Stealth.entitlements`: network client + audio input only). Unsandboxed is the most reliable combo for ScreenCaptureKit system-audio + a raw WebSocket in a personal build. Re-enable the sandbox in Phase 2 for distribution.
 
 The Xcode project (`Stealth.xcodeproj`) is **generated** from `project.yml` and is `.gitignore`d — always regenerate with `xcodegen generate` (or just run `./run.sh`).
+
+### Unattended Keychain access (automated live tests)
+
+Automated rebuild-and-live-test cycles need to read the OpenAI API key from the Keychain without a human present to click an authorization dialog. Diagnosis (2026-09-23) found this already works: `codesign` never prompts for the `Stealth Local Signing` private key (`setup-signing.sh` imports it with `-A`, scoped to that one local dev certificate, not the API-key item), and the API-key item's own read ACL has not required interactive confirmation across many consecutive rebuilds with a stable designated requirement (`identifier "com.stealth.app" and certificate leaf = H"…"`, which stays constant across rebuilds even though each build's CDHash differs).
+
+`KeychainStore.checkAvailability()` (and the standalone `scripts/keychain-preflight.swift`, runnable with `swift scripts/keychain-preflight.swift` before attempting a live test) query the item with a non-interactive `LAContext` (`interactionNotAllowed = true`, the current replacement for the deprecated `kSecUseAuthenticationUIFail`) and return `available` / `missing` / `interactionRequired` / `otherError(OSStatus)` without ever presenting UI or touching the secret bytes. `AppCoordinator.hasAPIKey` uses this at app construction so mere launch can never trigger a hidden dialog; `RealtimeClient`/`ReferenceGenerator` still use the normal `KeychainStore.load()` during an explicit user action, where prompting (if ever needed) is contextually expected. If a future signing-identity change ever makes `checkAvailability()` return `interactionRequired`, one interactive `KeychainStore.load()` (e.g. opening Settings) re-establishes access for that identity — see `docs/KEYCHAIN_UNATTENDED_TEST_VALIDATION.md`.
 
 ## State & concurrency
 
