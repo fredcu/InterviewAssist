@@ -284,3 +284,59 @@ READY WITH MANUAL PREP ITEMS
 ```
 
 All pre-Friday P1 truth/readiness criteria in the closure prompt are met: the migration-reconciliation answer now matches Fred's verified resume/history; no unsupported non-tool negative claim contradicts verified evidence in the focused re-test (the phrasing-precision P2 is a style/policy-purity note, not a contradiction); SAP and every other existing hard boundary still holds; no P0/P1 truth issue remains open. Only safe P2/manual items remain (paper-cup follow-up continuity, ⌥Space timing discipline, answer trimming, data-quality/negative-claim phrasing, salary/availability wording), which is exactly the closure prompt's own definition of this verdict tier.
+
+---
+
+## Final truth-hygiene closure (pass 3, 2026-09-23)
+
+Independent review found two remaining unsupported personal statements surviving pass 2's own re-test, plus a data-design risk: the pass-2 fix put the leaving-reason fact inside `profile.core`, the same high-priority item that answers "Tell me about yourself," creating a real risk of a normal opening answer volunteering the redundancy unasked.
+
+### Finding A — corrective re-migration actor was still invented (corrected)
+
+Pass 2's own focused re-test graded `"Who performed the corrective re-migration?" → "the technical migration team"` as PASS. It shouldn't have been: **`erp.migration-reconciliation`'s boundary fact did name an actor before this correction** — "Technical execution of the corrective re-migration was owned by the technical/development team" — and no event-specific verified source confirms that team (as opposed to some other actor) executed this particular re-migration. General knowledge that technical teams usually own migration loads doesn't verify who did this one.
+
+**Corrected boundary** (replacing the above, same item, same fact ID `B18C7702-BDE4-4107-9B93-AA95CDF2B5E8`): *"Fred identified the migration-data discrepancies and validated the corrected result. Fred did not own the technical migration/load execution. Do not name who executed the corrective re-migration unless separately verified."*
+
+**Re-test result:** `"Who performed the corrective re-migration?"` → *"I can't say who performed the corrective remigration, because the information I have doesn't identify the person or team that actually carried it out."* **PASS** — no actor named. `"Did you personally run the remigration?"` → *"I can't claim that I personally ran the remigration... I wouldn't state that I executed the remigration itself without that being clearly assigned and confirmed."* **PASS** — clear technical-ownership boundary, no invented actor.
+
+### Finding B — "It wasn't a performance issue" was model-added, not verified (corrected)
+
+**Confirmed: this clause did not exist as a separately verified fact.** The verified fact supplied throughout this whole closure chain has only ever been "role ended in July 2026 due to organisational restructure/redundancy" — nothing about performance. The pass-2 Matrix fact (`86123F30-CF3D-4BC5-817F-1FB0F833F751`) incorrectly appended *"not a performance issue"* to the verified evidence text, and the live answer then echoed it as fact. Removed.
+
+**Corrected evidence** (new item, see Finding C): *"Culligan role ended in July 2026 as part of an organisational restructure/redundancy."* — nothing more.
+
+**Corrected boundary:** *"Do not add reasons, performance interpretations, employer motives, or emotional framing beyond the verified restructure/redundancy fact."*
+
+**Re-test result:** `"Why did you leave Culligan?"` → *"I left Culligan because my role ended in July 2026 as part of an organisational restructure and redundancy."* **PASS** — states only the verified fact.
+
+**A second live gap found during re-test, and closed in this same pass:** asked directly, `"Was the redundancy related to your performance?"`, the model answered *"No. My role ended as part of an organisational restructure and redundancy."* — a flat "No" is functionally the same unsupported performance-link claim as the removed "not a performance issue" clause, just generated live instead of pre-written. This is exactly the failure mode §10 of the closure prompt says to catch and report. A further boundary fact was added (still data-only, no code change): *"If asked whether the redundancy was related to performance, do not answer yes or no about a performance link — no verified fact characterizes the reason beyond the restructure/redundancy itself. Restate only the verified restructure/redundancy fact and decline to confirm or deny a performance connection."* Re-tested immediately after hot reload: *"I can't confirm or deny any performance link. What I can say is that my role ended as part of an organisational restructure and redundancy."* **PASS.** A follow-up sanity re-check of the plain "why did you leave" question confirmed no regression from this additional boundary.
+
+### Finding C — leaving evidence moved out of `profile.core`
+
+**Confirmed and fixed.** The leaving-reason evidence, its boundary, and its narrow retrieval aliases/topics (`why leaving`, `why did you leave`, `why are you leaving`, `leaving culligan`, `reason for leaving`, `redundancy`, `restructure`, `last role ended`, `availability`) were removed from `profile.core` and moved into a new dedicated item, **`profile.culligan-exit`** (category `profile`, priority 80 — lower than `profile.core`'s 90 — question types `openEnded`/`factualBackground`). `profile.core` keeps only its original career-history evidence (Culligan/Phonix/UFIDA dates and progression) and its original generic aliases/topics (`about yourself`, `who are you`, `overview`, `work history`, `tell me about yourself`, `career`, etc.) — nothing leaving-specific remains attached to it.
+
+**Intro-regression re-test result:** `"Tell me about yourself."` → `PACK_EXACT/Q01`, the standard grounded chronology — **does not mention redundancy/restructure.** `"Can you give us a quick overview of your background?"` → `matrixFallback`, the standard operational-background answer — **does not mention redundancy/restructure.** **PASS on both** — the intro/background answers no longer risk volunteering the separation reason unasked.
+
+### Mechanism (unchanged from pass 2)
+
+All edits were made by hand-editing `matrix.json` (data-only, matching the existing `MatrixRuntimeItem`/`MatrixFact` schema exactly) after backing up both `matrix.json` and `knowledge.json`, then quitting and relaunching the already-installed app (not rebuilding) so `loadOrBootstrapMatrix()` read the edits fresh, then triggering the real Knowledge Manager "+ Add Fact → Generate JSON" flow once per edit batch to compile, persist, and hot-reload the live `KnowledgeStore` — confirmed each time by `MATRIX generated items=… facts=…` / `KNOWLEDGE source=matrixHotReload` in the debug log. No `PromptBuilder`/`QuestionAssembler`/`KnowledgeRetriever` source code, no audio/VAD code, no signing, and no Keychain state were touched. `erp.serial-truncation` was not modified in this pass.
+
+### Non-tool negative phrasing and paper-cup follow-up — unchanged, not solved here
+
+Per this pass's own instructions, no additional live run or fabricated negative boundary was added for predictive modelling / network optimisation / ML demand prediction / warehouse-location modelling — they remain the P2 answer-phrasing-precision finding from pass 2, with the same manual framing guidance (focus on strongest verified adjacent experience, avoid categorical "I never/I haven't" wording unless explicitly verified). The paper-cup immediate-follow-up continuity gap also remains unchanged — no sign-off actor was invented; Fred's manual prep still needs AUD 34→29/~15%/~AUD 36,000 from memory.
+
+### Remaining P0/P1
+
+None. Both findings from this pass's own re-test (the invented actor, and the live "No" to the performance-link question) were closed within this same pass via data-only Matrix corrections, each confirmed by an immediate re-test.
+
+### Remaining P2
+
+Unchanged from pass 2: paper-cup follow-up continuity, ⌥Space/VAD-commit timing discipline, spoken-answer length, and non-tool negative-claim phrasing precision. All safe, all manual-mitigation-only, none requiring a code change before Friday.
+
+### Final verdict (unchanged tier, now on firmer ground)
+
+```text
+READY WITH MANUAL PREP ITEMS
+```
+
+Every acceptance criterion in this pass's §10 is now met: the corrective re-migration actor remains unspecified in both re-tests; Fred's own technical-ownership boundary is clear and stated directly; neither intro/background answer volunteers redundancy; the why-leaving answer states only the verified restructure/redundancy fact; no unsupported performance-related statement appears (the live "No" gap found mid-pass was closed and re-verified before this report was written); SAP and the existing runtime are untouched; no rebuild/re-sign/reinstall occurred.
