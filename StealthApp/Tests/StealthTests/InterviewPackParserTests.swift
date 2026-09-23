@@ -43,6 +43,21 @@ final class InterviewPackParserTests: XCTestCase {
         XCTAssertEqual(pack.timingGuidance.count, 3)
     }
 
+    /// An H1 with an em dash and a trailing suffix (e.g. ChatGPT-authored `# Company Role —
+    /// InterviewAssist Pack`) doesn't split on exactly one `" - "`, so company/role stay nil
+    /// rather than guessing — the real-world Prysmian pack title hit this. This must not
+    /// silently become "Company not specified" data corruption; it's the documented safe default.
+    func testAmbiguousEmDashTitleLeavesCompanyAndRoleNil() throws {
+        let markdown = "# Prysmian Supply Chain Analyst — InterviewAssist Pack\n\n## Questions\n\n"
+            + block("Q01") + "\n## Broad Questions\n\n" + block("B01")
+        let result = parse(markdown)
+        XCTAssertEqual(result.diagnostics, [])
+        let pack = try XCTUnwrap(result.pack)
+        XCTAssertNil(pack.company)
+        XCTAssertNil(pack.roleTitle)
+        XCTAssertEqual(pack.questions.map(\.id), ["Q01"])
+    }
+
     func testQuestionBlockFields() throws {
         let q02 = try XCTUnwrap(fixture().questions.first { $0.id == "Q02" })
         XCTAssertEqual(q02.title, "Tell us about a time you managed competing priorities while maintaining safety and service delivery.")

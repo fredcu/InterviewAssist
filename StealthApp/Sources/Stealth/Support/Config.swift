@@ -28,6 +28,7 @@ enum Config {
     /// on interview-relevant jargon and acronyms. Intentionally short — this is a hint
     /// list, not a dictionary.
     static let transcriptionDomainHints: [String] = [
+        "Prysmian",
         "Sydney Trains",
         "Transport for NSW",
         "TfNSW",
