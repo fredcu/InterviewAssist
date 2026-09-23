@@ -1,357 +1,263 @@
-# Next Execute Prompt — Keychain Fail-Safe Final Audit Closure
+# Next Execute Prompt — Final Security Hygiene Closure Before Friday Freeze
 
 ## Objective
 
-Perform one narrow final closure pass on the Keychain fail-safe work in:
+Perform one final **non-functional security/documentation cleanup** after:
 
 ```text
-7313780b20f6cd43f0fe4b16715a6672548bc9b6
-Make Keychain automation fail safe
+736dc87b2f690b1157ef49ffd8912ca4ac2a1030
+Close Keychain fail-safe audit
 ```
 
-The root-cause pass is substantially correct and the Friday interview build must now be treated as **frozen except for these small correctness/UX fixes**.
+Do not reopen Keychain architecture, signing strategy, Realtime, Interview Pack, Matrix, prompt logic, or any Friday-critical runtime path.
 
-Do not reopen the signing architecture, do not migrate the real API key, and do not change the real signing identity before the Prysmian interview.
+The current Friday interview build is functionally acceptable and should be frozen after this cleanup.
 
 ---
 
-## 1. Audit verdict on 7313780
+## 1. Audit verdict on 736dc87
 
 Accepted and must be preserved:
 
-- strict decryptability probe uses the signed InterviewAssist binary;
-- potentially hanging Security.framework read is contained in a killable child process;
-- parent timeout kills the child rather than leaking blocked GCD workers;
-- `.checking` is distinct from `.missing`;
-- authorization-only path reads/discards Data and does not materialize the key as String;
-- unattended runner never invokes `--keychain-authorize`;
-- current self-signed build is honestly classified as interim HOLD, not durable unattended PASS;
-- disposable experiments show an Apple-issued signing identity can provide cross-rebuild Keychain continuity;
-- durable signing migration is deferred until after Friday;
-- 636 tests / 0 failures and Release build evidence must remain intact.
+- Settings auto-opens only for genuine `.missing`;
+- `.interactionRequired` no longer steals focus;
+- unattended preflight only exits 0 for exact `KEYCHAIN_READY`;
+- root-cause wording was softened appropriately;
+- 637 tests / 0 failures;
+- Release build succeeded;
+- installed-app smoke confirmed fail-fast behavior;
+- no signing migration was performed;
+- durable Apple-issued-signing migration remains deferred until after Friday.
 
-Do not redesign these areas.
-
----
-
-## 2. Finding A — AppDelegate can still steal focus after a fresh rebuild
-
-Current launch logic in `StealthApp.swift` effectively does:
-
-```swift
-await coordinator.refreshKeyStateAsync()
-if !coordinator.hasAPIKey {
-    openSettings()
-}
-```
-
-The new `.checking` state fixed the **false-missing** race, but this still auto-opens Settings when the real result is:
-
-```text
-interactionRequired
-accessDenied
-otherError
-```
-
-A fresh rebuild under the current self-signed identity is expected to resolve to `.interactionRequired`.
-
-Therefore an unattended rebuild can still:
-
-```text
-launch InterviewAssist
-→ wait for strict preflight
-→ resolve interactionRequired
-→ automatically open Settings
-→ activate InterviewAssist
-→ steal focus
-```
-
-That violates the intended unattended fail-safe behavior.
-
-### Required fix
-
-Auto-open Settings only for a genuine first-run/no-key condition:
-
-```text
-missing → auto-open Settings
-available → do nothing
-checking → do nothing
-interactionRequired → do not auto-open
-accessDenied → do not auto-open
-otherError → do not auto-open
-```
-
-For non-missing failures, keep the safe status in the menu/status message and let Fred explicitly open Settings when present.
-
-Do not automatically trigger `Authorize Existing Key…`.
-
-### Testability
-
-Extract a tiny pure policy helper if useful, for example:
-
-```swift
-KeychainLaunchPolicy.shouldAutoOpenSettings(for:)
-```
-
-Add tests proving:
-
-- `.missing` → true;
-- every other state → false.
-
-Do not claim the focus-stealing issue is covered merely by testing that construction starts in `.checking`.
+Do not modify those behaviors.
 
 ---
 
-## 3. Finding B — unattended shell runner can theoretically return exit 0 on malformed output
+## 2. Critical security-audit wording issue: do not use `security find-generic-password -g`
 
-Current `scripts/unattended-live-preflight.sh` does:
-
-```bash
-if [[ "$STATUS" -eq 0 && "$OUTPUT" == "KEYCHAIN_READY" ]]; then
-  exit 0
-fi
-
-echo "MANUAL_KEYCHAIN_GATE_REQUIRED"
-exit "$STATUS"
-```
-
-If the app ever exits 0 but stdout is malformed/contaminated/not exactly `KEYCHAIN_READY`, the script prints the manual-gate warning but then exits 0.
-
-That violates the fail-safe contract:
+The current validation document states:
 
 ```text
-anything other than exact READY
-→ nonzero exit
+No API-key ACL mutation: only read (security find-generic-password -g) was performed against the real item.
 ```
 
-### Required fix
+This command is unsafe for a "metadata-only" audit.
 
-Preserve the app's nonzero status when it is already nonzero.
+On macOS, the `security find-generic-password` command's `-g` option requests/display the generic password value. Therefore it can emit the actual API secret to command output/stderr.
 
-But when:
+That conflicts with the project's security requirement:
 
 ```text
-STATUS == 0
-OUTPUT != KEYCHAIN_READY
+never print/log/expose the API key during diagnostics
 ```
 
-return a dedicated nonzero error, e.g. 4 or 5.
+### Required handling
 
-Example behavior:
+Do **not** execute `security find-generic-password -g` again.
 
-```bash
-if [[ "$STATUS" -eq 0 && "$OUTPUT" == "KEYCHAIN_READY" ]]; then
-    exit 0
-fi
+Do not print the real key while investigating.
 
-echo "MANUAL_KEYCHAIN_GATE_REQUIRED"
+Update the validation record so it no longer presents that command as a safe metadata-only read.
 
-if [[ "$STATUS" -eq 0 ]]; then
-    exit 4
-fi
+Use a safe metadata-only command/process for any future item inspection, e.g. a `find-generic-password` query **without `-g`**, or a Security.framework attributes-only read that does not request `kSecValueData`.
 
-exit "$STATUS"
-```
-
-Add a shell-level or pure-script test if the repository has a suitable script-test convention. Otherwise document a deterministic manual command simulation.
+Document the exact safe command/API used.
 
 ---
 
-## 4. Finding C — soften the root-cause wording to match what was actually proven
+## 3. Determine whether the pass-4 command actually exposed the key
 
-The disposable experiments strongly support:
+Do not read or display the secret.
 
-```text
-self-signed Stealth Local Signing build
-→ explicit trusted-app access did not survive different-CDHash rebuild
+Use only safe evidence to determine whether the command was invoked with its password output redirected/discarded.
 
-Apple Development identity
-→ explicit trusted-app access did survive different-CDHash rebuild
-```
+Acceptable evidence may include:
 
-That is valuable direct evidence.
+- shell command history showing redirection on the original invocation;
+- Claude's own execution record if it can be inspected without replaying secret output;
+- an existing safe transcript that records the command line but not command output.
 
-However, public Apple documentation clearly establishes:
+Do not run the command again.
 
-- file-based macOS Keychain uses ACLs/trusted applications;
-- trusted-application identity includes cryptographic app identity information;
-- data-protection Keychain uses signing entitlements/access groups and Team-ID-derived app identifiers.
+### Classification
 
-It does **not**, by itself, establish the project's stronger universal statement:
+If you can prove the password output was explicitly redirected/discarded before it could enter the automation transcript:
 
 ```text
-"no Team ID is inherently the sole reason macOS must record trust per CDHash"
+NO CONFIRMED EXPOSURE
 ```
 
-unless the pass also directly captured the Apple-signed dummy item's resulting partition metadata and showed a stable `teamid:` entry replacing the per-build cdhash behavior.
-
-### Required documentation correction
-
-Keep the empirical result, but phrase causality conservatively unless directly proven.
-
-Preferred wording:
+If you cannot prove that:
 
 ```text
-The evidence strongly indicates the current self-signed identity lacks a stable
-Apple-issued signing identity component that Keychain can use across rebuilds.
-The disposable Apple Development experiment demonstrates that switching to a real
-Apple-issued identity solves the cross-build trust problem in this environment.
-The exact internal partition-selection rule is an implementation detail and should
-not be stated more strongly than the observed evidence supports.
+POTENTIAL API KEY EXPOSURE
 ```
 
-If you already captured the Apple-signed dummy item's ACL/Partitions and it explicitly contains a stable `teamid:` entry, record that evidence and then the stronger statement is acceptable.
+Do not claim "no secret was printed" merely because `stealth.log` contains no `sk-`.
 
-Do not modify the real API-key ACL to prove this.
+The app log does not cover shell/automation output.
 
 ---
 
-## 5. Friday freeze rule
+## 4. Manual credential action if exposure cannot be ruled out
 
-Do not change before Friday:
+Do **not** attempt to rotate/revoke/create OpenAI API keys automatically.
+
+Do not scrape an OpenAI dashboard.
+
+If exposure cannot be ruled out, end the task with a clear manual action for Fred:
 
 ```text
-Stealth Local Signing
-bundle identifier
-real API-key Keychain item
-Screen Recording permission model
-Microphone permission model
-Prysmian pack
-Realtime protocol
-Question/answer pipeline
-Matrix
-Reference truth policy
+MANUAL SECURITY ACTION RECOMMENDED:
+Rotate the current OpenAI API key, save the replacement in InterviewAssist Settings,
+verify the current installed build can connect, then revoke the old key.
 ```
 
-No Apple Development migration in this task.
+Do not include the old or new key in any report.
 
-The post-Friday durable migration remains a separate future task.
+Do not alter the current real Keychain item unless Fred explicitly performs the replacement.
 
 ---
 
-## 6. Tests
+## 5. Validation-document correction
 
-Run focused tests for:
-
-- launch auto-open policy;
-- existing `.checking` state behavior;
-- child-process timeout containment;
-- Keychain CLI mapping;
-- unattended runner strict success criteria.
-
-Then run the full suite:
-
-```bash
-cd StealthApp
-xcodegen generate
-
-rm -rf /tmp/InterviewAssist-keychain-final-closure-tests \
-       /tmp/InterviewAssist-keychain-final-closure-tests.xcresult
-
-xcodebuild \
-  -project Stealth.xcodeproj \
-  -scheme Stealth \
-  -destination 'platform=macOS' \
-  -configuration Debug \
-  -derivedDataPath /tmp/InterviewAssist-keychain-final-closure-tests \
-  -resultBundlePath /tmp/InterviewAssist-keychain-final-closure-tests.xcresult \
-  CODE_SIGNING_ALLOWED=NO \
-  test
-```
-
-Required:
+Update:
 
 ```text
-exit 0
-0 failures
-```
-
-Record exact count/skips/xcresult.
-
----
-
-## 7. Release gate
-
-Run:
-
-```bash
-rm -rf /tmp/InterviewAssist-keychain-final-closure-release
-
-xcodebuild \
-  -project Stealth.xcodeproj \
-  -scheme Stealth \
-  -configuration Release \
-  -derivedDataPath /tmp/InterviewAssist-keychain-final-closure-release \
-  CODE_SIGNING_ALLOWED=NO \
-  build
-```
-
-Required: exit 0.
-
-Do not run a signing migration.
-
----
-
-## 8. Installed-app smoke gate
-
-Because this closure changes only launch policy / script behavior / documentation, keep live work minimal.
-
-If safe, run:
-
-```bash
-./run.sh
-StealthApp/scripts/unattended-live-preflight.sh
-```
-
-Expected on a fresh self-signed build:
-
-```text
-KEYCHAIN_INTERACTION_REQUIRED
-MANUAL_KEYCHAIN_GATE_REQUIRED
-nonzero exit
-```
-
-Verify:
-
-- Settings does **not** automatically open/activate;
-- no native Keychain authorization UI appears;
-- no `--keychain-authorize` is invoked;
-- process returns in the bounded timeout;
-- no leaked probe child remains.
-
-Then, only if Fred is present / the current automation environment has an already-authorized build, optionally verify the known-good READY path.
-
-Do not automatically invoke the interactive authorization path merely to turn the smoke test green.
-
----
-
-## 9. Documentation
-
-Update only the narrow relevant material in:
-
-```text
-docs/ARCHITECTURE.md
 docs/KEYCHAIN_UNATTENDED_TEST_VALIDATION.md
-README.md only if its operator instructions are affected
 ```
 
-Append a final closure note to the validation document covering:
+Correct §12.6 so it accurately says:
 
-- auto-open Settings policy correction;
-- strict shell exit correction;
-- root-cause wording correction;
-- test/build evidence;
-- current verdict.
+- the real item was not mutated;
+- metadata inspection must not use `-g`;
+- `stealth.log` contained no key material;
+- shell/automation-output exposure is a separate surface;
+- exposure classification is either:
+  - NO CONFIRMED EXPOSURE, with evidence; or
+  - POTENTIAL API KEY EXPOSURE, with manual rotation recommendation.
 
-Final verdict must remain:
+Do not erase historical evidence. Add a small correction note if appropriate.
+
+---
+
+## 6. Accidental Info.plist commit
+
+Commit `736dc87` includes:
 
 ```text
-CURRENT INTERVIEW BUILD: SAFE
-UNATTENDED FRESH-REBUILD LIVE UAT: FAIL-FAST / MANUAL KEYCHAIN GATE MAY BE REQUIRED
-DURABLE CROSS-REBUILD KEYCHAIN MIGRATION: DEFERRED UNTIL AFTER FRIDAY
+StealthApp/Resources/Info.plist
+CFBundleVersion: 20260921.2358 → 20260923.1839
 ```
 
-Do not label current self-signed fresh rebuilds a durable unattended PASS.
+The validation document itself describes this as:
+
+```text
+the pre-existing unstaged Info.plist build-number bump from an earlier run.sh
+```
+
+and the project has already documented the convention:
+
+```text
+Info.plist build-number stamp is left uncommitted per project convention
+```
+
+So the file was accidentally included in the final closure commit.
+
+### Required correction
+
+Restore only `StealthApp/Resources/Info.plist` to its exact value from the parent of `736dc87`:
+
+```text
+7fae00a30cc68ed2614cd61f7db23f3d61d0e500
+```
+
+Do not manually guess the prior build number; restore the file from that parent commit.
+
+Do not run `./run.sh` afterward, because that will stamp it again.
+
+The final cleanup commit should leave no build-number-only production-file change.
+
+---
+
+## 7. Personal signing-identity details in committed validation text
+
+The Keychain validation document currently contains specific personal Apple Development identity details that are not required for the technical conclusion.
+
+Do not remove evidence that an Apple-issued development identity with a stable Team ID was tested.
+
+But reduce unnecessary personally identifying details where possible.
+
+Preferred form:
+
+```text
+Apple Development: <local personal development identity>
+TeamIdentifier: <redacted/non-secret identifier omitted from public-facing narrative>
+```
+
+or another form that preserves:
+
+```text
+Apple-issued identity
+stable Team ID present
+different CDHash rebuild succeeded
+```
+
+without preserving the personal email/account label in the validation narrative.
+
+Do not alter actual signing configuration or Keychain state.
+
+---
+
+## 8. No further live rebuilds before Friday
+
+This task is documentation/security hygiene plus the accidental Info.plist restore.
+
+Do not:
+
+- run `./run.sh`;
+- re-sign the app;
+- change the real Keychain item;
+- trigger another fresh-CDHash Keychain cycle;
+- rerun live Realtime UAT;
+- migrate to Apple Development signing.
+
+The already-recorded runtime validation is sufficient.
+
+---
+
+## 9. Verification
+
+Because this task must not change runtime code, do not run a new full XCTest/build cycle solely for documentation cleanup.
+
+Instead run:
+
+```bash
+git diff --check
+git diff --stat
+git status --short
+```
+
+Verify the final diff contains only:
+
+- `docs/KEYCHAIN_UNATTENDED_TEST_VALIDATION.md`;
+- `StealthApp/Resources/Info.plist` restoration to the parent value;
+- optionally a narrowly relevant security/operator doc if genuinely required.
+
+No Swift/runtime/script behavior should change in this pass.
+
+Also search tracked files for the unsafe diagnostic pattern:
+
+```text
+security find-generic-password -g
+```
+
+Expected final result:
+
+- no documentation recommends it;
+- if retained as historical text, it must be explicitly marked unsafe and never to be rerun.
+
+Do not run the command itself.
 
 ---
 
@@ -359,27 +265,31 @@ Do not label current self-signed fresh rebuilds a durable unattended PASS.
 
 Confirm:
 
-- real API key unchanged;
-- no API key printed/logged/committed;
+- real API key not printed during this task;
+- no Keychain value data read during this task;
 - no real API-key ACL mutation;
-- no signing identity change;
-- no allow-all ACL;
-- unattended runner cannot invoke interactive authorization;
-- exact READY is the only exit-0 case.
+- no signing change;
+- no `run.sh`;
+- no new logs containing secrets;
+- no secret committed;
+- no personal Apple-account email added to new text;
+- Info.plist restored to the parent commit version.
 
 ---
 
-## 11. Commit / push
+## 11. Commit and push
 
 Work on `main`.
 
 Suggested commit:
 
 ```text
-Close Keychain fail-safe audit
+Close Keychain security hygiene audit
 ```
 
-Push `origin/main` after tests/build pass.
+Push `origin/main`.
+
+Do not amend/rewrite the historical commits.
 
 ---
 
@@ -390,21 +300,28 @@ Report:
 1. starting SHA;
 2. final SHA;
 3. changed files;
-4. AppDelegate auto-open policy before/after;
-5. proof interactionRequired no longer steals focus;
-6. unattended script malformed-output fix;
-7. root-cause wording change;
-8. whether any real Keychain ACL was modified;
-9. focused test results;
-10. full XCTest count/result;
-11. xcresult path;
-12. Release result;
-13. installed-app smoke result;
-14. exact unattended runner exit behavior;
-15. current Friday interview safety status;
-16. durable migration status;
-17. HEAD/origin-main sync;
-18. working-tree status;
-19. deviations.
+4. whether `security find-generic-password -g` was previously run with output safely suppressed;
+5. exposure classification:
+   - NO CONFIRMED EXPOSURE; or
+   - POTENTIAL API KEY EXPOSURE;
+6. manual rotation recommendation if applicable;
+7. validation-doc correction;
+8. personal signing-identity redaction performed;
+9. Info.plist restoration result;
+10. confirmation no runtime Swift/script logic changed;
+11. `git diff --check` result;
+12. `git status --short` result;
+13. HEAD/origin-main sync;
+14. Friday interview build status;
+15. durable signing migration status;
+16. deviations.
 
-Stop after this final closure report.
+Final status should remain:
+
+```text
+FRIDAY INTERVIEW RUNTIME: FROZEN / SAFE
+UNATTENDED FRESH-REBUILD UAT: FAIL-FAST, MANUAL KEYCHAIN GATE MAY BE REQUIRED
+POST-FRIDAY DURABLE SIGNING MIGRATION: DEFERRED
+```
+
+Stop after this security-hygiene closure.
