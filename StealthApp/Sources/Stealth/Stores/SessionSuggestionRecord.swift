@@ -7,7 +7,9 @@ enum SessionSuggestionSource: String, Codable, Equatable {
     case preparedPack
     /// PACK_MISS (or no active Pack, historically) answered from VERIFIED Matrix / professional reasoning.
     case matrixFallback
-    /// PACK_MISS personal-history question with no usable verified example: a badged sample story.
+    /// Historical/decode-only since Hotfix 1.2: no coordinator Live path archives a new record
+    /// with this source anymore. Kept only so sessions saved before the fix still decode and
+    /// display their `AI REFERENCE — UNVERIFIED` label correctly in History.
     case aiReferenceUnverified
     /// Reply with no active Interview Pack (legacy Matrix/Profile path).
     case legacyOrGeneral

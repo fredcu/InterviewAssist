@@ -10,7 +10,7 @@ This format intentionally keeps all searchable prepared answers inside exactly *
 
 Other sections such as STAR Library, boundaries, panel notes and timing are supporting material only.
 
-The pack does not need to predict every possible interview question. Questions not covered by either searchable section are intentionally allowed to fall through to runtime `PACK_MISS`, where Phase 3 can provide a generated reference answer. For uncovered personal-history questions, that reference may be a clearly marked fictional/hypothetical story; it is never verified evidence.
+The pack does not need to predict every possible interview question. Questions not covered by either searchable section are intentionally allowed to fall through to runtime `PACK_MISS`, which answers from the normal VERIFIED Matrix / professional-reasoning path — never a fictional first-person Live story.
 
 Do not add YAML/frontmatter.
 
@@ -219,6 +219,6 @@ Before returning a FINAL pack, verify:
 13. Do not assign the same normalized canonical question or possible phrasing to two different Q/B blocks, including across Questions and Broad Questions. Every searchable wording must have one owner.
 14. Every important truth/ownership limit is present in `## Do Not Overclaim`.
 15. No unsupported personal facts are introduced into prepared answers.
-16. Do not inflate the pack with low-probability questions merely to avoid every possible miss; runtime generated reference is the safety net for genuinely unprepared questions. A new full question that is not in the pack should miss cleanly rather than be treated as a follow-up just because it overlaps the previous answer.
+16. Do not inflate the pack with low-probability questions merely to avoid every possible miss; the normal VERIFIED Matrix / professional-reasoning path is the safety net for genuinely unprepared questions. A new full question that is not in the pack should miss cleanly rather than be treated as a follow-up just because it overlaps the previous answer.
 17. A prepared Q/B answer must never contain a fictional story presented as verified personal history.
 18. No YAML/frontmatter.

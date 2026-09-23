@@ -110,7 +110,7 @@ All source lives under `StealthApp/Sources/Stealth/`.
 | **Interview/** | |
 | `QuestionAssembler.swift` | Reconstructs conversational turns and multi-line scenarios across VAD transcript chunks. |
 | `QuestionRouter.swift` | Rule-based classifier mapping question intent to `QuestionRoute` with strict precedence. |
-| `PromptBuilder.swift` | Centralized prompt construction. `buildRequest` uses only retrieved evidence, boundaries and transferable bridges; `buildPackRequest` uses only an `InterviewPackPromptContext` (prepared answer / follow-up, linked Primary-evidence STAR, pack + VERIFIED boundaries, timing); `buildAIReferenceRequest` uses only the turn, target role and boundaries. |
+| `PromptBuilder.swift` | Centralized prompt construction. `buildRequest` uses only retrieved evidence, boundaries and transferable bridges — this is the sole PACK_MISS answer path (`source=matrixFallback`); `buildPackRequest` uses only an `InterviewPackPromptContext` (prepared answer / follow-up, linked Primary-evidence STAR, pack + VERIFIED boundaries, timing). |
 | **Stores/** | |
 | `AppCoordinator.swift` | Pipeline wiring + lifecycle. Reply takes one active-pack snapshot: pack follow-up → Questions → Broad Questions (`InterviewPackRetriever`), and on a hit answers from the pack alone. Active-Pack PACK_MISS and no-active-Pack Reply both run the same global VERIFIED Matrix retrieval — there is no relevance/emphasis layer to bypass. Pack family state commits only on `response.done`. |
 | `TranscriptStore.swift` | `[TranscriptLine{speaker, at, content}]` plus per-speaker streaming partials. Updated immutably. |

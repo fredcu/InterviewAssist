@@ -10,7 +10,9 @@ enum SuggestionSource: String, Equatable {
     case preparedPack
     /// PACK_MISS answered by the existing VERIFIED Matrix path (incl. professional reasoning).
     case matrixFallback
-    /// PACK_MISS personal-history question with no usable verified example: a sample story.
+    /// Historical/decode-only since Hotfix 1.2: no coordinator Live path constructs this value
+    /// anymore. Kept only so `SessionSuggestionSource.init(replySource:)`'s mapping stays
+    /// exhaustive without changing enum cases; never appears as a live suggestion's `source`.
     case aiReferenceUnverified
 
     /// Visible badge text, or `nil` when no badge is shown.

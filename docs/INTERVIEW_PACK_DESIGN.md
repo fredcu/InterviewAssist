@@ -14,7 +14,7 @@ Before an interview, ChatGPT prepares the likely questions, possible phrasings, 
 
 On a prepared Q/B hit, the LLM is an answer adapter, not a story-discovery engine. It must not invent, merge or reassign personal history.
 
-On a true Pack miss, the runtime may ask the LLM to generate a **reference answer** so the user is not left without guidance. If the interviewer asks for past personal experience and no verified matching experience is available, the model may generate a **fictional/hypothetical reference story**, but it must be explicitly marked as unverified reference material rather than Fred's real history.
+On a true Pack miss, the runtime answers from the same normal VERIFIED Matrix / professional-reasoning path used with no active Pack (`source=matrixFallback`) — never a fictional first-person Live answer. If the interviewer asks for past personal experience and no verified matching experience is available, the answer uses verified broad background, safe bridging language, or general professional reasoning, and never invents a past event. A separate, optional background Unverified Reference may still be generated after a successful Live completion as preparation material only — see §13.
 
 ---
 
@@ -212,7 +212,7 @@ Rules:
 6. A clearly new full question breaks continuity and is classified/searchable normally.
 7. If a self-contained new full question does **not** match the prepared section strongly enough, return `PACK_MISS`. Do not keep the old parent merely because the new question shares words with the previous answer.
 
-This last rule is essential because `PACK_MISS` is the gateway to the Matrix / generated-reference safety net. A genuinely unprepared question must not be swallowed by stale follow-up continuity.
+This last rule is essential because `PACK_MISS` is the gateway to the normal VERIFIED Matrix / professional-reasoning safety net. A genuinely unprepared question must not be swallowed by stale follow-up continuity.
 
 This prevents a generic probe from jumping to the wrong story and prevents an unprepared new question from being answered as if it were a follow-up to the previous topic.
 
@@ -324,7 +324,7 @@ For an active parent:
 2. otherwise treat the turn as a new question;
 3. search `Questions` first;
 4. if no sufficiently strong Q match exists, search `Broad Questions`;
-5. if no sufficiently strong B match exists, return `PACK_MISS` so Phase 3 can generate the correct fallback/reference.
+5. if no sufficiently strong B match exists, return `PACK_MISS` so the normal VERIFIED Matrix / professional-reasoning path can answer.
 
 Lexical overlap with the current answer alone is not sufficient to turn a self-contained new question into a follow-up.
 
@@ -387,56 +387,53 @@ For standard interview mode, a prepared-pack hit should not inject the rolling r
 
 ---
 
-## 13. Pack miss fallback and generated reference
+## 13. Pack miss fallback and background Reference preparation
 
 A Pack miss is expected and must not leave the user with a blank response.
 
-After `PACK_MISS`:
+The primary Live answer after `PACK_MISS` always comes from the same normal VERIFIED Matrix / professional-reasoning path used with no active Pack:
+
+```text
+Prepared Pack hit
+→ prepared answer
+
+PACK_MISS
+→ normal VERIFIED Matrix / safe professional-reasoning Live answer
+
+Optional generated Reference
+→ post-success preparation only
+→ never primary Live answer
+→ never personal truth until explicit verification/promotion
+```
 
 ```text
 PACK_MISS
     -> classify the uncovered question
     -> personal / behavioural past experience
-         -> try VERIFIED Matrix for a relevant real example
-         -> if no suitable verified example exists:
-              generate UNVERIFIED REFERENCE STORY
-    -> scenario / hypothetical
-         -> generate professional reference answer
-    -> factual / general
-         -> generate reference answer from stable model knowledge
+         -> a relevant verified real example if one exists
+         -> otherwise verified broad background / safe bridge / approach language — never an invented past event
+    -> scenario / hypothetical / factual / general
+         -> professional reasoning / stable general knowledge, never presented as personal experience
     -> named system / gap
-         -> use boundary-safe bridge / reference answer
+         -> boundary-safe bridge answer
 ```
 
-### Unverified reference story
+No route classification may unlock a fictional first-person past sample as the primary Live answer.
 
-For an uncovered question such as `Tell me about a time you...` where no prepared Q/B block and no suitable VERIFIED Matrix event exists, the LLM may create a plausible sample story purely to help the user avoid freezing.
+### Background Unverified Reference
+
+After a successful, eligible Live completion, the runtime may separately generate an **Unverified Reference** — preparation material the user reviews, edits and (if accurate) explicitly verifies and promotes into the Matrix later. This is post-success background work, never part of the Live answer itself.
 
 Requirements:
 
-- UI/provenance must label it clearly as `AI REFERENCE — UNVERIFIED` or equivalent;
-- it is guidance, not a claim that the event happened;
+- it never becomes the primary spoken Live answer;
+- UI/provenance must keep it labelled unverified (`AI REFERENCE — UNVERIFIED` or equivalent) until explicit verification/promotion;
 - it must not be inserted into the Matrix, STAR Library or Interview Pack automatically;
 - it must not become evidence for later turns merely because it was generated once;
 - it must not contradict known hard boundaries;
-- if the uncovered personal-history question itself triggers an explicit verified hard boundary or gap-bridge condition (for example a confirmed no-direct-experience area), do **not** generate a fictional past-event story; return a boundary-safe verified/bridge answer instead;
+- if the uncovered personal-history question itself triggers an explicit verified hard boundary or gap-bridge condition, no Reference is generated — the Live answer already gave a boundary-safe verified/bridge answer;
 - avoid unnecessary invented employer names, exact metrics, named systems, authority or ownership;
-- prefer a concise, realistic example structure the user can adapt to facts they actually know;
-- the user decides whether and how to use it.
-
-A generated reference story may be written in a ready-to-speak style because the overlay is private, but its source/provenance must remain visibly unverified.
-
-### Generated reference answer
-
-For scenario, approach, factual or general questions, the LLM may generate a direct professional answer without pretending it is past personal experience.
-
-Examples:
-
-- `What would you do if a supplier failed at the last minute?`
-- `How would you approach a warehouse KPI review?`
-- `What is cycle counting?`
-
-These can be answered from professional reasoning/general knowledge plus applicable boundaries.
+- the user decides whether and how to use it; only explicit verification/promotion turns it into runtime truth.
 
 ### Fallback priority
 
@@ -445,17 +442,15 @@ For personal-history questions:
 1. prepared Questions answer;
 2. prepared Broad Questions answer;
 3. relevant VERIFIED Matrix example;
-4. unverified AI reference story.
+4. verified broad background / safe bridge / approach language — never an invented past event.
 
 For non-personal questions:
 
 1. prepared Questions answer;
 2. prepared Broad Questions answer;
-3. generated professional/general reference answer where appropriate.
+3. professional reasoning / general knowledge, never presented as personal experience.
 
-Matrix remains the global verified truth store, not the first search domain. Generated reference content is a separate provenance class and never silently becomes verified truth.
-
-For standard mode, generated AI-reference prompts should contain only the current turn, target-role context if needed, and applicable boundaries. Do not feed the rolling recent transcript into the fictional sample generator. Phone mode may retain the bounded mixed conversation solely to identify the current prompt.
+Matrix remains the global verified truth store, not the first search domain. A background Unverified Reference is a separate, post-success preparation-only provenance class and never silently becomes verified truth.
 
 When a Q/B block links `Primary evidence` to the STAR Library, runtime must resolve that story by exact normalized story ID, not by string prefix. `STAR 1` must never accidentally resolve `STAR 10`, and vice versa.
 
