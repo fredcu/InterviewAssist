@@ -23,4 +23,25 @@ final class KeychainPreflightCLITests: XCTestCase {
     func testFlagLiteral() {
         XCTAssertEqual(KeychainPreflightCLI.flag, "--keychain-preflight")
     }
+
+    func testChildFlagLiteralIsDistinctFromPublicFlag() {
+        XCTAssertEqual(KeychainPreflightCLI.childFlag, "--keychain-probe-child")
+        XCTAssertNotEqual(KeychainPreflightCLI.childFlag, KeychainPreflightCLI.flag)
+    }
+
+    // MARK: - availability(forOutputLine:) — how the parent decodes its child's stdout
+
+    func testAvailabilityForOutputLineRoundTripsEveryKnownLine() {
+        let cases: [KeychainAvailability] = [.available, .missing, .interactionRequired, .accessDenied, .otherError(errSecParam)]
+        for availability in cases {
+            let line = KeychainPreflightCLI.outputLine(for: availability)
+            XCTAssertEqual(KeychainPreflightCLI.availability(forOutputLine: line), availability)
+        }
+    }
+
+    func testAvailabilityForGarbledOutputLineIsConservativeOtherError() {
+        XCTAssertEqual(KeychainPreflightCLI.availability(forOutputLine: "garbage"), .otherError(-1))
+        XCTAssertEqual(KeychainPreflightCLI.availability(forOutputLine: ""), .otherError(-1))
+        XCTAssertEqual(KeychainPreflightCLI.availability(forOutputLine: "KEYCHAIN_ERROR:not-a-number"), .otherError(-1))
+    }
 }

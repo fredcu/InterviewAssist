@@ -36,6 +36,25 @@ final class FakeKeychainClient: KeychainClient {
     }
 }
 
+/// A programmable `ChildProcessLauncher` — tests exercise `checkAvailability()`'s child-spawning
+/// contract without ever spawning a real process.
+final class FakeChildProcessLauncher: ChildProcessLauncher {
+    /// The line the "child" reports, or `nil` to simulate a timeout (child killed, no output).
+    var outputToReturn: String? = "KEYCHAIN_READY"
+    private(set) var runCount = 0
+    private(set) var lastExecutablePath: String?
+    private(set) var lastArguments: [String]?
+    private(set) var lastTimeout: TimeInterval?
+
+    func run(executablePath: String, arguments: [String], timeout: TimeInterval) -> String? {
+        runCount += 1
+        lastExecutablePath = executablePath
+        lastArguments = arguments
+        lastTimeout = timeout
+        return outputToReturn
+    }
+}
+
 final class KeychainStoreTests: XCTestCase {
     // MARK: - Pure status mapping
 
@@ -85,30 +104,84 @@ final class KeychainStoreTests: XCTestCase {
         XCTAssertEqual((query[kSecClass as String] as! CFString), kSecClassGenericPassword)
     }
 
-    // MARK: - checkAvailability() never leaks the returned secret
+    // MARK: - decryptProbeOnce() — the raw single query, never leaks the returned secret
 
-    func testCheckAvailabilityDiscardsReturnedDataAndReportsAvailable() {
+    func testDecryptProbeOnceDiscardsReturnedDataAndReportsAvailable() {
         let client = FakeKeychainClient()
         client.copyMatchingResult = (errSecSuccess, Data("super-secret-should-never-leak".utf8))
-        XCTAssertEqual(KeychainStore.checkAvailability(client: client), .available)
+        XCTAssertEqual(KeychainStore.decryptProbeOnce(client: client), .available)
     }
 
-    func testCheckAvailabilityMissingItem() {
+    func testDecryptProbeOnceMissingItem() {
         let client = FakeKeychainClient()
         client.copyMatchingResult = (errSecItemNotFound, nil)
-        XCTAssertEqual(KeychainStore.checkAvailability(client: client), .missing)
+        XCTAssertEqual(KeychainStore.decryptProbeOnce(client: client), .missing)
     }
 
-    func testCheckAvailabilityInteractionRequired() {
+    func testDecryptProbeOnceInteractionRequired() {
         let client = FakeKeychainClient()
         client.copyMatchingResult = (errSecInteractionNotAllowed, nil)
-        XCTAssertEqual(KeychainStore.checkAvailability(client: client), .interactionRequired)
+        XCTAssertEqual(KeychainStore.decryptProbeOnce(client: client), .interactionRequired)
     }
 
-    func testCheckAvailabilityAccessDenied() {
+    func testDecryptProbeOnceAccessDenied() {
         let client = FakeKeychainClient()
         client.copyMatchingResult = (errSecAuthFailed, nil)
-        XCTAssertEqual(KeychainStore.checkAvailability(client: client), .accessDenied)
+        XCTAssertEqual(KeychainStore.decryptProbeOnce(client: client), .accessDenied)
+    }
+
+    // MARK: - checkAvailability() — the timeout-contained, child-process-spawning parent
+
+    func testCheckAvailabilitySpawnsTheProbeChildFlag() {
+        let launcher = FakeChildProcessLauncher()
+        launcher.outputToReturn = "KEYCHAIN_READY"
+        _ = KeychainStore.checkAvailability(launcher: launcher)
+        XCTAssertEqual(launcher.runCount, 1)
+        XCTAssertEqual(launcher.lastArguments, [KeychainPreflightCLI.childFlag])
+    }
+
+    func testCheckAvailabilityMapsChildReadyOutput() {
+        let launcher = FakeChildProcessLauncher()
+        launcher.outputToReturn = "KEYCHAIN_READY"
+        XCTAssertEqual(KeychainStore.checkAvailability(launcher: launcher), .available)
+    }
+
+    func testCheckAvailabilityMapsChildMissingOutput() {
+        let launcher = FakeChildProcessLauncher()
+        launcher.outputToReturn = "KEYCHAIN_MISSING"
+        XCTAssertEqual(KeychainStore.checkAvailability(launcher: launcher), .missing)
+    }
+
+    func testCheckAvailabilityMapsChildInteractionRequiredOutput() {
+        let launcher = FakeChildProcessLauncher()
+        launcher.outputToReturn = "KEYCHAIN_INTERACTION_REQUIRED"
+        XCTAssertEqual(KeychainStore.checkAvailability(launcher: launcher), .interactionRequired)
+    }
+
+    func testCheckAvailabilityMapsChildAccessDeniedOutput() {
+        let launcher = FakeChildProcessLauncher()
+        launcher.outputToReturn = "KEYCHAIN_ACCESS_DENIED"
+        XCTAssertEqual(KeychainStore.checkAvailability(launcher: launcher), .accessDenied)
+    }
+
+    func testCheckAvailabilityMapsChildErrorOutput() {
+        let launcher = FakeChildProcessLauncher()
+        launcher.outputToReturn = "KEYCHAIN_ERROR:\(errSecParam)"
+        XCTAssertEqual(KeychainStore.checkAvailability(launcher: launcher), .otherError(errSecParam))
+    }
+
+    /// Finding B: a timed-out (killed) child must be treated as `.interactionRequired`, the safe
+    /// conservative reading — never `.available`, never left blocked in this process.
+    func testCheckAvailabilityTimeoutMapsToInteractionRequired() {
+        let launcher = FakeChildProcessLauncher()
+        launcher.outputToReturn = nil // simulates the launcher killing a hung child.
+        XCTAssertEqual(KeychainStore.checkAvailability(launcher: launcher), .interactionRequired)
+    }
+
+    func testCheckAvailabilityPassesTheConfiguredTimeoutThrough() {
+        let launcher = FakeChildProcessLauncher()
+        _ = KeychainStore.checkAvailability(launcher: launcher, timeout: 7.5)
+        XCTAssertEqual(launcher.lastTimeout, 7.5)
     }
 
     // MARK: - save() status mapping (Finding E)
@@ -142,29 +215,54 @@ final class KeychainStoreTests: XCTestCase {
         XCTAssertEqual(KeychainStore.save("first-key", client: client), .failure(errSecAuthFailed))
     }
 
-    // MARK: - authorizeExisting()
+    // MARK: - authorizeExisting() — Finding E: authorize-only path never touches String
 
-    func testAuthorizeExistingPerformsInteractiveReadThenRechecksNonInteractively() {
+    func testAuthorizeExistingPerformsInteractiveReadThenRechecksViaChild() {
         let client = FakeKeychainClient()
-        // Interactive load() succeeds (would have shown UI on the real Keychain); the
-        // non-interactive re-check afterward must independently reflect the current state.
+        // Interactive read succeeds (would have shown UI on the real Keychain); the recheck goes
+        // through the child-process probe, independently of the interactive client's result.
         client.copyMatchingResult = (errSecSuccess, Data("key".utf8))
-        XCTAssertEqual(KeychainStore.authorizeExisting(client: client), .available)
-        XCTAssertGreaterThanOrEqual(client.copyMatchingQueries.count, 2, "one interactive load + one non-interactive re-check")
+        let launcher = FakeChildProcessLauncher()
+        launcher.outputToReturn = "KEYCHAIN_READY"
+        XCTAssertEqual(KeychainStore.authorizeExisting(client: client, launcher: launcher), .available)
+        XCTAssertEqual(client.copyMatchingQueries.count, 1, "exactly one interactive read")
+        XCTAssertEqual(launcher.runCount, 1, "exactly one non-interactive recheck via the child probe")
+    }
+
+    func testAuthorizeExistingInteractiveReadRequestsDataButNothingElseTouchesIt() {
+        // The authorize-only path exists solely to establish trust; it must read Data (so a real
+        // decrypt round-trip actually happens) but this test's fake never lets that Data escape
+        // as a String anywhere in KeychainStore — there is no API on `authorizeExisting` that
+        // could return it.
+        let client = FakeKeychainClient()
+        client.copyMatchingResult = (errSecSuccess, Data("key-material".utf8))
+        let launcher = FakeChildProcessLauncher()
+        _ = KeychainStore.authorizeExisting(client: client, launcher: launcher)
+        let query = client.copyMatchingQueries[0]
+        XCTAssertEqual(query[kSecReturnData as String] as? Bool, true)
     }
 
     func testAuthorizeExistingReportsInteractionRequiredIfStillBlocked() {
         let client = FakeKeychainClient()
         client.copyMatchingResult = (errSecInteractionNotAllowed, nil)
-        XCTAssertEqual(KeychainStore.authorizeExisting(client: client), .interactionRequired)
+        let launcher = FakeChildProcessLauncher()
+        launcher.outputToReturn = "KEYCHAIN_INTERACTION_REQUIRED"
+        XCTAssertEqual(KeychainStore.authorizeExisting(client: client, launcher: launcher), .interactionRequired)
     }
 
     // MARK: - userMessage never exposes the secret
 
     func testUserMessagesAreSafeAndDistinct() {
+        XCTAssertEqual(KeychainAvailability.checking.userMessage, "Checking Keychain access…")
         XCTAssertEqual(KeychainAvailability.missing.userMessage, "No API key stored.")
         XCTAssertTrue(KeychainAvailability.interactionRequired.userMessage.contains("authorization"))
         XCTAssertTrue(KeychainAvailability.accessDenied.userMessage.contains("denied"))
         XCTAssertTrue(KeychainAvailability.otherError(errSecParam).userMessage.contains("\(errSecParam)"))
+    }
+
+    /// Finding C: "not checked yet" must never be conflated with "no key stored" — they're
+    /// different states with different correct UI behavior (see `AppCoordinatorKeychainStateTests`).
+    func testCheckingIsDistinctFromMissing() {
+        XCTAssertNotEqual(KeychainAvailability.checking, KeychainAvailability.missing)
     }
 }

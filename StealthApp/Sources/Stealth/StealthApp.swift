@@ -8,6 +8,12 @@ import AppKit
 @main
 enum AppMain {
     static func main() {
+        // Checked first: this is the short-lived, uncontained probe that `--keychain-preflight`
+        // spawns and kills on timeout — it must win over the other flags and never itself spawn
+        // another child.
+        if CommandLine.arguments.contains(KeychainPreflightCLI.childFlag) {
+            KeychainPreflightCLI.runChildAndExit()
+        }
         if CommandLine.arguments.contains(KeychainPreflightCLI.flag) {
             KeychainPreflightCLI.runAndExit()
         }
@@ -128,8 +134,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Rebind live whenever Settings records a new shortcut.
         coordinator.onHotkeysChanged = { [weak self] in self?.hotkeys.reload() }
 
-        // If there's no key yet, surface settings so the user can paste one.
-        if !coordinator.hasAPIKey { openSettings() }
+        // Await the real (non-"checking") result before deciding whether to surface Settings —
+        // `keychainAvailability` starts as `.checking`, and treating that placeholder as "missing"
+        // would open Settings on every launch even when a valid key is already stored, stealing
+        // focus during unattended live tests.
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.coordinator.refreshKeyStateAsync()
+            if !self.coordinator.hasAPIKey {
+                self.openSettings()
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

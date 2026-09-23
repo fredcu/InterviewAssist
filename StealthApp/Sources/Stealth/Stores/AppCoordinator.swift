@@ -73,11 +73,13 @@ final class AppCoordinator: ObservableObject {
     }
 
     @Published var isRunning = false
-    /// Starts at a safe placeholder and is filled in by `refreshKeyState()` shortly after launch
-    /// — `KeychainStore.checkAvailability()` can take up to its timeout to return, and running it
-    /// synchronously during construction was found to block the main thread long enough to break
-    /// window presentation at launch. Never block app construction on a Keychain round-trip.
-    @Published var keychainAvailability: KeychainAvailability = .missing
+    /// Starts as `.checking` — never `.missing` — because the real answer isn't known yet until
+    /// `AppDelegate` triggers `refreshKeyStateAsync()` after launch (`KeychainStore.checkAvailability()`
+    /// can take up to its timeout to return, and running it synchronously during construction was
+    /// found to block the main thread long enough to break window presentation at launch).
+    /// Treating "not checked yet" as "missing" would make the app steal focus into Settings, or
+    /// show "No API key stored," for a key that's actually fine.
+    @Published var keychainAvailability: KeychainAvailability = .checking
     @Published var statusMessage: String = "Idle"
     @Published private(set) var audioMode: InterviewAudioMode = .standard
     @Published private(set) var referencePresentation: ReferencePresentation = .idle
@@ -401,7 +403,12 @@ final class AppCoordinator: ObservableObject {
             self.statusMessage = "Knowledge warning: \(reason)"
         }
         wire()
-        refreshKeyState()
+        // Deliberately not triggered here: the real launch-time check is owned solely by
+        // `AppDelegate.applicationDidFinishLaunching`, which awaits it via `refreshKeyStateAsync()`
+        // before deciding whether to auto-open Settings — a second concurrent check started here
+        // would just race it for no benefit. Callers that construct `AppCoordinator` directly
+        // (tests, previews) get the safe `.checking` placeholder unless they call
+        // `refreshKeyState()` themselves.
     }
 
     private func wire() {
@@ -518,7 +525,7 @@ final class AppCoordinator: ObservableObject {
 
     func start() async {
         guard !isRunning, !isStarting, !isStopping else { return }
-        keychainAvailability = await Task.detached { KeychainStore.checkAvailability() }.value
+        await refreshKeyStateAsync()
         guard hasAPIKey else {
             statusMessage = keychainAvailability.userMessage
             return
@@ -1195,9 +1202,14 @@ final class AppCoordinator: ObservableObject {
     /// to return, so this dispatches off the main actor and updates `keychainAvailability`
     /// reactively when it completes.
     func refreshKeyState() {
-        Task { @MainActor in
-            keychainAvailability = await Task.detached { KeychainStore.checkAvailability() }.value
-        }
+        Task { @MainActor in await refreshKeyStateAsync() }
+    }
+
+    /// Awaitable form of `refreshKeyState()`. `AppDelegate` awaits this once at launch so it never
+    /// acts on the `.checking` placeholder — e.g. never auto-opens Settings just because the
+    /// async preflight hasn't resolved yet.
+    func refreshKeyStateAsync() async {
+        keychainAvailability = await Task.detached { KeychainStore.checkAvailability() }.value
     }
 
     /// One-time interactive re-authorization for an existing stored key whose ACL the current

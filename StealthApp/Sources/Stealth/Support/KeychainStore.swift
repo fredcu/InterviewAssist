@@ -6,6 +6,10 @@ import Security
 /// `kSecUseAuthenticationUI: kSecUseAuthenticationUIFail`), not merely whether an item exists.
 /// Never carries the secret itself.
 enum KeychainAvailability: Equatable {
+    /// The initial check hasn't resolved yet — distinct from `.missing` so launch code never
+    /// mistakes "we haven't looked yet" for "there is no key." Never produced by the CLI probe
+    /// modes; only used as `AppCoordinator`'s pre-first-check placeholder.
+    case checking
     /// The secret was successfully decrypted/read without presenting authentication UI.
     case available
     /// No item is stored yet (first run, or after Settings > Clear).
@@ -22,6 +26,7 @@ enum KeychainAvailability: Equatable {
     /// Non-secret, user-facing status text.
     var userMessage: String {
         switch self {
+        case .checking: return "Checking Keychain access…"
         case .available: return "A key is stored in your macOS Keychain."
         case .missing: return "No API key stored."
         case .interactionRequired: return "API key is stored, but InterviewAssist needs one-time Keychain authorization."
@@ -71,6 +76,53 @@ struct SystemKeychainClient: KeychainClient {
     }
 }
 
+/// Runs an external process and enforces a hard timeout by killing it — the seam that lets
+/// `KeychainStore.checkAvailability()` contain the strict decrypt probe (which can hang
+/// indefinitely, see `decryptProbeOnce`) in a disposable child process instead of an in-process
+/// thread. A blocked thread inside the long-running GUI app can only ever be abandoned, leaking
+/// it for the app's whole lifetime on every repeated check; a blocked *process* can be killed
+/// outright, leaving nothing behind.
+protocol ChildProcessLauncher {
+    /// Runs `executablePath` with `arguments`, waiting up to `timeout` and capturing stdout.
+    /// Returns `nil` if the process didn't exit in time — after terminating (SIGTERM, escalating
+    /// to SIGKILL if it doesn't stop promptly) so no child is left running.
+    func run(executablePath: String, arguments: [String], timeout: TimeInterval) -> String?
+}
+
+/// Spawns a real child process via `Foundation.Process`.
+struct RealChildProcessLauncher: ChildProcessLauncher {
+    func run(executablePath: String, arguments: [String], timeout: TimeInterval) -> String? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executablePath)
+        process.arguments = arguments
+        let stdout = Pipe()
+        process.standardOutput = stdout
+        process.standardError = Pipe() // discarded — never the secret, but keep it off the parent's stderr too.
+
+        let done = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in done.signal() }
+
+        do {
+            try process.run()
+        } catch {
+            DebugLog.log("KEYCHAIN probe child failed to launch: \(error)")
+            return nil
+        }
+
+        guard done.wait(timeout: .now() + timeout) == .success else {
+            process.terminate() // SIGTERM
+            if done.wait(timeout: .now() + 0.5) != .success, process.isRunning {
+                kill(process.processIdentifier, SIGKILL) // escalate — must never be left running.
+                _ = done.wait(timeout: .now() + 0.5)
+            }
+            return nil
+        }
+
+        let data = stdout.fileHandleForReading.readDataToEndOfFile()
+        return String(data: data, encoding: .utf8)
+    }
+}
+
 /// Thin wrapper over the macOS Keychain for the single OpenAI API key.
 /// No key is ever written to disk in plaintext or to a .env file.
 enum KeychainStore {
@@ -86,7 +138,7 @@ enum KeychainStore {
         }
     }
 
-    /// The query `checkAvailability()` runs. Deliberately requests the real secret data
+    /// The query the strict probe runs. Deliberately requests the real secret data
     /// (`kSecReturnData: true`) — proving *decryptability*, not just that the item exists — while
     /// `kSecUseAuthenticationUI: kSecUseAuthenticationUIFail` is Apple's documented SecItem
     /// control that fails the call instead of presenting UI when interaction would be needed.
@@ -101,52 +153,85 @@ enum KeychainStore {
         ]
     }
 
-    /// How long `checkAvailability()` waits for the underlying `SecItemCopyMatching` call before
-    /// treating it as a hang. Empirically, on this machine/OS a `kSecReturnData: true` +
+    /// How long `checkAvailability()` waits for its child probe before killing it and treating
+    /// the result as a hang. Empirically, on this machine/OS a `kSecReturnData: true` +
     /// `kSecUseAuthenticationUI: kSecUseAuthenticationUIFail` query can **hang indefinitely**
-    /// instead of failing fast with `errSecInteractionNotAllowed` — reproduced with a small
-    /// standalone binary signed with the same `Stealth Local Signing` identity, and independent
-    /// of whether `kSecUseAuthenticationUIFail` or the newer `LAContext.interactionNotAllowed` is
-    /// used (both hang identically). A plain existence check (`kSecReturnData: false`) never
-    /// hangs. So this preflight enforces its own hard timeout rather than trusting the OS call to
-    /// return promptly, and treats a timeout as `.interactionRequired` — the safe, conservative
-    /// reading of "we couldn't get a fast, definitive answer, so don't claim READY."
+    /// instead of failing fast with `errSecInteractionNotAllowed` for a caller identity (CDHash)
+    /// the Keychain's partition-ID ACL hasn't seen before — see
+    /// `docs/KEYCHAIN_UNATTENDED_TEST_VALIDATION.md` §10/§11 for the root-cause investigation.
     static let nonInteractiveReadTimeout: TimeInterval = 3.0
 
+    /// The single strict no-UI decrypt attempt — **may hang indefinitely** on this project's
+    /// Keychain configuration. Safe to call ONLY as the short-lived `--keychain-probe-child`
+    /// process, whose parent (`checkAvailability()`) enforces the timeout by killing the process
+    /// outright. Never call this directly from the long-running GUI app. The returned data (when
+    /// present) is read only to prove decryptability and is discarded immediately — never
+    /// converted to a String, returned, logged, or persisted.
+    static func decryptProbeOnce(client: KeychainClient = SystemKeychainClient()) -> KeychainAvailability {
+        let (status, data) = client.copyMatching(nonInteractiveReadQuery())
+        _ = data // proves decryptability; deliberately unused beyond this — never logged/returned.
+        let availability = mapAvailability(status)
+        DebugLog.log("KEYCHAIN probe-child status=\(status) (\(statusName(status))) result=\(availability)")
+        return availability
+    }
+
     /// Checks whether the API key can actually be decrypted right now **without** presenting any
-    /// authentication UI. The returned data (when present) is read only to prove decryptability
-    /// and is discarded immediately — never converted to a String, returned, logged, or persisted.
-    /// Guaranteed to return within `nonInteractiveReadTimeout`, so it's safe to call from an
-    /// unattended preflight or at app construction — it can never block the caller indefinitely,
-    /// even if the underlying OS call itself does.
+    /// authentication UI — by spawning a short-lived copy of this exact signed binary
+    /// (`--keychain-probe-child`) to run `decryptProbeOnce()`, and killing it if it doesn't
+    /// return within `timeout`. Guaranteed to return within `timeout` plus a small kill grace
+    /// period, and guaranteed never to leave a blocked worker inside the calling process even if
+    /// the underlying OS call itself hangs — safe to call from an unattended preflight or from
+    /// app launch.
     static func checkAvailability(
-        client: KeychainClient = SystemKeychainClient(),
+        launcher: ChildProcessLauncher = RealChildProcessLauncher(),
         timeout: TimeInterval = nonInteractiveReadTimeout
     ) -> KeychainAvailability {
-        let semaphore = DispatchSemaphore(value: 0)
-        var captured: (status: OSStatus, data: Data?) = (errSecInteractionNotAllowed, nil)
-        DispatchQueue.global(qos: .userInitiated).async {
-            captured = client.copyMatching(nonInteractiveReadQuery())
-            semaphore.signal()
+        guard let executablePath = Bundle.main.executableURL?.path else {
+            DebugLog.log("KEYCHAIN preflight: no bundle executable path — cannot spawn probe child")
+            return .otherError(-1)
         }
-        guard semaphore.wait(timeout: .now() + timeout) == .success else {
-            DebugLog.log("KEYCHAIN preflight TIMEOUT after \(timeout)s — treating as interactionRequired")
+        guard let output = launcher.run(
+            executablePath: executablePath,
+            arguments: [KeychainPreflightCLI.childFlag],
+            timeout: timeout
+        ) else {
+            DebugLog.log("KEYCHAIN preflight child TIMEOUT after \(timeout)s — child killed, no leaked worker")
             return .interactionRequired
         }
-        _ = captured.data // proves decryptability; deliberately unused beyond this — never logged/returned.
-        let availability = mapAvailability(captured.status)
-        DebugLog.log("KEYCHAIN preflight status=\(captured.status) (\(statusName(captured.status))) result=\(availability)")
+        let line = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let availability = KeychainPreflightCLI.availability(forOutputLine: line)
+        DebugLog.log("KEYCHAIN preflight child result line=\"\(line)\" -> \(availability)")
         return availability
     }
 
     /// One normal **interactive** read (macOS may present its native "Allow access" dialog if
-    /// needed) purely to re-authorize the existing item for the current app identity, followed by
-    /// a non-interactive re-check. The key itself is never inspected or returned — only whether
-    /// the item became decryptable. Call only from an explicit user action (e.g. a Settings
-    /// button), never automatically at launch.
-    static func authorizeExisting(client: KeychainClient = SystemKeychainClient()) -> KeychainAvailability {
-        _ = load(client: client) // may present UI; result intentionally discarded.
-        return checkAvailability(client: client)
+    /// needed) purely to re-authorize the existing item for the current app identity. Reads only
+    /// `Data` and discards it immediately — this path exists only to establish trust, not to
+    /// obtain the key, so it never converts the secret to a `String`.
+    private static func authorizeRead(client: KeychainClient) -> OSStatus {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Config.keychainService,
+            kSecAttrAccount as String: Config.keychainAccount,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        let (status, data) = client.copyMatching(query)
+        _ = data // discarded immediately; this authorization-only path never touches String.
+        return status
+    }
+
+    /// Interactive-capable warm-up followed by a non-interactive re-check. Only safe to call from
+    /// an explicit user action (e.g. a Settings button) — **never** from unattended automation,
+    /// since macOS may present its native dialog. Call `checkAvailability()` directly for the
+    /// unattended, always-fail-fast path.
+    static func authorizeExisting(
+        client: KeychainClient = SystemKeychainClient(),
+        launcher: ChildProcessLauncher = RealChildProcessLauncher(),
+        timeout: TimeInterval = nonInteractiveReadTimeout
+    ) -> KeychainAvailability {
+        _ = authorizeRead(client: client) // may present UI; result intentionally discarded.
+        return checkAvailability(launcher: launcher, timeout: timeout)
     }
 
     /// Safe-to-log status name — never the secret, only the numeric `OSStatus` and its symbol.

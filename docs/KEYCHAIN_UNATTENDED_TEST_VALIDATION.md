@@ -218,8 +218,130 @@ xcodebuild … -configuration Release … build
 
 No API key committed, printed by the CLI preflight, in stdout/stderr/committed logs, in a new `.env`, in `argv`, or in `UserDefaults`. No allow-all ACL applied to the API-key item (the repo's only `-A` usage remains scoped to the signing private key, unchanged from §1/§7). The real API-key item was never deleted or recreated. The stable signing identity is unchanged.
 
-### 10.13 Remaining risks (current)
+### 10.13 Remaining risks (current — superseded by §11, kept for history)
 
 - `--keychain-preflight` alone will correctly report `interactionRequired` on the first check after every fresh rebuild (new CDHash) — this is accurate, not a bug, and is resolved by one `--keychain-authorize` call as a controlled setup step in the automation pipeline, not automatically.
 - `--keychain-authorize`'s ~10–25s latency (never a visible dialog in testing, but not guaranteed instant or silent forever) means it should be scripted as a deliberate step with a generous timeout, not assumed instant.
 - The historical `Partitions` CDHash allowlist noted in §1 remains untouched and vestigial.
+
+---
+
+## 11. Root-cause closure (2026-09-23, pass 3)
+
+Independent review found pass 2's `--keychain-authorize` fallback was not a deterministic unattended guarantee (it is interactive-capable and not guaranteed non-blocking), and identified three further correctness gaps: an uncancellable blocked-thread leak in `checkAvailability()`, a launch-time race that could make a not-yet-checked key look "missing," and an authorize-only path reading the secret as `Data` when it only needed to prove decryptability. This section records the root-cause investigation, what was fixed, and the resulting **verdict: DURABLE PASS NOT ACHIEVED — safe interim HOLD implemented instead**, per the task's own explicit escape hatch for a pre-interview risk tradeoff.
+
+### 11.1 Root cause: no stable Team ID on a self-signed certificate
+
+`Stealth Local Signing` is a locally-created self-signed certificate (`TeamIdentifier=not set`, confirmed via `codesign -dvvv`). A read-only ACL audit of the real API-key item (`SecKeychainItemCopyAccess`/`SecAccessCopyACLList`/`SecACLCopyContents` — all read-only, never mutating) found 5 ACLs, including one keyed by a `Partitions` plist containing 63+ `cdhash:<hash>` entries and no `teamid:` entry. macOS's Keychain partition-ID trust mechanism (the layer that lets a rebuilt, re-signed app keep non-interactive access to an item without the user re-approving it) can key trust off a stable `teamid:` string **only when the signing certificate carries an Apple-issued Team ID**. A self-signed certificate has none, so the OS falls back to recording trust per literal `cdhash:` — meaning every single rebuild (new CDHash) is, to the Keychain, a never-before-seen caller, regardless of the designated requirement being byte-identical. This fully explains pass 2's "same designated requirement, still needs re-warming" observation — it isn't a bug in this project's code, it's an inherent property of self-signed-cert Keychain trust on macOS.
+
+### 11.2 Candidate A — explicit trusted-app ACL under the self-signed cert — REJECTED (proven, not assumed)
+
+Tested empirically with a disposable dummy item (service `com.stealth.app.aclprobe`, account `dummy`, secret `"not-a-real-secret-audit-dummy"` — never a real key), never the real API-key item:
+
+1. Compiled two tiny binaries, `probeA`/`probeB`, from near-identical source (a trailing comment differs), both `codesign --sign "Stealth Local Signing" --identifier com.stealth.app.aclprobe` — same designated requirement, different CDHash (confirmed via `codesign -dr -` / `codesign -dvvv`).
+2. `security add-generic-password -T <path to probeA>` — explicit trusted-app grant for probeA only.
+3. `./probeA` (the explicitly trusted build) → `STATUS=0` (`errSecSuccess`), immediate.
+4. `./probeB` (same designated requirement, different CDHash, **not** explicitly trusted) → printed `START`, then **hung** past an 8-second manual-timeout wrapper — identical to the real app's pass-2/pass-3 behavior.
+5. Dummy item and both probe binaries deleted immediately after.
+
+**Conclusion: an explicit `SecTrustedApplication`/`-T` grant does not extend to a different binary sharing the same designated requirement under a self-signed cert.** Candidate A is rejected on direct evidence, not assumption.
+
+### 11.3 Candidate B — real Apple-issued signing identity (stable Team ID) — PROVEN VIABLE, DEFERRED
+
+The same experiment repeated with an available local `Apple Development: fredcu@gmail.com (2RN285E6X5)` identity (a free, already-present personal identity — no paid Developer Program enrollment used or required for this test):
+
+1. `probeC1`/`probeC2` compiled and `codesign --sign "Apple Development: fredcu@gmail.com (2RN285E6X5)" --identifier com.stealth.app.aclprobe2` — `codesign -dvvv` confirmed `TeamIdentifier=GAFSTKL3RH` on both, same designated requirement, different CDHash.
+2. Dummy item (service `com.stealth.app.aclprobe2`) trusted via `-T <path to probeC1>` only.
+3. `./probeC1` → `STATUS=0`, immediate (expected — explicitly trusted).
+4. `./probeC2` (different CDHash, **not** explicitly trusted, same Team ID) → `STATUS=0`, immediate, **no hang, no dialog**.
+5. Dummy item and both probe binaries deleted immediately after.
+
+**This proves the durable mechanism exists**: a real Apple-issued certificate's stable Team ID lets Keychain trust survive a rebuild without re-authorization. It is **not adopted in this pass** because applying it would mean re-signing the actual installed `InterviewAssist.app` with a different identity two days before the Prysmian interview (Friday 2026-09-25) — which risks invalidating the already-granted Screen Recording and Microphone TCC permissions (tied to code signature per `CLAUDE.md`'s own Signing section) and is exactly the "high-risk signing/provisioning migration" the task explicitly says to defer rather than risk against the interview build. **Recommendation: migrate to a real Apple-issued signing identity after Friday**, following the acceptance gate in §14 of the closure prompt (3 fresh rebuilds, 0 interactive calls, 0 dialogs) before trusting it for the real key.
+
+### 11.4 Candidate C — stable local key broker — not evaluated
+
+Not evaluated: §11.1–11.3 fully explain the root cause and §11.3 already identifies the correct durable fix (a real signing identity). A broker would add meaningful new attack surface (a persistent process holding/relaying the secret) to work around a problem that already has a lower-risk, well-understood solution — not justified before Friday.
+
+### 11.5 A tempting but disproven shortcut: does a second non-interactive attempt self-heal?
+
+Before accepting that an interactive-capable call is genuinely required, this pass tested whether simply *retrying* the strict non-interactive probe (no `--keychain-authorize`, no UI-capable call at all) would eventually succeed on its own — e.g. if the OS silently finishes registering trust for a new CDHash in the background after the first (killed) attempt. On a fresh Build C: 5 consecutive `--keychain-preflight` calls, ~1s apart, spanning ~20 seconds, **all** returned `KEYCHAIN_INTERACTION_REQUIRED` — no self-healing. A subsequent `--keychain-authorize` click did resolve it (~8s, no dialog). **Conclusion: the interactive-capable call is genuinely necessary; the unattended runner (§11.9) correctly never retries into it automatically.**
+
+### 11.6 Finding B fix — blocked-worker containment via a killable child process
+
+Pass 2's `checkAvailability()` ran the hangable `SecItemCopyMatching` call on a `DispatchQueue.global` thread and abandoned it on timeout — the call (and its thread) kept running inside the long-running GUI app forever; every repeated check leaked another blocked worker. Fixed by moving the single unprotected probe into a new CLI mode, `--keychain-probe-child`, and having `checkAvailability()` spawn it as a **child process** of the exact same signed binary via a new `ChildProcessLauncher` seam (`RealChildProcessLauncher`, production; `FakeChildProcessLauncher`, tests). On timeout, the parent sends `SIGTERM`, escalating to `SIGKILL` if the child doesn't stop promptly — killing the process (and whatever syscall it's blocked in) outright, leaving nothing behind in the long-running app. `KeychainStore.decryptProbeOnce()` is the raw, potentially-hanging probe itself — documented as unsafe to call except as that short-lived child. Proven with a real integration test (`ChildProcessLauncherTests.testRepeatedTimeoutsLeaveNoLingeringChildProcesses`): 5 repeated timeouts against `/bin/sleep 424242`, then `pgrep -f 'sleep 424242'` → 0 matches.
+
+### 11.7 Finding C fix — a `.checking` startup state, no more launch-time false-missing
+
+`AppCoordinator.keychainAvailability` now starts as a new `.checking` case (not `.missing`) — construction no longer triggers any Keychain check at all (removed the fire-and-forget call from `init`); the sole launch-time check is now owned by `AppDelegate.applicationDidFinishLaunching`, which `await`s `coordinator.refreshKeyStateAsync()` before deciding whether `!hasAPIKey` warrants auto-opening Settings. This closes the race where a fresh build's ~3-second strict-probe timeout could make the app show "No API key stored" or steal focus into Settings for a key that's actually fine — verified live: Build A/B/C's Settings window correctly showed "API key is stored, but InterviewAssist needs one-time Keychain authorization" (never "No API key stored") while the async check was resolving.
+
+### 11.8 Finding E fix — authorize-only path never touches `String`
+
+`authorizeExisting()`'s interactive warm-up read now goes through a private `authorizeRead(client:)` that requests `Data`, discards it immediately, and returns only the raw `OSStatus` — it no longer round-trips through `load()` (which converts to `String`). The key is never materialized as a `String` anywhere on the authorization-only path.
+
+### 11.9 Unattended runner — strictly non-interactive, fails fast
+
+`StealthApp/scripts/unattended-live-preflight.sh` runs only `InterviewAssist --keychain-preflight` — **never** `--keychain-authorize` — and reports:
+
+```text
+KEYCHAIN_READY, exit 0                → safe to proceed
+anything else, plus MANUAL_KEYCHAIN_GATE_REQUIRED, nonzero exit → do not proceed
+```
+
+Live-tested on 2 fresh rebuilds (Build A, Build B below): both returned within ~3s (the preflight's own timeout), never hung, never invoked authorize, and printed the manual-gate line. This is the one command a live-UAT driver should call before starting Realtime — it guarantees a fast, clean failure instead of a hang when Fred is away and a rebuild has reset Keychain trust.
+
+### 11.10 Build A / B / C results (interim-HOLD acceptance — not the durable-PASS gate)
+
+```text
+Build A: v0.1.0 (20260923.1616)
+  designated requirement: identifier "com.stealth.app" and certificate leaf = H"f37da01f92b733f5e68ab7a0cf45f90035d26f07"
+  unattended-live-preflight.sh → KEYCHAIN_INTERACTION_REQUIRED / MANUAL_KEYCHAIN_GATE_REQUIRED, exit 2, 3.3s — no hang, no leaked child process
+  [Settings → Authorize Existing Key…, no visible dialog] → KEYCHAIN_READY
+
+Build B: v0.1.0 (20260923.1617)
+  designated requirement: identical to Build A
+  unattended-live-preflight.sh → KEYCHAIN_INTERACTION_REQUIRED / MANUAL_KEYCHAIN_GATE_REQUIRED, exit 2, 3.0s
+  [Settings → Authorize Existing Key…, no visible dialog] → KEYCHAIN_READY
+
+Build C: v0.1.0 (20260923.1619)
+  5× consecutive --keychain-preflight (no authorize) over ~20s → KEYCHAIN_INTERACTION_REQUIRED every time (§11.5 — no self-heal)
+  [Settings → Authorize Existing Key…, no visible dialog, ~8s] → KEYCHAIN_READY
+```
+
+No Fred interaction occurred at any point — every step ran via shell/`osascript` automation. This is **not** the §14 durable-PASS gate (that requires 3/3 fresh rebuilds READY with zero interactive calls) — it demonstrates the safe interim behavior: fail-fast, no hang, no leak, correct recovery path.
+
+### 11.11 Realtime smoke result (pass 3)
+
+After Build C's authorize step: started listening, `say`'d "What ERP systems have you used? What about SAP?", triggered Suggest Reply, stopped.
+
+```text
+source: preparedPack
+A: "My main ERP experience is with Pronto Xi and IFS, with Salesforce on the CRM side… I have not used SAP directly. I understand the core ERP and supply-chain concepts…"
+```
+
+Realtime connected, no Keychain UI, SAP boundary correct, archived to session history, `grep -c "sk-" stealth.log` → 0. **PASS.**
+
+### 11.12 Full regression / build gates (pass 3)
+
+```bash
+xcodebuild … -configuration Debug … test
+```
+→ **636 tests, 0 failures**, exit 0. xcresult: `/tmp/InterviewAssist-keychain-root-closure-tests.xcresult`
+
+```bash
+xcodebuild … -configuration Release … build
+```
+→ **BUILD SUCCEEDED**, exit 0.
+
+### 11.13 Security audit (pass 3)
+
+Real API-key item's `cdat`/`mdat` unchanged (`20260918062543Z` — same as before this pass, confirming it was never deleted/recreated). No key in `UserDefaults` (`defaults read com.stealth.app` — no `sk-`/apikey entries). No key in logs (`grep -c "sk-" stealth.log` → 0). No allow-all ACL applied to the real item (only disposable dummy items, both deleted, were ever touched). Signing identity (`Stealth Local Signing`, same fingerprint `F37DA01F92B733F5E68AB7A0CF45F90035D26F07`) unchanged.
+
+### 11.14 Verdict and remaining manual gate
+
+```text
+CURRENT INTERVIEW BUILD: SAFE
+UNATTENDED FRESH-REBUILD LIVE UAT: MANUAL KEYCHAIN GATE MAY STILL BE REQUIRED
+DURABLE MIGRATION: DEFERRED UNTIL AFTER FRIDAY (§11.3 — real signing identity, proven on disposable data)
+```
+
+Every fresh rebuild still needs exactly one `--keychain-authorize` call (or the Settings "Authorize Existing Key…" button) before an unattended live test can proceed — this is now fast to detect (§11.9's runner fails within ~3s instead of hanging) and safe to recover from (§11.6–11.8), but it is not eliminated. The root cause (§11.1) and the proven fix (§11.3) are fully documented for a post-Friday migration.
