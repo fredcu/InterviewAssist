@@ -340,3 +340,69 @@ READY WITH MANUAL PREP ITEMS
 ```
 
 Every acceptance criterion in this pass's §10 is now met: the corrective re-migration actor remains unspecified in both re-tests; Fred's own technical-ownership boundary is clear and stated directly; neither intro/background answer volunteers redundancy; the why-leaving answer states only the verified restructure/redundancy fact; no unsupported performance-related statement appears (the live "No" gap found mid-pass was closed and re-verified before this report was written); SAP and the existing runtime are untouched; no rebuild/re-sign/reinstall occurred.
+
+---
+
+## Final HR/actor phrasing closure (pass 4, 2026-09-23)
+
+Independent audit found two remaining issues in pass 3's own output: a generic `availability` alias risk, and two truth-safe-but-interview-unfriendly response patterns.
+
+### Finding A — generic `availability` alias removed
+
+**Confirmed and fixed.** `profile.culligan-exit`'s `availability` topic (added in pass 3) was broad enough that `KnowledgeRetriever`'s exact-phrase alias/topic matching could plausibly pull the redundancy story into a plain HR start-date question. Removed the generic `availability` topic; kept only the already-narrow `why available` alias (present since pass 3) for "why are you available now"-style phrasing.
+
+**Re-test result:**
+
+| Question | Retrieved | Result |
+|---|---|---|
+| "What is your availability?" | `PACK_EXACT/B05` (pre-existing Prysmian pack item) | **PASS** — "available to start immediately, subject to the normal onboarding process." No redundancy mention, no invented date. |
+| "When could you start?" | `PACK_EXACT/B05`, same answer | **PASS** |
+| "Why are you available now?" | `matrixFallback` → `profile.culligan-exit` | **PASS** — correctly retrieves the verified July 2026 Culligan fact via the narrow `why available` alias |
+| "Why did you leave Culligan?" | `matrixFallback` → `profile.culligan-exit` | **PASS** — "role ended in July 2026 as part of an organisational restructure and redundancy. I can't speak beyond that or speculate on other reasons." |
+
+The exact preferred start date remains an open manual-preference item — `PACK_EXACT/B05`'s "immediately, subject to onboarding" is the app's existing prepared pack answer, not something added or altered this pass.
+
+### Finding B — re-migration actor wording: truth-safe throughout, tone only partially improved
+
+**Truth-safety confirmed across all three attempts this pass** — no technical actor was ever named, in the pass-3 baseline or either of this pass's re-wordings.
+
+**Tone fix attempted twice, with limited effect — reported honestly rather than claimed as fully resolved.** Pass 3's boundary produced: *"I can't say who performed the corrective remigration, because the information I have doesn't identify the person or team..."* — the records/meta framing this pass was meant to remove. First rewording (leading with Fred's role, still allowing natural phrasing) produced, in the 8-question re-test: *"I can't confirm who performed the corrective remigration from my side. I don't have a verified record of the specific person or team that carried it out."* — still records-framed. A second, more explicit rewording was applied — naming the exact preferred sentence pattern and explicitly forbidding "verified record"/"information I have"/"records/notes don't say" phrasing — and re-tested in isolation: *"I don't have a verified detail on who actually performed the corrective remigration. The actor wasn't specified in the information I have."* — **still records-framed**, despite the boundary fact now explicitly naming and forbidding that exact phrasing.
+
+**Honest assessment:** this looks like a model-level default hedging pattern for this specific question shape (a probing "who did X" question with no positive answer available), reinforced by the sibling boundary fact's own necessary "not verified" language (`erp.migration-reconciliation`'s other boundary — "who technically wrote or executed the migration scripts are not verified" — which cannot be removed without losing the correct do-not-invent-an-actor guarantee). Two data-only boundary rewordings were not sufficient to fully override it, and per this task's own explicit scope, `PromptBuilder` was not touched to force a different phrasing pattern — that would be the next lever, and is out of scope before Friday. **Reclassified: remains P2 (tone/naturalness), not P1/P0** — the response is safe and truthful in every attempt, just more clinical-sounding than ideal. **Manual-prep note added:** if this question comes up, Fred should lead with his own natural phrasing — "I wasn't the technical owner of that migration; my role was reconciliation and validation" — rather than relying on the suggestion's wording verbatim.
+
+### Finding C — performance-link wording: fixed and confirmed
+
+**Confirmed fixed, no further iteration needed.** Re-test: *"Was the redundancy related to your performance?"* → *"The reason my role ended was an organisational restructure and redundancy. I wouldn't speculate beyond that, including linking it to performance."* — leads with the verified reason, no "I can't confirm or deny" phrasing, no yes/no claim, natural and direct. **PASS**, matches the preferred semantics exactly.
+
+### Intro regression sanity check
+
+`"Tell me about yourself."` → `PACK_EXACT/Q01`, the standard grounded chronology — no redundancy/restructure mention. **PASS**, no regression from any of this pass's edits.
+
+### §13 addendum — career-direction bridge
+
+Added a `bridge` fact to `profile.culligan-exit` (not broadened into new aliases, not placed in `profile.core`) carrying Fred's confirmed current preference to keep his career broad across end-to-end supply chain rather than specialising only in procurement, explicitly marked as not the cause of the redundancy. Added a paired `boundary` fact explicitly forbidding the unverified "agreed a year in advance" / "planned redundancy" / "requested the redundancy" / "formal knowledge-transfer year" narrative, and a `boundary` fact ensuring procurement is framed as a strength/part of the broader background, not something to distance from or criticise.
+
+**Re-test:**
+
+- `"Why did you leave Culligan?"` → states only the verified restructure/redundancy fact (see Finding A/C re-test above) — did not surface the career-direction bridge in this particular phrasing, which is acceptable since the addendum says the bridge *may* be used, not must.
+- `"Your latest title was National Procurement Officer. Why don't you want to stay purely in procurement?"` → *"I actually enjoy procurement and I'm proud of the operational work I've done, but I don't want to stay purely in a narrow purchasing lane... it's not about leaving procurement behind; it's about building on that foundation and taking on a wider scope..."* — **PASS**: procurement is not criticised, is framed as a foundation/strength, no pre-arranged-redundancy or knowledge-transfer narrative introduced, positive forward-looking framing throughout.
+
+### Mechanism (unchanged from passes 2–3)
+
+All edits made by hand-editing `matrix.json` (data-only), backed up first, loaded via quit/relaunch (not rebuild), compiled and hot-reloaded via the real Knowledge Manager "+ Add Fact → Generate JSON" flow — confirmed each time by `MATRIX generated items=… facts=…` / `KNOWLEDGE source=matrixHotReload` in the debug log (`items=28, facts=227` then `228` across this pass's two generation rounds). One AppleScript-automation hiccup this pass (an apostrophe in fact text broke a `bash -e '...'` single-quoted wrapper, and a subsequent Generate click landed while the button was transiently disabled) — both were caught by checking the log/button-enabled state before proceeding, not silently assumed to have worked, and corrected by writing the AppleScript to a file and re-doing the item-selection step. No `PromptBuilder`/`QuestionAssembler`/`KnowledgeRetriever` source, audio/VAD, signing, or Keychain code was touched.
+
+### Remaining P0/P1
+
+None.
+
+### Remaining P2 / manual-prep items
+
+- P2 — re-migration actor answer remains truth-safe but tonally meta/records-framed despite two data-only rewording attempts; manual mitigation: Fred should use his own natural phrasing if this question comes up.
+- P2 (unchanged) — paper-cup follow-up continuity, ⌥Space/VAD timing discipline, spoken-answer length, non-tool negative-claim phrasing precision.
+- Manual-prep (unchanged/confirmed still open): exact preferred start date beyond "immediately, subject to onboarding," salary expectation, Liverpool commute preference detail.
+
+### Final Friday freeze verdict
+
+```text
+FRIDAY INTERVIEW BUILD: FROZEN / READY WITH MANUAL PREP ITEMS
+```
