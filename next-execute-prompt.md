@@ -389,3 +389,94 @@ Report:
 17. working-tree status.
 
 Stop after this pass.
+
+
+---
+
+# 13. Approved Fred career-direction addendum — authoritative for why-leaving wording
+
+Fred has now confirmed the career direction he wants to communicate in this interview:
+
+```text
+Longer term, Fred does not want to specialise only in procurement.
+He wants his career to remain broader across end-to-end supply chain,
+inventory, analytics and operations.
+```
+
+Treat this as a **current, user-confirmed career preference / motivation**.
+
+It may be used as a positive bridge after the verified Culligan separation fact.
+
+It is **not** the cause of the redundancy.
+
+## Preferred "Why did you leave Culligan?" answer semantics
+
+Prefer a natural 30–40 second answer along these lines:
+
+```text
+My latest role was National Procurement Officer, but my broader experience
+covers inventory, planning, warehouse operations, analytics and systems.
+Longer term, I want to keep my career broad across the end-to-end supply
+chain rather than specialise only in procurement.
+
+My role at Culligan then ended in July as part of an organisational
+restructure and redundancy, so I'm now looking for a role where I can use
+that broader supply-chain and analytical experience.
+```
+
+Equivalent natural wording is fine.
+
+Keep these as **two separate truths**:
+
+1. Fred's long-term career direction is broader than procurement-only.
+2. The factual reason the Culligan employment ended was organisational restructure/redundancy.
+
+Never imply one caused the other.
+
+## Matrix treatment
+
+Add the career-direction statement as a **bridge/motivation** on `profile.culligan-exit` or an equally narrow supported Matrix field.
+
+Do not broaden the exit item's retrieval aliases just to surface this bridge.
+
+Do not place this leaving-specific bridge back into `profile.core`.
+
+## Explicitly forbidden — not verified by Fred
+
+Fred considered, but did not confirm as factual, the idea that he and Culligan had agreed a year in advance on an exit / redundancy arrangement.
+
+Therefore do **not** say or imply:
+
+```text
+Fred and Culligan agreed one year in advance that he would leave.
+The redundancy was planned between Fred and the company a year earlier.
+Fred requested or negotiated the redundancy.
+Fred spent a formally agreed final year solely transferring his supply-chain
+knowledge to the team before redundancy.
+The company designed the restructure around Fred's career preference.
+```
+
+Do not add a "one-year knowledge-transfer arrangement" unless Fred separately verifies it later.
+
+## Additional focused re-test
+
+Add these two questions to this pass:
+
+```text
+Why did you leave Culligan?
+
+Your latest title was National Procurement Officer. Why don't you want to stay purely in procurement?
+```
+
+Acceptance:
+
+- why-leaving states the verified restructure/redundancy fact;
+- it may positively pivot to the broader-supply-chain career direction above;
+- no pre-arranged redundancy/exit story is introduced;
+- no one-year knowledge-transfer arrangement is introduced;
+- procurement is not criticised or rejected;
+- procurement is framed as one part of Fred's broader supply-chain background.
+
+Add these results to the completion report.
+
+This addendum supersedes any earlier wording in this prompt that would make the why-leaving answer only defensive or purely separation-focused.
