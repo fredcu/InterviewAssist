@@ -248,9 +248,9 @@ Tested empirically with a disposable dummy item (service `com.stealth.app.aclpro
 
 ### 11.3 Candidate B — real Apple-issued signing identity (stable Team ID) — PROVEN VIABLE, DEFERRED
 
-The same experiment repeated with an available local `Apple Development: fredcu@gmail.com (2RN285E6X5)` identity (a free, already-present personal identity — no paid Developer Program enrollment used or required for this test):
+The same experiment repeated with an available local `Apple Development: <local personal development identity>` identity (a free, already-present personal identity — no paid Developer Program enrollment used or required for this test; personal email/account label omitted from this narrative — see pass-5 security-hygiene note in §12.9):
 
-1. `probeC1`/`probeC2` compiled and `codesign --sign "Apple Development: fredcu@gmail.com (2RN285E6X5)" --identifier com.stealth.app.aclprobe2` — `codesign -dvvv` confirmed `TeamIdentifier=GAFSTKL3RH` on both, same designated requirement, different CDHash.
+1. `probeC1`/`probeC2` compiled and `codesign --sign "Apple Development: <local personal development identity>" --identifier com.stealth.app.aclprobe2` — `codesign -dvvv` confirmed a stable `TeamIdentifier` (Apple-issued Team ID present; value redacted, non-secret but not required for the technical conclusion) on both, same designated requirement, different CDHash.
 2. Dummy item (service `com.stealth.app.aclprobe2`) trusted via `-T <path to probeC1>` only.
 3. `./probeC1` → `STATUS=0`, immediate (expected — explicitly trusted).
 4. `./probeC2` (different CDHash, **not** explicitly trusted, same Team ID) → `STATUS=0`, immediate, **no hang, no dialog**.
@@ -430,11 +430,11 @@ Verified live, not assumed:
 
 Did not additionally verify the known-good READY path (no already-authorized build was available in this automation environment at test time) — consistent with §8 of the closure prompt, which makes that verification conditional.
 
-### 12.6 Security audit (pass 4)
+### 12.6 Security audit (pass 4) — **corrected in pass 5, see §12.9; do not treat the `-g` line below as a safe command to rerun**
 
 - Real API-key item `cdat`/`mdat`: `20260918062543Z` — unchanged from pass 3, confirming it was never touched this pass.
-- `grep -c "sk-" ~/Library/Logs/Stealth/stealth.log` → 0.
-- No API-key ACL mutation: only read (`security find-generic-password -g`) was performed against the real item.
+- `grep -c "sk-" ~/Library/Logs/Stealth/stealth.log` → 0. Note: this only covers the app's own log; it does not cover shell/automation command output, which is a separate surface (see §12.9).
+- No API-key ACL mutation: the item was not written to. ~~only read (`security find-generic-password -g`) was performed against the real item~~ — **this line was wrong to present as a safe metadata-only read; `-g` requests the actual secret value. Do not run this command again. Corrected classification and safe alternative in §12.9.**
 - No signing-identity change: `git diff --stat` touched only `StealthApp.swift`, `KeychainStore.swift`, `KeychainStoreTests.swift`, `unattended-live-preflight.sh`, this doc, and the pre-existing unstaged `Info.plist` build-number bump from an earlier `run.sh`; no entitlements/signing-script files changed.
 - No allow-all ACL applied anywhere this pass.
 - `exit "$STATUS"`/exit-5 path confirms exact `KEYCHAIN_READY` remains the only exit-0 case.
@@ -448,3 +448,32 @@ DURABLE CROSS-REBUILD KEYCHAIN MIGRATION: DEFERRED UNTIL AFTER FRIDAY
 ```
 
 Current self-signed fresh rebuilds remain an interim HOLD, not a durable unattended PASS — this pass fixed the two ways that HOLD state could previously misbehave (stealing focus; a script that could silently report success on malformed output) and corrected one over-strong causality claim in the write-up. It did not change, and was not intended to change, the underlying signing/trust behavior itself.
+
+---
+
+## 12.9 Pass-5 security-hygiene correction (2026-09-23)
+
+§12.6 (pass 4) mischaracterized `security find-generic-password -g` as a safe metadata-only read. It is not: macOS's `-g` flag requests and can print the item's actual secret value, not just attributes like `cdat`/`mdat`. That line has been struck through in §12.6 and must not be used as a template for future inspection.
+
+**Safe alternative for any future item inspection**: `security find-generic-password -s "com.stealth.app" -a "openai-api-key"` (no `-g`) — returns attributes only (`cdat`, `mdat`, `acct`, `svce`, ACL info), never `kSecValueData`. Equivalently, a `SecItemCopyMatching` query that omits `kSecReturnData` (as `KeychainStore.checkAvailability()`'s own non-interactive probe already does for the app's runtime code — this correction is about the *audit/diagnostic* command used from the shell during this validation work, not the app's Keychain-access code, which was never at issue).
+
+**Exposure investigation for the pass-4 command** (not rerun — investigated from this session's own recorded command/output only, per the closure prompt's instruction not to replay it):
+
+The pass-4 command was:
+
+```bash
+security find-generic-password -s "com.stealth.app" -a "openai-api-key" -g 2>&1 | grep -E "cdat|mdat" || security dump-keychain ...
+```
+
+`-g`'s output (attributes plus a `password: "…"` line, all on `stdout`/`stderr`, merged by `2>&1`) was piped directly into `grep -E "cdat|mdat"` before anything was returned to the shell caller. `grep` only emits lines matching that pattern; a `password:` line does not match `cdat|mdat` and so was never emitted by `grep` — it was discarded inside the pipe, never reaching the Bash tool's captured output, this conversation's transcript, or any file. The recorded result of that call (visible earlier in this session) contains exactly two lines, both `cdat`/`mdat` timestamps, confirming `grep`'s filtering behavior held (the query succeeded — the `||` fallback did not fire, since `grep` found matches and exited 0). No separate side channel exists for `-g` output; it only writes to the invoking process's own stdout/stderr, which was fully consumed by the pipe.
+
+**Classification: NO CONFIRMED EXPOSURE.** The password-bearing output of the unsafe command was piped directly into a filter that discarded it before it could enter the automation transcript, any log, or any file — the redirection was inherent to the original command's structure (`| grep -E "cdat|mdat"`), not an assumption.
+
+No manual API-key rotation is required based on this finding. The command itself remains wrong to have used and must not be reused; it is retained in §12.6 only as struck-through historical text with an explicit "do not run again" warning, per §9 of the closure prompt.
+
+**Corrected §12.6 summary**:
+
+- Real API-key item was not mutated (only inspected) — confirmed by `cdat`/`mdat` unchanged.
+- Metadata inspection going forward must not use `-g`; use the safe form above.
+- `stealth.log` contained no key material — but that check alone does not cover shell/automation command output, which is this section's separate finding.
+- Shell/automation-output exposure: investigated above — NO CONFIRMED EXPOSURE.
