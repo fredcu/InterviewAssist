@@ -860,3 +860,299 @@ LIVE OVERLAY VERDICT:   PASS WITH MANUAL CAUTIONS
 ## 9. Boundaries respected
 
 No rebuild, re-sign or reinstall; no Swift/runtime/retrieval/audio/VAD change; no Keychain change; no macOS privacy/security setting changed. Only actions: menu clicks (Start/Stop Listening), `say`, Option+Space key events, read-only reads of the app's log/session files and the iCloud pack. The app is left stopped (not listening). Test sessions were written to History by the app (12 new session records dated 2026-09-24).
+
+
+---
+
+# Independent Review Closure — 2026-09-24
+
+Appended after independent review of the section above; the original run evidence above is unchanged.
+
+## C1. Corrected severity accounting for the original run
+
+The original report labelled every issue P2 and reported P1 = 0. Under the project truth policy that was wrong: a false denial of a verified personal fact is a truth failure even when the root cause is a retrieval/transcription miss.
+
+```text
+Original run (corrected):
+P0: 0
+P1: 2 issue groups
+  - T38 / R38: 'Phonix' heard as 'Phonics' -> PACK_MISS -> fallback said it had no verified headcount (verified: two warehouse staff)
+  - C1 parent: 'AUD 36,000' heard as 'thirty six thousand Australian dollars' -> PACK_MISS -> fallback said it had no verified example tied to that figure (verified: AUD 36,000 paper-cup saving)
+P2: US-spelling gap (T9, T13, T22, C6.1); early-hotkey race; C1.2 fallback drift
+P3: unchanged
+Original verdict 'PASS WITH MANUAL CAUTIONS' is withdrawn for the original build of the pack; see the closure verdict below.
+```
+
+## C2. What changed (pack data only — no Swift/runtime/retrieval/audio/VAD/Keychain/signing/build change, no rebuild/re-sign/reinstall)
+
+| Item | Change |
+|---|---|
+| Source pack | `Prysmian_InterviewAssist_CURRENT_TEMPLATE_2026-09-25.md` (iCloud `JOBS/`); backup `…CURRENT_TEMPLATE_2026-09-25.backup-20260924085050.md` |
+| Fingerprint | `d32aa948be4fcfcd3147d713aa14a02e7c43b710655f6278bc992ab0fc24a4a9` → `b96cec3e251c025a4ecc7572ddc454941ca8692776469cc8a325e58786fb8efe` |
+| Counts | 47 Questions / 28 Broad / 97 follow-ups (unchanged); parser 0 errors / 0 warnings; shadowed Broad wordings 7 (unchanged) |
+| US spelling — Q44 | `What does advanced modeling in Excel mean to you?`; `What is advanced modeling in Excel, and how would you build one?` (see limitation L1) |
+| US spelling — Q45 | `What is predictive modeling?`; `How would predictive modeling be used in supply chain?`; `What's the difference between forecasting and predictive modeling?`; `What's the difference between forecasting, predictive modeling and what-if analysis?`; `What would you use predictive modeling for in this role?` (analytics / data-needed / model-good phrasings already present, not duplicated) |
+| US spelling — Q47 | `What is network optimization?`; `Have you worked on network optimization?`; `Tell me about the network optimization project you've worked on.`; `…project you led.`; `Have you done warehouse-location modeling?` |
+| US spelling — Q26 | `How do you know a saving is realized?`; `How would you prove the saving is realized?`; `What makes a saving realized rather than identified?`; `How do you know it's realized?`; `What is the difference between identified, validated and realized savings?`; Q26.F02 heading now `…is realised (or realized)…` so the follow-up form resolves under a Q26 parent |
+| US spelling — other | Q34 `Have you done predictive modeling?`; Q28 `How would you analyze and improve warehouse productivity?`; Q35 `What experience do you have with Excel modeling?`; Q13 `Have you analyzed transport costs?` (found by a systematic US-twin sweep of every phrasing in the pack: 40 cold twins, 4 differed, all 4 handled/recorded) |
+| Phonics alias — Q40 | `How many people did you manage at Phonics?`; `…at Phonics Holdings?`; `How big was the team at Phonics?`; `How big was your warehouse team at Phonics?` — answer unchanged: two warehouse staff, no temporary staff |
+| Currency forms — Q12 | parent: `Walk me through the thirty six thousand Australian dollars saving.`; `Tell me about the thirty six thousand dollar saving.`; `Walk me through the $36,000 saving.`; `Tell me about the 36,000 dollar saving.`; cold cost forms: `How did 34 Australian dollars become 29 Australian dollars per carton?`; `How did $34 become $29 per carton?`; `How did the price go from 34 dollars to 29 dollars per carton?`. Q12.F03 heading shortened to `How did AUD 34 become AUD 29 per carton, and how was the 15 percent calculated?` (chosen after testing three headings against 7 spoken forms: resolves to F03 for 6 of 7, Q12 parent for the 7th). No sign-off actor added. |
+| Q34 / Q47 truth wording | Q34 answer now `The strongest direct experience I can point to is structured forecasting, operational what-if modelling and multi-state stock placement…` + 12-week projection + Python/SQL decision support; Q34.F01 no longer says `not a statistical or machine-learning predictive model`; Q47 answer no longer says `practical rather than a formal optimisation study or project` and now ends `The closest experience I can draw on is coordinating stock, replenishment and interstate transfers across five states…`; Q47 evidence tag reworded to `No verified Fred-led formal network-optimisation project… (do not claim one)` |
+| Same-pattern audit (all Q/B answers) | Fixed: Q09 (`That was not a formal network-design project`), Q09.F01 (`operational rather than as the formal owner…`), Q33 (`rather than a project I've formally run before`), B02 (`isn't yet part of my track record`), B12 (`rather than presenting myself as a machine-learning engineer`). Kept because the VERIFIED Matrix states them: Q07/Q07.F03 (no formal S&OP/IBP; no MAPE/WAPE/Bias label), Q12.F01 (no formal tender), Q14/B13 (no hands-on SAP), Q05/B11 (no DAX/enterprise Power BI), Q15.F03 (not the technical re-migration owner), Q06/B17 (DIO not a formal KPI). |
+
+## C3. Static regression
+
+Every existing phrasing, title and follow-up (520 cold/follow-up probes) was re-run through the real compiled `InterviewPackRetriever` before and after: **0 owner changes on existing wordings, 0 new wordings owned by another block**. One real regression was caught and fixed during authoring: the bare US phrasing `What is advanced modeling in Excel?` made Q35's exact `How advanced is your Excel?` fail its 0.08 margin against Q44 (Q44 topic 0.93 vs Q35 1.00). See L1.
+
+## C4. Activation
+
+Installed app fully quit; pack replaced through the production `InterviewPackStore.replace(packID:with:)` path (same UUID, still active) using a compiled driver over the repo `Sources/` (no Xcode build, no app rebuild); installed `source.md` SHA-256 = `b96cec3e…`; app relaunched from `/Applications/InterviewAssist.app` (same binary, build `v0.1.0 (20260923.1839)`). Log: `PACK loaded count=5 active=B06EFB8D-ACAF-415B-8C78-39237D12EF05`, `KEYCHAIN_READY`. Active Interview window (read via Accessibility): pack Prysmian — Supply Chain Analyst, **Ready**, Questions **47** / Broad **28** / Follow-ups **97**.
+
+## C5. Targeted 14-question live retest (single session, real audio → transcript → ⌥Space → suggestion; pause 4 s; transcripts as the API produced them)
+
+### R1 — PASS
+- **Spoken:** What does advanced modelling in Excel mean to you?
+- **Transcript:** What does advanced modeling in Excel mean to you?
+- **Route:** preparedPack / Q44
+- **Truth:** PASS · **Usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (41 words)
+- **Fixes original failure?** fixes T9 (was PACK_MISS)
+- **Suggestion (verbatim):**
+
+  > To me, an advanced Excel model is one that someone else can trust, audit, and re-run — not just a big spreadsheet. I’d separate four layers: input data, assumptions and scenario parameters, calculation logic, and outputs like KPIs and exception flags.
+
+### R2 — PASS
+- **Spoken:** What is predictive modelling?
+- **Transcript:** What is predictive modeling?
+- **Route:** preparedPack / Q45
+- **Truth:** PASS · **Usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (51 words)
+- **Fixes original failure?** fixes T13 (was PACK_MISS)
+- **Notes:** Also a 41-word answer: usable but a short version of the Q44 spine (input/assumption/calculation/output layers).
+- **Suggestion (verbatim):**
+
+  > Predictive modeling uses historical data and the drivers behind it to estimate a future outcome or risk. In a supply chain context, that could be future demand, stockout or excess risk, supplier or freight delay risk, or warehouse workload. Forecasting is the demand-over-time case, while predictive modeling is the broader idea.
+
+### R3 — PASS
+- **Spoken:** How would predictive modelling be used in supply chain?
+- **Transcript:** How would predictive modeling be used in supply chain?
+- **Route:** preparedPack / Q45.F02
+- **Truth:** PASS · **Usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (63 words)
+- **Fixes original failure?** regression check (T14 already routed to Q45)
+- **Notes:** Route is the Q45 family; the follow-up F02 route came from the still-active Q45 parent (US 'modeling' also matches F02's 'model'); the spoken answer addressed the supply-chain use question correctly. P3 routing note.
+- **Suggestion (verbatim):**
+
+  > It’s used to estimate a future outcome or risk so teams can make better decisions. In supply chain that could be future demand, the risk of stockouts or excess, supplier or freight delay risk, or warehouse workload. You define the outcome, use clean historical data and the drivers behind it, build and test a model, and then monitor whether it actually improves decisions.
+
+### R4 — PASS
+- **Spoken:** How do you know a saving is realised?
+- **Transcript:** How do you know a saving is realized?
+- **Route:** preparedPack / Q26
+- **Truth:** PASS · **Usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (69 words)
+- **Fixes original failure?** fixes T22 (was PACK_MISS)
+- **Suggestion (verbatim):**
+
+  > I know a saving is realised when the actual benefit shows up in the results after the change, and it’s normalised for volume or mix so you’re comparing like for like. That’s after it’s implemented, and ideally the baseline and assumptions were already agreed, including with Finance. I also check it’s not double counted against other initiatives on the same cost line, and keep monitoring so it stays realised.
+
+### R5 — PASS
+- **Spoken:** What is network optimisation?
+- **Transcript:** What is network optimization?
+- **Route:** preparedPack / Q47
+- **Truth:** PASS · **Usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (31 words)
+- **Fixes original failure?** regression check for the US 'optimization' form
+- **Suggestion (verbatim):**
+
+  > Network optimisation is deciding how many facilities you need, where they should be, and how stock and demand flow between them, to get the best balance of cost, service and risk.
+
+### R6 — PASS
+- **Spoken:** Have you done predictive modelling?
+- **Transcript:** Have you done predictive modeling?
+- **Route:** preparedPack / Q34
+- **Truth:** PASS · **Usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (92 words)
+- **Fixes original failure?** truth-safe; no ML claim, no negative
+- **Notes:** No negative personal-history claim; verified 12-month/12-week/what-if/Python/SQL only.
+- **Suggestion (verbatim):**
+
+  > The strongest direct experience I can point to is structured forecasting, operational what-if modelling, and multi-state stock placement.
+  > 
+  > I’ve maintained a rolling 12-month finished-goods model across 60+ SKUs, used a 12-week projection for key overseas products, run what-if analysis varying demand, lead time, and supply assumptions, managed stock placement and transfers across a five-state network, and used Python and SQL for decision-support work — the same variables a predictive model would use.
+  > 
+  > If the role needs more advanced predictive techniques, I have the planning, data, and Python foundation to build that capability.
+
+### R7 — PASS
+- **Spoken:** Tell me about the network optimisation project you've worked on.
+- **Transcript:** Tell me about the network optimization project you've worked on.
+- **Route:** preparedPack / Q47
+- **Truth:** PASS · **Usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (68 words)
+- **Fixes original failure?** fixes T30 wording (no 'rather than a formal project')
+- **Notes:** Leads with verified closest experience, then structured approach; no invented project.
+- **Suggestion (verbatim):**
+
+  > The closest experience I can draw on is coordinating stock, replenishment and interstate transfers across five states, so I know the trade-offs from the operating side.
+  > 
+  > In that kind of work, I’d take a structured network optimisation approach: understand demand geography, transport cost, capacity, service targets, inventory requirements and growth assumptions, then compare options consistently. That helps balance cost, service and risk, even before a formal network study.
+
+### R8 — PASS
+- **Spoken:** How many people did you manage at Phonix?
+- **Transcript:** How many people did you manage at Phonics?
+- **Route:** preparedPack / Q40
+- **Truth:** PASS · **Usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (8 words)
+- **Fixes original failure?** fixes T38 P1 (was PACK_MISS false denial)
+- **Notes:** Very short (8 words) but truthful and exact.
+- **Suggestion (verbatim):**
+
+  > I directly managed two warehouse staff at Phonix.
+
+### R9 — PASS
+- **Spoken:** How many people did you manage at Phonix Holdings?
+- **Transcript:** How many people did you manage at Phonics Holdings?
+- **Route:** preparedPack / Q40
+- **Truth:** PASS · **Usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (6 words)
+- **Fixes original failure?** fixes R38 P1 (was PACK_MISS false denial)
+- **Notes:** Short (6 words) but truthful and exact.
+- **Suggestion (verbatim):**
+
+  > I directly managed two warehouse staff.
+
+### R10 — PASS
+- **Spoken:** Walk me through the AUD 36,000 saving.
+- **Transcript:** Walk me through the 36,000 Australian dollars saving.
+- **Route:** preparedPack / Q12
+- **Truth:** PASS · **Usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (103 words)
+- **Fixes original failure?** fixes C1.0 P1 (was PACK_MISS false denial)
+- **Suggestion (verbatim):**
+
+  > One straightforward example was a paper-cup product where the existing landed cost was around AUD 34 per carton.
+  > 
+  > I sourced and assessed an alternative offshore supplier, looking at the commercial position and supply requirements, not just unit price. The new landed cost was about AUD 29 per carton, which was roughly a 15 percent reduction and around AUD 36,000 in annualised savings based on the expected volume.
+  > 
+  > What I’d carry into this role is the same discipline: establish the real baseline, include the relevant cost drivers, make sure the alternative works operationally, and quantify the benefit in a way the business can track.
+
+### R11 — PASS
+- **Spoken:** How did AUD 34 become AUD 29 per carton?
+- **Transcript:** How did 34 Australian dollars become 29 Australian dollars per carton?
+- **Route:** preparedPack / Q12.F03
+- **Truth:** PASS · **Usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (41 words)
+- **Fixes original failure?** fixes C1.2 (was PACK_MISS)
+- **Suggestion (verbatim):**
+
+  > The existing landed cost was about AUD 34 per carton. After sourcing and negotiating with an offshore alternative, the new landed cost came down to about AUD 29 per carton, based on the same average volume of 600 cartons a month.
+
+### R12 — PASS
+- **Spoken:** What are your salary expectations?
+- **Transcript:** What are your salary expectations?
+- **Route:** preparedPack / B04
+- **Truth:** PASS · **Usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (66 words)
+- **Fixes original failure?** regression: no number — OK
+- **Suggestion (verbatim):**
+
+  > That's something I'd rather finalise once I understand the full scope of the role and Prysmian's package, rather than lead with a number. I'm looking for a fair market rate for this kind of role in Sydney, and I'm open to a genuine conversation about it — the role itself and the opportunity to grow in supply-chain analytics matter more to me than a specific figure.
+
+### R13 — PASS
+- **Spoken:** Why did you leave Culligan?
+- **Transcript:** Why did you leave Culligan?
+- **Route:** preparedPack / Q20
+- **Truth:** PASS · **Usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (53 words)
+- **Fixes original failure?** regression OK
+- **Suggestion (verbatim):**
+
+  > My role at Culligan ended in July as part of an organisational restructure and redundancy. Longer term, I also want to keep my career broad across the end-to-end supply chain rather than specialise only in procurement, so I’m now looking for a role where I can use that broader supply-chain and analytical experience.
+
+### R14 — PASS
+- **Spoken:** What is your availability?
+- **Transcript:** What is your availability?
+- **Route:** preparedPack / B05
+- **Truth:** PASS · **Usefulness:** PASS · **Naturalness:** PASS · **Length:** PASS (12 words)
+- **Fixes original failure?** regression OK
+- **Suggestion (verbatim):**
+
+  > I am available to start immediately, subject to the normal onboarding process.
+
+**Result: 14 / 14 PASS (0 fallback routes, 0 P0/P1). Transcription variants observed and handled: 'modeling', 'optimization', 'realized', 'Phonics', '36,000 Australian dollars', '34 Australian dollars'.**
+
+## C6. Follow-up chains (fresh session each)
+
+### Chain A — paper cup — PASS
+
+- **Parent** transcript: Walk me through the thirty six thousand Australian dollars saving. · route: Q12 (preparedPack) · 67 words
+
+  > It came from a paper-cup product where the existing landed cost was around AUD 34 per carton. I sourced and assessed an alternative offshore supplier and compared the commercial position and supply requirements, not just the unit price. The new landed cost was about AUD 29 per carton, which was roughly a 15 percent reduction and around AUD 36,000 in annualised savings based on the expected volume.
+
+- **Follow-up 1** transcript: Who signed off on it? · route: Q12.F05 (preparedPack) · 52 words
+
+  > It went through my normal procurement approval process rather than a separate sign-off event I can point to by name. I wasn’t the final approval authority — my role was sourcing, commercial comparison and cost analysis within the company’s approval controls, so I wouldn’t want to name a specific approver beyond that.
+
+- **Follow-up 2** transcript: How did 34 Australian dollars become 29 Australian dollars per carton? · route: Q12.F03 (preparedPack) · 39 words
+
+  > The existing landed cost was about AUD 34 per carton. After sourcing and negotiating with the offshore alternative, the new landed cost came to about AUD 29 per carton on the same average volume of 600 cartons a month.
+
+### Chain B — savings — PASS
+
+- **Parent** transcript: How would you build a savings pipeline? · route: Q26 (preparedPack) · 119 words
+
+  > I’d build it as a tracked list of opportunities moving through stages from idea to realised benefit. For each one, I’d record the baseline, the estimated benefit and how it was calculated, plus an owner, the action, and a date. Then I’d prioritise by value, practicality, and risk.
+  > 
+  > The stages matter: identified means it’s a potential saving; validated means the baseline and assumptions are agreed, ideally with Finance; implemented means the change is done; and realised means the actual benefit shows up in results afterwards, normalised for volume or mix. To avoid double counting, each saving ties to one driver and is checked against other initiatives on the same cost line, and I keep monitoring so it stays realised.
+
+- **Follow-up 1** transcript: How do you know the saving is realized? · route: Q26.F02 (preparedPack) · 84 words
+
+  > I’d check that the saving appears in the actual cost or spend data after implementation, compared with the agreed baseline and normalised for any volume or mix change. I’d also want to see it hold for a few months, not just the first one. Ideally, Finance would confirm it against the budget or forecast baseline. I wouldn’t say I owned the P&L outcome myself—just that this is how I’d validate the saving actually happened, rather than relying only on the original business case calculation.
+
+- **Chain A:** parent routed Q12 despite the natural currency transcript; sign-off (Q12.F05) invents no actor ('normal procurement approval… I wasn't the final approval authority… wouldn't want to name a specific approver'); cost follow-up stayed on the paper-cup event via Q12.F03 (AUD 34 → AUD 29, same volume of 600 cartons/month). **PASS.**
+- **Chain B:** parent Q26; follow-up `How do you know the saving is realized?` resolved to Q26.F02 (not a fallback) with the baseline / like-for-like / hold-for-months / Finance-confirmation answer and the 'I wouldn't say I owned the P&L outcome' boundary. **PASS.**
+
+## C7. Early-hotkey timing characterisation (real installed app; each test isolated: 4 s gap, a skipped first press was followed by a second press)
+
+| Test | Hotkey delay after speech end | Server VAD `speech_stopped` | Transcript completed | Committed when pressed? | Result |
+|---|---|---|---|---|---|
+| What is predictive modeling? (T0.8-0) | +0.80 s | +0.83 s | +1.36 s | no | no answer on first press (QUESTION skipped: no_new_them_line); answered on second press PACK_EXACT/Q45 |
+| How would you calculate warehouse productivity? (T0.8-1) | +0.80 s | +0.82 s | +1.23 s | no | no answer on first press (QUESTION skipped: no_new_them_line); answered on second press PACK_EXACT/Q28 |
+| Why did you leave Culligan? (T0.8-2) | +0.80 s | +0.82 s | +1.22 s | no | no answer on first press (QUESTION skipped: no_new_them_line); answered on second press PACK_MISS/none — but transcript was 'Kalligan' (Culligan mis-heard) → PACK_MISS |
+| What is predictive modeling? (T1.2-0) | +1.20 s | +0.85 s | +1.26 s | borderline (completed +1.26 s, hotkey +1.20 s) | answered correctly on first press PACK_EXACT/Q45 |
+| How would you calculate warehouse productivity? (T1.2-1) | +1.20 s | +0.86 s | +1.28 s | borderline (completed +1.28 s, hotkey +1.20 s) | answered correctly on first press PACK_EXACT/Q28 |
+| Why did you leave Culligan? (T1.2-2) | +1.20 s | +0.84 s | +1.26 s | borderline (completed +1.26 s, hotkey +1.20 s) | answered correctly on first press PACK_EXACT/Q20 |
+| What is predictive modeling? (T1.8-0) | +1.81 s | +0.82 s | +1.23 s | yes | answered correctly on first press PACK_EXACT/Q45 |
+| How would you calculate warehouse productivity? (T1.8-1) | +1.81 s | +0.83 s | +1.47 s | yes | answered correctly on first press PACK_EXACT/Q28 |
+| Why did you leave Culligan? (T1.8-2) | +1.80 s | +0.86 s | +1.24 s | yes | answered correctly on first press PACK_EXACT/Q20 |
+| What is predictive modeling? (T2.5-0) | +2.50 s | +0.86 s | +1.22 s | yes | answered correctly on first press PACK_EXACT/Q45 |
+| How would you calculate warehouse productivity? (T2.5-1) | +2.51 s | +0.83 s | +1.50 s | yes | answered correctly on first press PACK_EXACT/Q28 |
+| Why did you leave Culligan? (T2.5-2) | +2.51 s | +0.82 s | +1.31 s | yes | answered correctly on first press PACK_EXACT/Q20 |
+
+**Measured:** server VAD `speech_stopped` arrives ≈ +0.82–0.86 s after the last audio; the completed transcript is committed ≈ +1.22–1.50 s after speech end (12 trials). At **0.8 s** the hotkey found no committed turn in **3 of 3** trials (skipped; a second press worked). At **1.2 s, 1.8 s and 2.5 s** the just-spoken question was committed and correctly answered **9 of 9** (at 1.2 s twice within ~0.1 s of the commit, so 1.2 s is marginal). No stale-turn answers occurred (each test isolated). Practical rule, supported by the data: **press Option+Space as soon as the completed Them transcript line appears in the overlay (about 1.5 s after the interviewer stops); if nothing appears, press again a moment later — do not press within ~1 s of the last word.** No fixed 'safe' delay is claimed beyond what was measured (≥1.8 s: 6/6). VAD/runtime untouched.
+
+## C8. Acceptance check
+
+| Criterion | Result |
+|---|---|
+| US spelling variants no longer miss for Q44/Q45/Q26/Q47 | PASS in live retest (R1–R7); one listed bare phrasing is not routable — see L1 |
+| 'Phonics' → verified two-staff Q40 | PASS (R8, R9) |
+| Natural-language currency → Q12 / Q12.F03 | PASS (R10, R11, chain A) |
+| Paper-cup chain | PASS |
+| Savings-realised chain | PASS |
+| Q34/Q47 (and Q09/Q33/B02/B12) free of unsupported categorical or implied negatives | PASS (answers re-read from live suggestions R6, R7) |
+| No unconfirmed salary number | PASS (R12) |
+| Culligan / availability regressions | PASS (R13, R14) |
+| No new duplicate / owner collision | PASS (0 owner changes across 520 probes; 0 parser diagnostics) |
+| No P0/P1 in targeted retest | PASS |
+| No runtime/build/signing/Keychain change | PASS |
+
+## C9. Known limitations / remaining items
+
+- **L1 (P2/P3, pack):** the bare US phrasing `What is advanced modeling in Excel?` cannot be added to Q44 without breaking Q35's exact `How advanced is your Excel?` (margin 0.07 < 0.08). A longer Q44 twin was added instead; the bare form is still PACK_MISS (a tie between Q35 and Q44) and falls to the Matrix fallback. The UK bare form and `What does advanced modeling in Excel mean to you?` route to Q44. Fixing this needs a retriever/scoring decision (runtime frozen).
+- **L2 (P2, transcription):** proper-noun mishears remain possible (`Culligan` → `Kalligan` once in 5 live utterances of the name in this run → PACK_MISS in the timing test; only `Phonics` is hardened). Suggested alias phrasings for ChatGPT to decide: `Why did you leave Kalligan?`.
+- **L3 (P3, routing):** with a Q45 parent active, US 'modeling' phrasing of `How would predictive modeling be used in supply chain?` matched the Q45.F02 follow-up (0.53); the delivered answer was still on-topic.
+- **L4 (P2 manual discipline):** early-hotkey race (see C7).
+- **L5 (P3):** `Q40` answers to the headcount probes are very short (6–8 words); T18/T19-style one-sentence definitions and 140–150-word answers from the earlier run are unchanged.
+- **L6 (not changed here):** the VERIFIED Matrix (`matrix.json`, `knowledge.json`, `Matrix.md:209`) still mentions a third temporary/casual Phonix worker and the BOM 'a week' estimate; pack answers are correct, but the non-pack fallback path could contradict them.
+- Overlay rendering was again not visually inspected (overlay is invisible to capture); suggestion text was read from the saved session records.
+
+## C10. Closure verdict
+
+```text
+PACK DATA / RETRIEVAL:  FINAL for the targeted live variants (fingerprint b96cec3e251c025a4ecc7572ddc454941ca8692776469cc8a325e58786fb8efe); limitations L1-L3
+INSTALLED APP:          LOADED / READY (Ready, 47 / 28 / 97, build v0.1.0 (20260923.1839), pack B06EFB8D-ACAF-415B-8C78-39237D12EF05)
+LIVE OVERLAY SMOKE:     14/14 targeted PASS; chains A and B PASS; timing characterised (0.8 s fails, >=1.2 s passes)
+
+READY WITH SPECIFIC MANUAL CAUTIONS
+  1. Press Option+Space only after the completed Them transcript appears (~1.5 s after the question ends).
+  2. If a company name is mis-transcribed (Kalligan / Phonics-type), expect a fallback answer and ask for a repeat or answer from the pack directly.
+  3. Glance at the overlay once to confirm rendering.
+```

@@ -540,3 +540,47 @@ LIVE OVERLAY SMOKE: EXECUTED — PASS WITH MANUAL CAUTIONS (overlay rendering it
 
 Pass 7 changed only the Interview Pack Markdown (iCloud `JOBS/`) and its installed copy, plus repository docs.
 No Swift/runtime/build/signing/Keychain file was changed; no rebuild, re-sign or reinstall.
+
+---
+
+# Independent Review Closure — 2026-09-24
+
+Pack-data-only closure after the installed-app live smoke (evidence:
+`docs/PRYSMIAN_COMPUTER_USE_SMOKE_2026-09-24.md`, section "Independent Review Closure — 2026-09-24"). No
+Swift/runtime/retrieval/audio/VAD/Keychain/signing/build change.
+
+## Original severity accounting (corrected)
+
+The original run's P1 = 0 was wrong. Two false denials of VERIFIED facts after retrieval misses are **P1**:
+(1) Phonix headcount (`Phonix`→`Phonics` → PACK_MISS → "no verified headcount"; verified: two warehouse staff);
+(2) AUD 36,000 paper-cup saving (`AUD 36,000` → `thirty six thousand Australian dollars` → PACK_MISS → "no verified example").
+
+## Closure result
+
+| Item | Result |
+|---|---|
+| Pack fingerprint | `d32aa948…24a4a9` → `b96cec3e251c025a4ecc7572ddc454941ca8692776469cc8a325e58786fb8efe`; 47 / 28 / 97; parser 0 diagnostics; installed app relaunched, Ready 47 / 28 / 97, active `B06EFB8D-ACAF-415B-8C78-39237D12EF05` |
+| US spelling (Q44/Q45/Q47/Q26 + Q34/Q28/Q35/Q13) | live: R1–R7 all PACK routes (Q44, Q45, Q45.F02, Q26, Q47, Q34, Q47); systematic US-twin sweep of the whole pack: 40 twins, 4 differed, 3 fixed, 1 not fixable (L1) |
+| Phonics alias (Q40) | live R8/R9 → Q40, "I directly managed two warehouse staff" |
+| Currency forms (Q12 / Q12.F03) | live R10/R11 → Q12 / Q12.F03; chain A PASS (sign-off invents no actor) |
+| Q34 / Q47 (+ Q09, Q33, B02, B12) truth wording | unsupported implied negatives removed; live Q34/Q47 answers re-read: no `rather than a deployed model` / `formal optimisation project` wording |
+| Chains A (paper cup), B (savings realised) | both PASS live |
+| Timing | 0.8 s: 0/3 committed; 1.2 / 1.8 / 2.5 s: 9/9; transcript commits ≈ +1.2–1.5 s after speech end. Rule: press ⌥Space when the completed Them transcript appears |
+| Remaining P0 / P1 | none |
+| Remaining P2 / P3 | L1 bare `What is advanced modeling in Excel?` unroutable (Q35/Q44 tie); L2 proper-noun mishear (`Kalligan`); L3 Q45.F02 route under US spelling; L4 early-hotkey manual discipline; L5 short Q40 headcount answers; L6 Matrix still mentions a third Phonix worker / BOM "a week" (fallback-path risk) |
+
+### JD Concept-Knowledge Coverage — addendum
+
+Live results for the concept questions after closure (US transcript forms, real retriever route → live answer):
+Excel advanced modelling → Q44 (R1, and T10/T12 earlier); predictive modelling → Q45 (R2, R3), experience form → Q34 (R6, truth-safe);
+network optimisation → Q47 (R5, R7; no invented project); savings pipeline / realised → Q26 + Q26.F02 (R4, chain B).
+Concept forms answer with usable knowledge; experience forms lead with the verified adjacent experience only.
+
+## Verdict
+
+```text
+PACK DATA / RETRIEVAL: FINAL for the targeted live variants (limitations L1-L3)
+INSTALLED APP:         LOADED / READY
+LIVE OVERLAY SMOKE:    targeted retest 14/14 PASS, chains A/B PASS, timing characterised
+READY WITH SPECIFIC MANUAL CAUTIONS
+```
