@@ -1,335 +1,270 @@
-# Next Execute Prompt — Prysmian Coverage Audit Closure (No Rebuild)
+# Next Execute Prompt — Prysmian Final Evidence Alignment Closure (No Rebuild)
 
 ## Objective
 
-Audit and close the remaining gaps after commit f57cdffdfdfc69abbeea6db7f13897f128d33d1c.
-
-The expanded pack is promising, but FINAL / COVERAGE-COMPLETE is not yet independently supportable. This is a narrow pack/data audit, not another app-development pass.
-
-Do not rebuild, re-sign, reinstall, change Keychain, or modify Swift/runtime/retrieval/audio code. You may edit the authoritative Prysmian Markdown pack, re-import/replace it in the installed app, run parser/retriever validation, quit/relaunch the installed app, and update documentation.
-
-## 1. Re-verify the real official JD
-
-Use the live official Prysmian Workday requisition R-35763 directly. Current official URL:
-https://prysmiangroup.wd3.myworkdayjobs.com/it-IT/Careers/job/Supply-Chain-Data-Analytics-Specialist_R-35763-2
-
-Verify Liverpool, AU and compare the pack against the actual live JD text. The prior report incorrectly said the live JD could not be fetched. Update the source-basis section with what is actually verified.
-
-
-### 1A. Embedded authoritative JD snapshot — use when live Workday fetch is unavailable
-
-If Claude cannot access the live Workday page during execution, **do not stop and do not substitute a generic Prysmian role**.
-
-Use the embedded snapshot below as the authoritative JD basis for this audit. It was captured from Prysmian's official Workday requisition **R-35763** and is sufficient for question-coverage validation.
-
-If the live page is reachable, re-verify against it. If the live page is not reachable, state:
+Close the last independent-audit issues after:
 
 ```text
-Live Workday fetch unavailable in this execution.
-Coverage audited against the embedded official R-35763 JD snapshot in next-execute-prompt.md.
+ec73cc3fff96743bdcd96fbce0c17480fb967696
+Close Prysmian coverage audit gaps
 ```
 
-Do not claim a fresh live verification when using only this snapshot.
+Do not rebuild, re-sign, reinstall, change Keychain, modify Swift/runtime/retrieval/audio code, or expand the pack broadly again.
 
-#### Role identity
+This pass is limited to **truth alignment + a few explicit resume probes + documentation arithmetic**.
+
+---
+
+## 1. BOM automation truth correction — current VERIFIED Matrix wins
+
+The current VERIFIED Matrix says:
 
 ```text
-Company: Prysmian
-Current role title on the official posting: Supply Chain Analyst
-Earlier/original posting title: Supply Chain Data Analytics Specialist
-Location: Liverpool, AU
-Employment type: Full time
-Job requisition ID: R-35763
+147 kit item-code changes
+294 BOM updates
+about 30 minutes after the script was built/validated
+manual comparison: about THREE DAYS
 ```
 
-#### Company / operating context from the posting
-
-Prysmian describes itself as a global energy and telecommunications cable and connectivity business.
-
-The posting describes products and systems across:
+The final pack inventory still records Q16 with:
 
 ```text
-underground and submarine power transmission/distribution cables
-medium- and low-voltage cables for construction/infrastructure
-optical fibre
-copper cable
-connectivity systems for voice, video and data transmission
+Approx. 30 minutes vs estimated one week manual effort.
 ```
 
-The posting describes a global network of roughly 30,000 colleagues across about 50 countries.
+That is stale and conflicts with the current authoritative Matrix.
 
-This company context may support "Why Prysmian?" and industry-transferability preparation, but it must never be converted into Fred's past experience.
+Required:
 
-#### Role purpose
+- inspect the real Q16 prepared answer, follow-ups, STAR/supporting evidence and any pack notes;
+- replace every "one week" / equivalent old estimate with **about three days**;
+- keep ~30 minutes;
+- do not invent a different estimate;
+- update the inventory/coverage docs accordingly.
 
-The role is seeking a highly analytical, results-driven supply-chain professional to identify:
+Re-test:
 
 ```text
-operational efficiency opportunities
-cost savings
-warehouse improvement opportunities
-transport improvement opportunities
-distribution-network improvement opportunities
+Why were 147 item-code changes and 294 BOM updates required?
+How long would it have taken manually?
+How long did the automation take?
 ```
 
-The role is expected to use:
+---
+
+## 2. Phonix people-management truth correction
+
+Authoritative evidence:
 
 ```text
-advanced data analytics
-modelling
-business insight
+Phonix Holdings — Warehouse Manager
+formal direct management of TWO warehouse staff
+30+ outbound orders per day
 ```
 
-to:
+The final inventory currently says:
 
 ```text
-identify optimisation opportunities
-improve service levels
-deliver measurable financial benefits
+Warehouse Manager, 2 permanent + 1 temporary staff.
 ```
 
-#### What the role is expected to do
+That extra temporary staff claim is not in the authoritative evidence and must not remain unless an explicit verified Matrix fact proves it.
 
-Question coverage must explicitly include all of the following JD responsibilities:
+Required:
+
+- remove "2 permanent + 1 temporary" unless separately verified;
+- use **managed two warehouse staff**;
+- inspect Q40.F01 and any STAR/supporting answer text so no extra headcount remains;
+- explicitly prepare the 30+ outbound-orders/day resume probe.
+
+Add/re-test:
 
 ```text
-1. Identify, quantify and deliver cost-saving initiatives across:
-   - warehouse operations
-   - transportation
-   - distribution network
-
-2. Build and track savings pipelines.
-   - savings must be measurable
-   - savings must be realised, not just theoretically identified
-
-3. Analyse large datasets to identify:
-   - process inefficiencies
-   - cost drivers
-   - service bottlenecks
-
-4. Apply advanced analytics, including:
-   - predictive modelling
-   - scenario simulations
-   - what-if analysis
-
-5. Support:
-   - network design
-   - network reconfiguration projects
-
-6. Analyse:
-   - warehouse-location strategy
-   - inventory placement
-   - service-level versus cost trade-offs
-
-7. Evaluate impact from:
-   - demand changes
-   - growth scenarios
-   - new-market entry
-
-8. Define and track critical KPIs, including:
-   - cost per unit / tonne
-   - warehouse productivity
-   - transport cost per km / route
-   - inventory days / DIO
-   - service levels
-
-9. Collaborate cross-functionally with:
-   - warehouse and distribution
-   - 3PL service provider
-   - planning team
-   - IT / Digital teams
-
-10. Translate analytical insight into actionable operational improvement.
+How many people did you manage at Phonix?
+What was the daily warehouse volume?
+You mention 30+ outbound orders a day — what did that operation look like?
 ```
 
-#### What the successful candidate needs
+Expected:
+- two warehouse staff;
+- 30+ outbound orders/day;
+- no invented temporary headcount.
 
-The posting asks for:
+---
+
+## 3. 96% inventory-accuracy claim needs a direct resume probe
+
+The submitted/authoritative evidence contains:
 
 ```text
-Bachelor's degree in Supply Chain, Engineering, Data Analytics or a related field
-OR relevant experience in supply-chain analytics, logistics optimisation or operations improvement
-
-Advanced Excel, including advanced modelling
-
-Power BI / Tableau
-
-Python / R / SQL — described as a plus
-
-ERP / WMS / TMS data-environment experience, e.g. SAP — described as a plus
-
-Strong analytical skills
-
-Strong problem-solving skills
-
-Ability to translate data into business actions
-
-Continuous-improvement mindset
-
-Lean / Six Sigma — preferred
+approximately 96% inventory accuracy BY VALUE
+across ~800 active NSW SKUs
 ```
 
-Important interpretation for coverage:
+The current resume-coverage table marks this FULL under Q10, but the final inventory does not show a direct phrasing/follow-up that would reliably catch a recruiter challenge such as:
 
 ```text
-The JD explicitly allows relevant experience as an alternative to the named bachelor's-degree path.
-
-Power BI/Tableau, Python/R/SQL and SAP-type ERP/WMS/TMS exposure must be tested as skill/gap questions without inventing Fred's experience.
-
-Lean / Six Sigma is preferred, not a mandatory certification statement.
+How was the 96% inventory accuracy measured?
+Was that by value or by units?
+What caused the biggest variances?
+What did you personally do to improve or maintain it?
 ```
 
-#### Why Join Us / environment context
+Add a direct Q10/Q32 parent phrasing or scoped follow-up for this claim.
 
-The posting also describes:
+Keep:
+- **by value**;
+- supporting evidence, not Fred's sole formal KPI;
+- Finance/reconciliation/dual-approval boundaries where relevant.
+
+Do not convert this into an unsupported "I personally improved accuracy from X to 96%" claim.
+
+---
+
+## 4. Earlier-career resume probes — make the FULL claim auditable
+
+The coverage table currently marks the following FULL, but the explicit retrieval owner is weak/generic:
 
 ```text
-global leadership in energy and telecom cable/connectivity systems
-a dynamic and inclusive environment
-a driven and safety-focused environment
-competitive salary and benefits
+Phonix: 2 staff / 30+ outbound orders/day
+UFIDA/Yonyou: 3-person automation team / C#/NUnit / LoadRunner
+TSM→IFS user training
+IFS→Pronto/Salesforce SOP/work-instruction + Supply Chain user training
 ```
 
-Therefore the pack should contain explicit preparation for:
+Add only the minimum scoped follow-ups needed so these resume claims are actually prepared.
+
+Suggested probes:
 
 ```text
-safety versus efficiency
-industry transferability into cable/manufacturing/distribution
-working in a global operational environment
-why Prysmian
+Tell me about your earlier ERP test-automation background.
+What did you build with C#/NUnit?
+What did you use LoadRunner for?
+How large was the UFIDA automation team?
+
+How many users did you train during the ERP transitions?
+What documentation or SOPs did you prepare?
 ```
 
-#### Mandatory JD-to-question coverage checklist
+Use current VERIFIED Matrix values only.
 
-At the end of the audit, there must be at least one clear Q/B owner and useful deep follow-up coverage for each row below:
+Do not let these low-probability earlier-career probes displace the high-priority Prysmian role questions.
+
+---
+
+## 5. Retrieval-manifest arithmetic/documentation correction
+
+The current §6 table visibly contains three PACK_MISS rows:
 
 ```text
-cost-saving initiative
-savings pipeline
-identified vs realised saving
-large-dataset analysis
-process inefficiency
-cost-driver analysis
-service bottleneck
-predictive modelling
-scenario / what-if analysis
-network design
-network reconfiguration
-warehouse-location strategy
-inventory placement
-service-level vs cost trade-off
-demand-change scenario
-growth scenario
-new-market-entry scenario
-cost per unit / tonne
-warehouse productivity
-transport cost per km / route
-DIO
-service level
-warehouse/distribution collaboration
-3PL collaboration
-planning collaboration
-IT/Digital collaboration
-turning insight into operational action
-advanced Excel modelling
-Power BI / Tableau
-Python / R / SQL
-ERP / WMS / TMS / SAP
-analytical/problem-solving capability
-continuous improvement
-Lean / Six Sigma
-safety-focused decision making
+#9 stale warehouse-productivity wording
+#20 KPI leading/lagging cold probe
+#42 paper-cup 34→29 cold probe
 ```
 
-No row above may be marked FULL only because generic Matrix fallback exists. For Fred's stated preparation goal, likely JD questions need explicit prepared coverage or parent-scoped follow-ups.
+but the report says "67 of 69" cold rows resolve, which is arithmetically inconsistent if #9 remains in the denominator.
 
+Fix this cleanly:
 
-## 2. Critical truth-policy audit — non-tool negative claims
+- replace stale row #9 with the CURRENT supported wording:
+  `If productivity dropped, what would you check first?`
+- run it against the real retriever;
+- record its actual owner/result;
+- recalculate the cold-hit and continuity totals from the table;
+- do not keep a stale failed row and still claim 69/69.
 
-The prior report says that statements such as “I haven't led a network-optimisation or predictive model project” are FULL correct boundaries. That is not automatically true.
+Final manifest must be internally self-consistent.
 
-The current named-system/tool exception may support conservative no-direct-use wording for SAP, R, Tableau and TMS. It does not automatically apply to non-tool experience categories such as predictive modelling, network optimisation, warehouse-location modelling or ML demand prediction.
+---
 
-Inspect every prepared answer/follow-up covering predictive modelling, predictive analytics, ML, network optimisation/design and warehouse-location modelling. Search for categorical negatives such as “I haven't”, “I have not”, “I never”, “I didn't”, “I haven't led”, “I haven't done”, “no experience”, and “not worked on”.
+## 6. Pack inventory evidence tags must not contradict Matrix truth
 
-Keep a categorical negative only if an explicit VERIFIED Matrix boundary supports that exact negative. Otherwise rewrite naturally around verified scope: strongest direct experience, what Fred would not overstate, and how he would approach the role requirement. Do not invent either positive ownership or negative history.
+Audit every inventory evidence/boundary tag for obvious stale facts against the current VERIFIED Matrix, especially:
 
-Re-test: Have you done predictive modelling? / Tell me about the network optimisation project you've worked on. / What ML algorithms have you used for demand prediction? / Have you done warehouse-location modelling?
+```text
+Q16 manual-duration estimate
+Q40 staff count
+Q34 predictive/network wording
+Q07 forecast-review ownership
+Q39 procurement authority
+```
 
-## 3. Salary block audit
+The inventory is supposed to enable independent audit. It must not itself contain stale or stronger claims than the pack/Matrix.
 
-The previous report simultaneously says salary is a manual-preference item and that B04 contains an existing numeric salary figure. That is internally inconsistent.
+Do not perform a broad rewrite; fix only verified contradictions.
 
-Inspect the actual salary owner block. If a numeric salary/package figure exists, prove Fred explicitly confirmed that exact Prysmian figure. If no Prysmian-specific confirmation exists, remove the number and use a neutral non-numeric answer or keep salary as a manual-preference gap. Do not infer a number from market estimates, other applications or old pack text.
+---
 
-Re-test: What are your salary expectations? / What package are you looking for? Record the exact prepared answer and whether a number remains.
+## 7. Live-app status wording
 
-## 4. Close the predictable follow-up misses
+The previous pass successfully proved:
 
-Fred explicitly asked not to leave predictable holes. The following must not remain ACCEPTABLE PACK_MISS:
+```text
+fresh app process loaded active pack UUID
+41 / 26 / 87
+no persistence warnings
+```
 
-- Paper-cup saving: Who signed off on it? / Who approved the change? / Who made final approval? Add a parent-scoped Q12 follow-up. Do not invent an approver. Safe semantics: Fred was not final approval authority; his role was sourcing/comparison/cost analysis within approval controls.
-- Transport: What data would you ask the carrier for? / What information would you want from the carrier? Add a Q30 follow-up using hypothetical professional reasoning only.
-- Savings pipeline: How do you know it's realised? / How would you prove the saving actually happened? Add a Q26 follow-up covering baseline, volume/mix normalisation, actual post-change cost/metric, persistence and Finance validation where appropriate, without claiming historical P&L ownership.
+That is strong activation evidence.
 
-All three must re-test as PACK_FOLLOWUP or appropriate PACK_EXACT in context.
+However, the six real live suggestion smokes were not executed through the actual overlay/hotkey path.
 
-## 5. Power BI depth probe
+Do not call that part "proven".
 
-Ensure the Power BI owner directly covers: Have you owned enterprise dashboards? / Have you administered scheduled refresh? / How much DAX have you used? / Would you call yourself an advanced Power BI developer?
+Final status may be:
 
-Preserve verified boundaries: models/relationships/supporting visuals; mainly ad-hoc/selected reusable analysis; no DAX expertise claim; no enterprise dashboard ownership; no scheduled refresh administration; no advanced BI-engineering ownership.
+```text
+PACK DATA / RETRIEVAL: FINAL / COVERAGE-COMPLETE
+INSTALLED APP: LOADED / READY
+LIVE OVERLAY SMOKE: MANUAL CHECK PENDING
+```
 
-## 6. Full retrieval manifests — no aggregate-only 43/45 claim
+unless the real six installed-app smokes are actually executed.
 
-Update docs/PRYSMIAN_FINAL_QUESTION_COVERAGE_2026-09-25.md with one row for every must-hit test: test number, exact wording, expected owner, actual result, actual ID, PASS/FAIL, notes.
+Do not rebuild to obtain them.
 
-Add a second full table for every follow-up chain: parent wording/result/ID, exact follow-up wording/result/ID, PASS/FAIL, truth note.
+---
 
-Do not leave the previous ambiguous paragraph that conflates unrelated PACK_MISS cases. Every high-probability miss must be individually visible and fixed.
+## 8. Validation and commit
 
-## 7. Complete pack inventory for independent audit
+Update:
 
-The pack lives in iCloud outside Git, so the current repo report cannot independently prove what was prepared.
+```text
+docs/PRYSMIAN_FINAL_QUESTION_COVERAGE_2026-09-25.md
+docs/PRYSMIAN_FINAL_PACK_INVENTORY_2026-09-25.md
+```
 
-Create docs/PRYSMIAN_FINAL_PACK_INVENTORY_2026-09-25.md containing for every Q/B block: ID, canonical question, all Possible phrasings, follow-up IDs/titles, answer word count, and intended evidence/boundary source. Full answer text does not need to be copied into Git.
+Re-import/replace the corrected source pack through the current installed-app persistence workflow, then quit/relaunch once so the in-memory store loads the corrected fingerprint.
 
-Also record source pack filename, SHA-256, compiled sourceFingerprint if available, active pack UUID, and final Q/B/follow-up counts.
+No Swift/source changes.
 
-## 8. Explicit submitted-resume claim coverage
+Suggested commit:
 
-Create a row-by-row resume coverage table, not only the nine examples previously listed. At minimum cover:
+```text
+Align Prysmian final pack with verified evidence
+```
 
-replenishment app / overnight refresh / daily alerts / half-day saving; AUD ~3m NSW inventory; ~800 SKUs; AUD ~6m national network; five-state coordination; 5–10 transfers/month; air freight ~10+ to ~2–3; paper cups 34 to 29 / ~15% / ~36k; ~8m procurement; ~40 personally raised POs; ~80 state POs reviewed/approved within controls; 20–30 open POs; 9–13 week sea lead times; MOQ/factory cut-offs/container constraints; 12-month model / 60+ SKUs; 12-week projection; forecast accuracy review; cross-functional forecast review and decision-right boundary; ~96% accuracy by value; 15+ month non-moving analysis; stocktake/Finance reconciliation; IFS→Pronto/Salesforce UAT; SOP/work-instruction preparation; Supply Chain user training; TSM→IFS UAT and warehouse-user training; 147/294 BOM automation; migration reconciliation; serial truncation; negative stock; hands-on warehouse execution; Phonix two staff / 30+ outbound orders/day; UFIDA three-person team / C#/NUnit / LoadRunner.
+Completion report:
 
-For every claim record owner Q/B, follow-ups, FULL/PARTIAL/NONE and truth/boundary note. Matrix fallback alone is not enough to mark FULL for a likely resume challenge.
+1. starting SHA;
+2. final SHA;
+3. Q16 manual duration before/after;
+4. Q40 staff count before/after;
+5. Phonix 30+ outbound probe result;
+6. 96% accuracy probe result;
+7. UFIDA/C#/NUnit/LoadRunner probe result;
+8. ERP training/SOP probe result;
+9. corrected manifest row #9 result;
+10. final cold-hit arithmetic;
+11. final continuity arithmetic;
+12. stale inventory-tag audit result;
+13. final source fingerprint;
+14. active pack UUID/counts after restart;
+15. remaining P0/P1;
+16. remaining P2/manual items;
+17. confirmation no runtime/build/signing/Keychain changes;
+18. exact final status;
+19. HEAD/origin-main sync;
+20. working-tree status.
 
-## 9. Answer-length static audit
-
-Count words in every prepared Q/B answer. Review direct/technical/HR answers over 110 words, scenario/approach over 130, and behavioural STAR over 170. Trim only where needed. Report REVIEW count before and after. Do not rewrite stable short answers unnecessarily.
-
-## 10. Critical live activation check
-
-The previous pass wrote pack files/index through InterviewPackPersistence directly. Production InterviewPackStore loads disk state in its initializer and keeps packs/activePackID in memory. Therefore persisted disk state does not prove an already-running app is using the new pack.
-
-Without rebuilding: fully quit InterviewAssist, relaunch the same installed build, then verify the active pack in the real app is the expanded Prysmian pack with final Q/B/follow-up counts and Ready/no-warning state.
-
-If UI automation is unavailable, obtain a one-time manual visual confirmation from Fred rather than claiming disk state equals live in-memory state.
-
-After relaunch run installed-app smoke questions from newly added families: savings pipeline; warehouse productivity; transport cost per km; high DIO + poor service; cable-industry transferability; broader-than-procurement career direction. Confirm the new expanded pack is actually being used.
-
-Correct the documentation wording: Persistence.write/saveIndex produced equivalent persisted disk state but bypassed InterviewPackStore's in-memory publish/activate mutations; process restart/live verification closes that distinction.
-
-## 11. Final acceptance
-
-Do not return FINAL / COVERAGE-COMPLETE until all are true: live JD verified; all material JD bullets FULL; full resume-claim table complete; unsupported non-tool negatives removed; no unconfirmed salary number remains; the three predictable follow-up misses are closed; Power BI depth probes are directly covered; complete must-hit/follow-up manifests exist; pack inventory exists; answer-length audit is done; installed app was quit/relaunched and proven to load the expanded pack; six installed-app smokes pass; no runtime/source/build/signing/Keychain changes occurred.
-
-Allowed remaining manual items: exact chosen salary number if Fred has not set one; Liverpool commute preference detail; Option+Space timing discipline; and natural wording Fred may choose personally for non-tool gap questions.
-
-## 12. Completion report
-
-Report: starting/final SHA; official Workday verification; JD FULL/PARTIAL/NONE counts; resume FULL/PARTIAL/NONE counts; final Q/B/follow-up counts; source SHA/fingerprint; active pack UUID; non-tool-negative audit; salary result; three follow-up retrieval results; Power BI probe results; full retrieval test counts; remaining high-probability PACK_MISS; answer-length REVIEW before/after; installed-app restart proof; six installed-app smoke results; remaining P0/P1/P2; doc paths; confirmation no runtime/build/signing/Keychain change; verdict; HEAD/origin-main/working-tree status.
-
-Exact verdict must be one of: FINAL / COVERAGE-COMPLETE; READY WITH SPECIFIC COVERAGE GAPS; BLOCKED.
-
-Stop after this audit closure.
+Stop after this evidence-alignment closure.
