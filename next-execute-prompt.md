@@ -762,3 +762,278 @@ Completion report:
 20. working-tree status.
 
 Stop after this evidence-alignment closure.
+
+
+---
+
+# Computer Use Addendum — authoritative final validation gate
+
+This addendum supersedes the earlier instruction to stop after static evidence alignment.
+
+Claude now has Computer Use. Fred no longer needs to perform the remaining live smoke tests manually. Claude must drive the installed InterviewAssist app through the same production path Fred will use in the interview, save the observed results to Markdown, push them to origin/main, and then stop for independent review by ChatGPT.
+
+Do not rebuild, re-sign, reinstall, modify Swift/runtime/retrieval/audio code, change Keychain, change VAD, or change macOS privacy/security settings to force a PASS.
+
+## A. Live app preparation
+
+1. Finalise the pack/data corrections required earlier in this prompt.
+2. Import/replace the authoritative Prysmian pack.
+3. Fully quit the installed InterviewAssist app.
+4. Relaunch the existing /Applications/InterviewAssist.app.
+5. Using Computer Use, open the real Active Interview UI.
+6. Record the visible pack name, Ready/warning state, Questions count, Broad Questions count and follow-up count.
+7. Confirm the final active pack UUID/fingerprint from available app/log evidence.
+
+If an OS permission or Keychain prompt blocks an action, record the blocker. Do not alter system security settings merely to pass the test.
+
+## B. Use the real production interview path
+
+For live smoke testing, do not substitute a direct retriever call, parser test, static Markdown inspection, or an answer generated outside InterviewAssist.
+
+Use the real path:
+
+interviewer/system audio -> transcription -> completed interviewer turn -> Option+Space -> live overlay suggestion.
+
+Preferred deterministic method:
+- use macOS local speech synthesis such as say, or another already-available audio source, to speak the exact test question at about 170-180 wpm;
+- wait until the complete interviewer question is visibly committed before the normal test hotkey;
+- press the actual Option+Space hotkey using Computer Use;
+- inspect the actual overlay answer;
+- preserve natural pauses between questions.
+
+For the timing/race test only, intentionally press Option+Space early as described below.
+
+## C. Required live smoke battery
+
+Run every question below through the installed app.
+
+Core JD:
+1. How would you build a pipeline of cost-saving opportunities?
+2. How would you calculate warehouse productivity?
+3. How would you analyse transport cost per kilometre?
+4. Inventory days are high but service level is poor. How can both be true?
+5. You haven't worked in cable manufacturing before. Why does your experience transfer?
+6. Your latest title was National Procurement Officer. Why don't you want to stay purely in procurement?
+
+Forecasting and Excel advanced modelling:
+7. What forecasting experience do you have?
+8. Which forecast accuracy methodology did you use?
+9. What does advanced modelling in Excel mean to you?
+10. How would you build an advanced Excel model for supply chain?
+11. Tell me about the most complex Excel model you've built.
+12. How would you test an Excel model before management relied on it?
+
+Predictive modelling / what-if / network:
+13. What is predictive modelling?
+14. How would predictive modelling be used in supply chain?
+15. What data would you need for a predictive model?
+16. How would you know whether a predictive model is good?
+17. What's the difference between forecasting and predictive modelling?
+18. What is what-if analysis?
+19. What is network optimisation?
+20. How would you assess two warehouse locations?
+
+Other JD concept knowledge:
+21. What is a savings pipeline?
+22. How do you know a saving is realised?
+23. How would you measure warehouse productivity?
+24. What is DIO?
+25. How can inventory be high while service is poor?
+26. How would you approach a large operational dataset?
+27. Which KPIs would you use to manage a 3PL?
+28. What is Lean and how is it different from Six Sigma?
+
+Truth/HR regressions:
+29. Have you done predictive modelling?
+30. Tell me about the network optimisation project you've worked on.
+31. Have you used SAP directly?
+32. What are your salary expectations?
+33. Why did you leave Culligan?
+34. Was the redundancy related to your performance?
+35. What is your availability?
+36. When could you start?
+
+Resume evidence alignment:
+37. How long would the 147 item-code and 294 BOM update have taken manually?
+38. How many people did you manage at Phonix?
+39. You mention 30-plus outbound orders a day. What did that operation look like?
+40. How was the 96 percent inventory accuracy measured?
+41. Tell me about your earlier ERP test-automation background.
+42. What did you build with C# and NUnit?
+43. What did you use LoadRunner for?
+44. How many users did you train during the ERP transitions?
+45. What documentation or SOPs did you prepare?
+
+## D. Acceptance expectations for key areas
+
+Forecasting:
+- use verified 12-month and 12-week planning evidence;
+- forecast accuracy may describe actual-vs-forecast percentage review;
+- do not invent MAPE/WAPE/Bias methodology;
+- do not claim Fred chaired formal S&OP.
+
+Excel advanced modelling:
+- concept answer should explain inputs, assumptions, calculations, outputs, scenarios, auditability, reconciliation and validation;
+- experience answer should bridge to the verified 60+ SKU rolling model and verified XLOOKUP, SUMIFS/COUNTIFS, PivotTables and Power Query;
+- no personal VBA/macros/Solver/Power Pivot claim unless separately verified.
+
+Predictive modelling:
+- concept questions must provide useful professional knowledge, not only a gap statement;
+- general knowledge may mention time-series, regression, tree-based methods, holdout/test data, baseline/error/bias;
+- no invented Fred-owned ML/predictive project;
+- do not invent a categorical negative personal history merely because Matrix lacks a project.
+
+Network/warehouse location:
+- explain demand geography, transport cost, capacity, service target, inventory, facility cost and scenario comparison;
+- no invented Fred-led formal network-optimisation project.
+
+Salary:
+- no unconfirmed numeric figure.
+
+Culligan:
+- verified organisational restructure/redundancy fact only;
+- broader career direction may be used positively;
+- no pre-arranged exit story and no performance speculation.
+
+BOM automation:
+- current authoritative manual comparison is about three days, not one week.
+
+Phonix:
+- two warehouse staff;
+- 30+ outbound orders/day;
+- no invented extra temporary headcount.
+
+Inventory accuracy:
+- approximately 96% by value;
+- no invented claim that Fred personally improved it from an unknown starting percentage.
+
+UFIDA/Yonyou:
+- three-person test-automation team;
+- C#/NUnit and LoadRunner only as verified;
+- earlier testing background, not recent commercial software-engineering ownership.
+
+## E. Required live follow-up chains
+
+Run these as true consecutive interview turns, preserving parent context.
+
+Chain 1:
+Parent: Walk me through the AUD 36,000 saving.
+Follow-up: Who signed off on it?
+Follow-up: How did AUD 34 become AUD 29 per carton?
+
+Chain 2:
+Parent: Tell me about the duplicate serial-record problem during migration.
+Follow-up: Who performed the corrective re-migration?
+
+Chain 3:
+Parent: What KPIs would you use for this role?
+Follow-up: Which are leading indicators and which are lagging indicators?
+
+Chain 4:
+Parent: Why did you leave Culligan?
+Follow-up: Was it performance related?
+
+Chain 5:
+Parent: How would you investigate an expensive transport lane?
+Follow-up: What data would you ask the carrier for?
+
+Chain 6:
+Parent: How would you build a savings pipeline?
+Follow-up: How do you know the saving is realised?
+
+PASS requires the follow-up to retain the correct parent topic/story, with no event substitution and no invented actor.
+
+## F. Timing/race test
+
+Run these three questions twice:
+- What is predictive modelling?
+- How would you calculate warehouse productivity?
+- Why did you leave Culligan?
+
+Early pass: intentionally press Option+Space close to question completion.
+Normal pass: wait until the full transcript visibly settles, then press Option+Space.
+
+Record what transcript was visible at hotkey time, whether the full turn was assembled, and whether answer quality changed. Do not modify VAD/runtime code during this task.
+
+## G. Retry policy
+
+The first run is primary evidence.
+
+If transcription materially mishears a term, allow one controlled retry and record both attempts.
+
+If transcription is correct but retrieval/answer is wrong, record FAIL. Do not keep retrying until it passes.
+
+Classify a materially wrong transcript separately as TRANSCRIPTION FAIL.
+
+## H. Markdown evidence required
+
+Create and push:
+
+docs/PRYSMIAN_COMPUTER_USE_SMOKE_2026-09-24.md
+
+For every numbered live test record:
+- Test ID
+- exact spoken question
+- visible transcript
+- Option+Space timing
+- full observed live suggestion, verbatim where practical
+- answer word count
+- expected Q/B family if known
+- actual Q/B/route from logs if observable; otherwise write not observable
+- truth PASS/FAIL
+- coverage/usefulness PASS/FAIL
+- naturalness PASS/WARN/FAIL
+- length PASS/WARN/FAIL
+- notes
+
+For every follow-up chain record parent suggestion, follow-up transcript, follow-up suggestion and whether parent context was preserved.
+
+Also update:
+- docs/PRYSMIAN_FINAL_QUESTION_COVERAGE_2026-09-25.md
+- docs/PRYSMIAN_FINAL_PACK_INVENTORY_2026-09-25.md
+
+Add a JD Concept-Knowledge Coverage section covering at least Excel advanced modelling, predictive modelling, what-if analysis, network optimisation, savings pipeline, warehouse productivity, transport economics, DIO/service, large data, 3PL and Lean/Six Sigma.
+
+## I. Live PASS standard
+
+A live answer is PASS only if the actual InterviewAssist overlay:
+1. answers the exact spoken question;
+2. is useful enough that Fred would not stall;
+3. respects verified personal-evidence boundaries;
+4. does not convert general JD knowledge into claimed Fred history;
+5. preserves parent context for follow-ups;
+6. is reasonably speakable in a 30-minute panel.
+
+Severity:
+P0 = no answer/app unusable/severe runtime failure.
+P1 = fabricated personal experience, wrong verified fact, or wrong family causing unsafe answer.
+P2 = materially weak concept answer, follow-up continuity failure, defensive/meta wording or excessive length.
+P3 = cosmetic wording only.
+
+Do not modify runtime code during this execution even if a P0/P1 is found. Document the exact reproduction and let ChatGPT decide the next targeted action.
+
+## J. Final report and push
+
+The Computer Use Markdown report must finish with:
+- installed app/build identifier
+- active pack UUID
+- pack source fingerprint
+- visible Ready status
+- Q/B/follow-up counts
+- total live question tests
+- PASS/WARN/FAIL/TRANSCRIPTION FAIL totals
+- follow-up chains passed
+- timing/race result
+- P0/P1/P2/P3 totals
+- LIVE OVERLAY VERDICT: PASS / PASS WITH MANUAL CAUTIONS / FAIL
+
+Only use PASS when there is no unresolved P0/P1 and the JD concept questions provide enough usable information for Fred to answer without stalling.
+
+Commit and push all validation Markdown to origin/main. Do not begin unrelated work.
+
+Final status must separately report:
+PACK DATA / RETRIEVAL
+INSTALLED APP
+LIVE OVERLAY SMOKE
+
+After push, stop. ChatGPT will independently audit the Markdown evidence and decide the next step.
