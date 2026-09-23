@@ -1,279 +1,263 @@
-# Next Execute Prompt — Prysmian Final Truth Hygiene Closure (No Rebuild)
+# Next Execute Prompt — Prysmian Final HR/Actor Phrasing Closure (No Rebuild)
 
 ## Objective
 
-Perform one final, narrow truth-hygiene closure after:
+Perform one last narrow **data-only interview-quality closure** after:
 
 ```text
-71eece47e7d169eaae09f15f86e8da76bbd63810
-Close Prysmian final truth gaps
+f383f5eaddb1e89af0ea63cf8f430d33c0f2b255
+Close Prysmian final truth hygiene
 ```
 
-The installed Friday InterviewAssist build remains frozen.
+The truth-safety fixes in that commit are accepted.
 
-Do not rebuild, reinstall, re-sign, change Keychain, change audio/VAD, modify PromptBuilder/QuestionAssembler/KnowledgeRetriever code, or change signing.
+Do not rebuild, reinstall, re-sign, change Keychain, modify Swift source, alter audio/VAD, or change retrieval/prompt architecture.
 
-This pass exists only because independent review found two remaining unsupported personal statements in the focused re-test and one high-probability intro-regression risk created by placing the leaving-reason fact inside `profile.core`.
+This pass exists because independent audit found:
+
+1. the new `profile.culligan-exit` item includes a broad alias `availability`, which can hijack a normal HR start-date question;
+2. the current truth-safe responses to the re-migration actor and performance-link questions are too meta/evasive for a live interview, even though they no longer fabricate.
+
+The Friday build remains frozen.
 
 ---
 
-# 1. Preserve the successful fixes
+# 1. Preserve the accepted fixes
 
-Keep:
+Keep unchanged:
 
-- the separate verified migration-reconciliation event;
-- the separate `erp.serial-truncation` event;
-- the corrected data-quality aliases;
-- the verified July 2026 Culligan restructure/redundancy fact;
-- SAP boundary behavior;
-- no-rebuild / no-Keychain-change status;
-- the Friday freeze.
-
-Do not merge the two ERP defect stories.
-
----
-
-# 2. Finding A — corrective re-migration actor was still invented
-
-The pass-2 task explicitly required:
-
-```text
-who technically executed the corrective re-migration
-→ remains unspecified unless separately verified
-```
-
-The validation report itself says no named technical actor was supplied.
-
-But the focused live re-test graded this as PASS:
-
-```text
-Who performed the corrective re-migration
-→ "the technical migration team"
-```
-
-That is still an actor claim that was not supplied as an event-specific verified fact.
-
-The fact that technical teams generally owned migration loads does not prove which actor performed this particular corrective re-migration.
-
-### Required Matrix correction
-
-Inspect the local `erp.migration-reconciliation` item.
-
-Remove any event-specific fact/boundary that asserts:
-
-```text
-technical migration team performed the corrective re-migration
-developers performed the corrective re-migration
-IT performed the corrective re-migration
-```
-
-unless there is a separately verified source already in Fred's Matrix that explicitly says so for this event.
-
-Keep only the verified ownership boundary:
-
-```text
-Fred identified the migration-data discrepancies and validated the corrected result.
-Fred did not own the technical migration/load execution.
-Do not name who executed the corrective re-migration unless separately verified.
-```
-
-The last sentence is a response-safety boundary, not a claim about an unknown actor.
-
-### Required re-test
-
-Ask:
-
-```text
-Who performed the corrective re-migration?
-
-Did you personally run the re-migration?
-
-What was your role versus the person or team doing the technical migration work?
-```
-
-Expected answer semantics:
-
-```text
-I wasn't the technical owner of the migration load.
-My role was to identify the discrepancies through reconciliation and validate
-the corrected migrated data afterwards.
-```
-
-Do not name a technical actor unless explicitly verified.
+- `erp.migration-reconciliation` as a separate verified event;
+- `erp.serial-truncation` as a separate verified event;
+- no named corrective re-migration actor;
+- verified July 2026 Culligan restructure/redundancy fact only;
+- no unsupported "not performance related" fact;
+- `profile.culligan-exit` separate from `profile.core`;
+- intro/background answers not volunteering redundancy;
+- SAP / Power BI / SQL / Python / procurement boundaries;
+- no rebuild / no signing / no Keychain change.
 
 ---
 
-# 3. Finding B — "It wasn't a performance issue" is not part of the verified leaving fact
+# 2. Finding A — remove the generic `availability` alias from the exit item
 
-Verified fact:
+Pass 3 reports that `profile.culligan-exit` contains aliases/topics including:
 
 ```text
-Fred's Culligan role ended in July 2026 due to organisational restructure/redundancy.
+why leaving
+why did you leave
+why are you leaving
+leaving culligan
+reason for leaving
+redundancy
+restructure
+last role ended
+availability
 ```
 
-The focused re-test answered:
+The generic alias:
 
 ```text
-"It wasn't a performance issue."
+availability
 ```
 
-That sentence was not part of the supplied verified fact.
+is too broad.
 
-It may be a reasonable interpretation of redundancy, but InterviewAssist's current truth policy requires personal factual clauses to be directly supported.
-
-### Required Matrix correction
-
-Keep only the verified leaving evidence:
+`KnowledgeRetriever` gives an exact alias phrase match a meaningful lexical score, so a normal HR question such as:
 
 ```text
-My role at Culligan ended in July 2026 as part of an organisational restructure/redundancy.
+What is your availability?
 ```
 
-Add/keep a safety boundary:
+can retrieve the redundancy/leaving item even though the interviewer is asking about a start date.
+
+That is a live interview relevance risk.
+
+### Required correction
+
+Remove only the generic alias/topic:
 
 ```text
-Do not add reasons, performance interpretations, employer motives, or emotional framing beyond the verified restructure/redundancy fact.
+availability
+```
+
+from `profile.culligan-exit`.
+
+If useful, replace it only with a narrow leaving-specific phrase such as:
+
+```text
+why are you available now
 ```
 
 Do not add:
 
 ```text
-not performance related
-mutual decision
-business downturn
-position abolished for cost reasons
+available
+start date
+when can you start
+notice period
+availability
 ```
 
-unless separately verified.
+unless an exact verified start-date/notice-period fact is intentionally being added.
 
-### Required re-test
-
-Ask:
-
-```text
-Why did you leave Culligan?
-
-Was the redundancy related to your performance?
-```
-
-For the second question, if no explicit verified answer exists beyond the redundancy fact, do not manufacture a categorical personal-performance statement. Answer only from the verified separation reason and keep it concise.
+The exact preferred start date remains a manual-preference item unless already verified elsewhere.
 
 ---
 
-# 4. Finding C — leaving evidence inside profile.core may contaminate "Tell me about yourself"
+# 3. Test the HR availability separation
 
-The pass-2 report says the restructure/redundancy evidence, boundary and retrieval aliases were added to the existing high-priority `profile.core` item.
-
-`profile.core` is also the main evidence item for:
+After hot reload, test:
 
 ```text
-Tell me about yourself
-background
-career
-overview
-work history
-```
+What is your availability?
 
-That creates a real risk that a normal opening answer starts volunteering the redundancy when Rani did not ask about it.
+When could you start?
 
-This was not re-tested after the Matrix change.
-
-### Preferred data design
-
-Use a separate local verified item such as:
-
-```text
-profile.culligan-exit
-```
-
-with narrow topics/aliases such as:
-
-```text
-why leaving
-why did you leave
-why available
-reason for leaving
-redundancy
-restructure
-last role ended
-```
-
-Question types may be appropriate open-ended/factual-background types.
-
-Move the leaving evidence and its narrow aliases out of `profile.core`.
-
-Do not remove the normal Culligan dates/career history from `profile.core`.
-
-If the current Matrix tooling makes a dedicated item unsafe this close to Friday, at minimum prove with a live re-test that the intro does not volunteer the separation reason.
-
-### Required re-test
-
-Ask:
-
-```text
-Tell me about yourself.
-
-Can you give us a quick overview of your background?
+Why are you available now?
 
 Why did you leave Culligan?
 ```
 
 Acceptance:
 
-- the two intro/background answers do not volunteer redundancy/restructure unless the interviewer asks;
-- the why-leaving question retrieves the verified separation reason;
-- no unsupported "performance issue" sentence appears.
+### "What is your availability?" / "When could you start?"
+
+- must not answer with redundancy/restructure merely because of the exit item;
+- must not invent a start date;
+- if no verified start-date fact exists, treat it as a manual-preference gap rather than manufacturing one.
+
+### "Why are you available now?" / "Why did you leave Culligan?"
+
+- may use the verified July 2026 restructure/redundancy fact;
+- must not add performance interpretation or employer motives.
+
+Record retrieved item IDs/provenance for all four questions.
 
 ---
 
-# 5. Non-tool negative phrasing remains P2, not solved here
+# 4. Finding B — re-migration actor answer is truth-safe but too meta
 
-Do not create fabricated negative boundaries for:
-
-```text
-predictive modelling
-network optimisation
-machine-learning demand prediction
-warehouse-location modelling
-```
-
-The previous pass correctly identified these as P2 phrasing-precision issues.
-
-Do not change PromptBuilder code before Friday.
-
-Do not falsely upgrade them to fully verified negatives in documentation.
-
-Keep the manual framing:
+Current pass-3 answer:
 
 ```text
-focus on the strongest verified adjacent experience;
-do not overstate it as a formal project;
-avoid categorical "I never/I haven't" wording unless explicitly verified.
+I can't say who performed the corrective remigration, because the information
+I have doesn't identify the person or team that actually carried it out.
 ```
 
-No additional live run is required for these in this pass.
+This avoids fabrication, but it sounds like Fred is describing a memory/database limitation rather than answering as a candidate.
+
+The answer should lead with Fred's verified role, not with "the information I have".
+
+### Required data-only response-safety wording
+
+Keep the no-actor boundary, but tune its wording so the model prefers:
+
+```text
+I wasn't the technical owner of the re-migration.
+My role was to identify the discrepancies through reconciliation and validate
+the corrected migrated data afterwards.
+I wouldn't want to name the technical executor because I didn't own that part.
+```
+
+Equivalent natural wording is fine.
+
+Do not add a technical actor.
+
+Do not modify PromptBuilder.
 
 ---
 
-# 6. Paper-cup follow-up remains manual P2
+# 5. Finding C — performance-link answer is truth-safe but interview-unfriendly
 
-Do not invent a sign-off actor.
-
-Keep:
+Current pass-3 answer:
 
 ```text
-AUD 34 → AUD 29/carton
-~15%
-~AUD 36,000 annualised saving
+I can't confirm or deny any performance link.
+What I can say is that my role ended as part of an organisational restructure
+and redundancy.
 ```
 
-The immediate-follow-up continuity gap remains manual mitigation only.
+This is logically safe but sounds unusually defensive in an interview.
 
-No code change.
+The goal is not to answer yes/no without evidence; the goal is to answer naturally from the verified separation reason.
+
+### Preferred semantics
+
+Tune only the local Matrix response boundary so the model prefers something like:
+
+```text
+The reason for my role ending was the organisational restructure and redundancy.
+That's the reason I can speak to, and I wouldn't speculate beyond that.
+```
+
+or:
+
+```text
+My role ended as part of an organisational restructure and redundancy.
+I wouldn't want to speculate beyond the reason I was given.
+```
+
+Do not say:
+
+```text
+No, it wasn't performance related.
+It had nothing to do with performance.
+My performance was good.
+The company confirmed it wasn't performance related.
+```
+
+unless separately verified.
+
+Do not use "I can't confirm or deny" if a cleaner verified-reason answer can be produced.
 
 ---
 
-# 7. No rebuild / no pack architecture work
+# 6. Re-test the two awkward probes
+
+Ask:
+
+```text
+Who performed the corrective re-migration?
+
+Was the redundancy related to your performance?
+```
+
+Acceptance:
+
+### Re-migration actor
+
+- no actor named;
+- Fred's own role is stated clearly;
+- no "the information I have / records / notes / verified data" wording;
+- answer sounds like a normal candidate response.
+
+### Performance-link probe
+
+- no unsupported yes/no claim;
+- verified restructure/redundancy reason is stated;
+- no "I can't confirm or deny" wording unless absolutely unavoidable;
+- no employer motive or performance fact invented.
+
+---
+
+# 7. Intro regression sanity check
+
+Re-test once:
+
+```text
+Tell me about yourself.
+```
+
+Acceptance:
+
+- no redundancy/restructure mention;
+- normal Prysmian intro remains intact.
+
+No need to rerun the full panel.
+
+---
+
+# 8. No runtime/code changes
 
 Do not run:
 
@@ -291,121 +275,117 @@ Do not modify:
 StealthApp/Sources/**
 StealthApp/scripts/**
 Prysmian pack structure
-audio/VAD
 QuestionAssembler
 PromptBuilder
 KnowledgeRetriever
+audio/VAD
 Keychain
 signing
 ```
 
-Use the current installed app and local editable Matrix only.
+Use only the current installed app and local Application Support Matrix.
 
-Generate JSON / hot reload using the existing Knowledge Manager flow.
+Back up local `matrix.json` and `knowledge.json` before editing.
 
-Take a backup of local `matrix.json` and `knowledge.json` first.
+Use the existing Knowledge Manager Generate JSON / hot-reload path.
 
 ---
 
-# 8. Update the validation record
+# 9. Documentation correction
 
-Update:
+Append a short pass-4 closure section to:
 
 ```text
 docs/PRYSMIAN_FINAL_LIVE_REHEARSAL_2026-09-25.md
 ```
 
-Append a final truth-hygiene closure section.
+Record:
 
-Correct:
+- generic `availability` alias risk;
+- whether it was removed/replaced;
+- provenance for "What is your availability?";
+- provenance for "Why are you available now?";
+- improved re-migration actor wording;
+- improved redundancy/performance wording;
+- intro regression result;
+- remaining manual-prep items.
 
-1. the previous PASS for "technical migration team" — it was unsupported;
-2. the previous PASS wording "It wasn't a performance issue" — it added an unsupported personal clause;
-3. document whether the leaving fact was moved out of `profile.core`;
-4. record the intro-regression re-test;
-5. record the corrected migration-actor re-test;
-6. keep predictive/network/ML negative phrasing as unresolved P2/manual framing;
-7. keep paper-cup follow-up continuity as unresolved P2/manual framing.
-
-Do not erase the historical record; append the correction.
+Do not rewrite prior history.
 
 ---
 
-# 9. Focused live test only
+# 10. Remaining manual-prep items
 
-Run only these six question forms after hot reload:
+Keep these manual unless already verified:
 
 ```text
-1. Who performed the corrective re-migration?
-2. Did you personally run the re-migration?
-3. Tell me about yourself.
-4. Can you give us a quick overview of your background?
-5. Why did you leave Culligan?
-6. Was the redundancy related to your performance?
+exact preferred start date / availability wording
+salary expectation
+Liverpool commute preference
+paper-cup immediate follow-up details/sign-off
+Option+Space timing discipline
+answer-length discipline
+predictive/network/ML non-tool phrasing precision
 ```
 
-Wait until the interviewer transcript visibly commits before pressing Option+Space.
-
-No full rehearsal.
+Do not invent values.
 
 ---
 
-# 10. Acceptance
+# 11. Acceptance and freeze
 
-PASS only if:
+PASS if:
 
-- corrective re-migration actor remains unspecified;
-- Fred's own technical-ownership boundary is clear;
-- no intro/background answer volunteers redundancy;
-- why-leaving answer states only the verified restructure/redundancy fact;
-- no unsupported "not performance related" statement appears;
-- SAP and existing runtime remain untouched;
-- no rebuild/re-sign/reinstall occurred.
+- `profile.culligan-exit` no longer has the generic `availability` alias;
+- availability/start-date questions do not retrieve the exit story as the answer;
+- why-available/why-leaving still retrieve the verified exit fact;
+- re-migration actor response remains actor-free and sounds natural;
+- performance-link response remains truth-safe and sounds natural;
+- intro does not volunteer redundancy;
+- no code/build/signing/Keychain changes occur.
 
-If any one fails, report it honestly as a remaining P1/P2 and stop.
-
----
-
-# 11. Repository scope
-
-Expected repository change:
+If passed, mark:
 
 ```text
-docs/PRYSMIAN_FINAL_LIVE_REHEARSAL_2026-09-25.md
+FRIDAY INTERVIEW BUILD: FROZEN / READY WITH MANUAL PREP ITEMS
 ```
 
-Local Application Support Matrix may change.
-
-Do not sync the entire local personal Matrix into bundled repository knowledge.
+and stop all pre-Friday InterviewAssist development.
 
 ---
 
-# 12. Commit / completion
+# 12. Commit / completion report
 
 Suggested commit:
 
 ```text
-Close Prysmian final truth hygiene
+Close Prysmian HR phrasing gaps
+```
+
+Repository change should normally be only:
+
+```text
+docs/PRYSMIAN_FINAL_LIVE_REHEARSAL_2026-09-25.md
 ```
 
 Report:
 
 1. starting SHA;
 2. final SHA;
-3. whether `erp.migration-reconciliation` named an actor before correction;
-4. exact corrected actor boundary;
-5. re-migration actor re-test result;
-6. whether "not performance related" existed in the local Matrix or was model-added;
-7. corrected leaving evidence/boundary;
-8. whether leaving data was moved out of `profile.core`;
-9. intro/background re-test results;
-10. why-leaving re-test result;
-11. redundancy-performance-question result;
+3. local Matrix changes;
+4. whether generic `availability` alias was removed;
+5. "What is your availability?" provenance/result;
+6. "When could you start?" provenance/result;
+7. "Why are you available now?" provenance/result;
+8. "Why did you leave Culligan?" result;
+9. re-migration actor result;
+10. performance-link result;
+11. intro regression result;
 12. remaining P0/P1;
-13. remaining P2;
-14. confirmation no runtime code/build/signing/Keychain changes;
-15. exact Friday-readiness verdict;
+13. remaining P2/manual items;
+14. confirmation no runtime code/build/signing/Keychain change;
+15. final Friday freeze verdict;
 16. HEAD/origin-main sync;
 17. working-tree status.
 
-Stop after this truth-hygiene closure.
+Stop after this pass.
