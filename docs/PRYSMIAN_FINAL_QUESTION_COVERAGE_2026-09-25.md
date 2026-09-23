@@ -584,3 +584,21 @@ INSTALLED APP:         LOADED / READY
 LIVE OVERLAY SMOKE:    targeted retest 14/14 PASS, chains A/B PASS, timing characterised
 READY WITH SPECIFIC MANUAL CAUTIONS
 ```
+
+
+---
+
+# Final Truth-Store Closure — 2026-09-24
+
+Full evidence: `docs/PRYSMIAN_COMPUTER_USE_SMOKE_2026-09-24.md` § "Final Truth-Store Closure — 2026-09-24". Data-only; no Swift/runtime/build/signing/Keychain change.
+
+| Item | Result |
+|---|---|
+| Pre-edit local Matrix conflicts | `3FA98CE3…` (Phonix: "two permanent … and one temporary worker"), `AB2ED888…` ("full week"), `97A2883E…` ("one week") |
+| Corrections (production MatrixStore generate) | Phonix = "two warehouse staff"; BOM = "three days"; matrix.json (228 facts) and knowledge.json (28 items) consistent, 0 conflicting tokens, KnowledgeStore hot-reloaded |
+| Repo baseline | `Matrix.md` Story 2 + `knowledge.json` `warehouse.resource-allocation`: third casual worker removed (BOM already 'three days'); validated with production KnowledgeStore/MatrixCompiler |
+| Q20 aliases | `Kalligan` ×2 and `Why did your role at Culligan end?` → Q20; 552-probe regression 0 owner changes; new fingerprint `4f89f08df25649042c0da2c87d57e3fce19ffdc8e6dcfaa8081bfb4c2651877c`, 47 / 28 / 97, Ready |
+| Fallback proof | Production Retriever + PromptBuilder: outgoing prompt had `temporary/permanent` and `one/full week` before; none after; live fallback answers: two warehouse staff ×2, roughly three days |
+| Live regression | 7/8 PASS; L5 ("your role at Culligan end") mis-transcribed twice ("roll a callaghan / Caligan") → weak fallback wording (P2) |
+| Timing rule | press ⌥Space when the completed Them transcript appears; if nothing, press again; not at the last word |
+| Verdict | **READY WITH SPECIFIC MANUAL CAUTIONS** |

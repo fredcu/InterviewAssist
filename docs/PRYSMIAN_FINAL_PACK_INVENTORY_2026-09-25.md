@@ -11,7 +11,8 @@ what each answer actually says).
 
 ```text
 Source file: Prysmian_InterviewAssist_CURRENT_TEMPLATE_2026-09-25.md (iCloud JOBS/)
-Source SHA-256 / sourceFingerprint: b96cec3e251c025a4ecc7572ddc454941ca8692776469cc8a325e58786fb8efe   (live-smoke closure, 2026-09-24)
+Source SHA-256 / sourceFingerprint: 4f89f08df25649042c0da2c87d57e3fce19ffdc8e6dcfaa8081bfb4c2651877c   (truth-store closure, 2026-09-24)
+Previous fingerprint (live-smoke closure): b96cec3e251c025a4ecc7572ddc454941ca8692776469cc8a325e58786fb8efe
 Previous fingerprint (pass 7):      d32aa948be4fcfcd3147d713aa14a02e7c43b710655f6278bc992ab0fc24a4a9
 Previous fingerprint (pass 6):      340569708de97d98f7603cfdc193112846de491c9108265c7be0e7e9720a8c5e
 Active pack UUID (Application Support InterviewPacks/): B06EFB8D-ACAF-415B-8C78-39237D12EF05
@@ -53,7 +54,7 @@ only in the resume.
 
 errors: 0 warnings: 0
 Q/B/F: 47 28 97
-fingerprint: b96cec3e251c025a4ecc7572ddc454941ca8692776469cc8a325e58786fb8efe
+fingerprint: 4f89f08df25649042c0da2c87d57e3fce19ffdc8e6dcfaa8081bfb4c2651877c
 ## Questions
 
 | ID | Canonical question | Possible phrasings | Follow-ups | Answer words | Evidence/boundary tag |
@@ -77,7 +78,7 @@ fingerprint: b96cec3e251c025a4ecc7572ddc454941ca8692776469cc8a325e58786fb8efe
 | Q17 | How do you communicate analytical findings to operational stakeholders? | How do you influence people who are not data specialists?; How do you turn analysis into action?; Tell me about stakeholder management.; Tell me about a time you explained complex data to a non-technical person. | Q17.F01 (What if the stakeholder disagrees with your analysis?, 45w); Q17.F02 (How do you present bad news?, 38w) | 125 | Management exception reporting.; Monthly cross-functional forecast review.; Warehouse, Finance, Sales, Service, suppliers and freight-provider coordination.; ERP UAT/training and SOPs. |
 | Q18 | Tell me about a time you had to manage multiple priorities. | How do you prioritise competing work?; Tell us about working under pressure.; How do you handle urgent operational issues while maintaining regular reporting?; How do you prioritise your work?; Tell me about a time you managed competing priorities. | Q18.F01 (How do you avoid missing routine tasks when urgent work appears?, 31w); Q18.F02 (What if two priorities are both critical?, 38w) | 122 | Procurement + 20–30 open POs + ~40 POs/month + review of ~80 state-generated POs/month.; Forecast/projection work, freight, warehouse issues and ERP support running in parallel. |
 | Q19 | Your latest title was National Procurement Officer — why do you want a role in broader supply-chain analytics rather than staying purely in procurement? | Why don't you want to stay purely in procurement?; Are you trying to leave procurement?; How does your procurement experience help this role?; Why move back toward broader supply chain? | Q19.F01 (Are you trying to leave procurement because you didn't enjoy it?, 45w); Q19.F02 (How does procurement experience help you in a supply-chain analyst role?, 50w) | 122 | Procurement built on top of inventory, planning, warehouse and systems experience.; Confirmed career-direction preference toward broad end-to-end supply chain. |
-| Q20 | Why did you leave Culligan? | What happened in your last role?; Why are you looking for a new role now? | Q20.F01 (Was the redundancy related to your performance?, 25w); Q20.F02 (How has the redundancy affected how you're approaching this search?, 31w) | 72 | Verified July 2026 organisational restructure/redundancy.; Broader-than-procurement career-direction bridge. |
+| Q20 | Why did you leave Culligan? | What happened in your last role?; Why are you looking for a new role now?; Why did you leave Kalligan?; Why did your role at Kalligan end?; Why did your role at Culligan end? | Q20.F01 (Was the redundancy related to your performance?, 25w); Q20.F02 (How has the redundancy affected how you're approaching this search?, 31w) | 72 | Verified July 2026 organisational restructure/redundancy.; Broader-than-procurement career-direction bridge. |
 | Q21 | You haven't worked in cable manufacturing before — how would your experience transfer, and what would you need to learn first? | How would you adapt from water or beverage equipment to an industrial cable business?; What do you think will be different about cable distribution?; How would you learn the product, unit-of-measure and handling characteristics quickly? | Q21.F01 (What do you think is the biggest risk of being new to this industry?, 56w); Q21.F02 (How would you validate that you're using the right operational assumptions in an unfamiliar industry?, 43w) | 140 | Supply-chain fundamentals (inventory, warehouse, freight, ERP) transfer across products.; No cable-manufacturing experience claimed. |
 | Q22 | What is the largest or most complex dataset you've worked with, and how would you approach a year of warehouse, freight and inventory data on day one? | If I gave you 12 months of warehouse, freight and inventory data tomorrow, what would you do first?; How do you decide the right level of granularity — order, order line, shipment, SKU, warehouse or day?; How do you deal with duplicates, missing values or inconsistent master data?; How would you approach a large operational dataset?; How would you approach a large dataset?; How do you find duplicate or missing records? | Q22.F01 (How do you know an extract reconciles back to the ERP?, 48w); Q22.F02 (Have you ever produced an analysis that initially looked wrong because the underlying data was wrong?, 52w) | 143 | Multi-table Pronto Xi extracts via SQL/ODBC.; Migration reconciliation experience with data that looked complete but wasn't. |
 | Q23 | How do you combine data from warehouse, transport and customer-service systems, and how do you validate that operational data is reliable? | How would you combine warehouse transactions, freight invoices and customer-service data?; What do you do if ERP or WMS data doesn't match physical stock?; What if Finance's freight number doesn't match operational shipment data?; How do you reconcile data from ERP, WMS, TMS and 3PL systems? | Q23.F01 (How would you reconcile ERP, WMS, transport and 3PL data together?, 55w); Q23.F02 (Can you give a specific example of a data problem you uncovered?, 51w) | 145 | Stocktake P0 incident and post-fix reconciliation.; Freight invoice review experience. |
@@ -175,3 +176,19 @@ text (row generator validated byte-for-byte against the 61 unchanged rows); all 
 Final counts: 47 Questions / 28 Broad Questions / 97 follow-ups; parser 0 errors / 0 warnings; active pack
 `B06EFB8D-ACAF-415B-8C78-39237D12EF05`; fingerprint `b96cec3e251c025a4ecc7572ddc454941ca8692776469cc8a325e58786fb8efe`.
 Known limitation: bare `What is advanced modeling in Excel?` is not routable without breaking Q35's `How advanced is your Excel?` (smoke doc L1).
+
+---
+
+# Final Truth-Store Closure — 2026-09-24
+
+Only change to the pack tables above: Q20 phrasings gained `Why did you leave Kalligan?`, `Why did your role at Kalligan end?` and `Why did your role at Culligan end?` (fingerprint `4f89f08df25649042c0da2c87d57e3fce19ffdc8e6dcfaa8081bfb4c2651877c`; 47 / 28 / 97; 552-probe ownership regression, 0 owner changes). Source-of-truth changes were outside the pack: installed `matrix.json`/`knowledge.json` facts `3FA98CE3…` (Phonix = two warehouse staff), `AB2ED888…` and `97A2883E…` (BOM manual estimate = three days) corrected via the production MatrixStore; repo baseline `Matrix.md` / `knowledge.json` Phonix short-staffed story no longer carries a third casual worker.
+
+## Evidence-tag audit (final)
+
+| Tag | Result |
+|---|---|
+| Q16 manual-duration estimate | pack, installed Matrix, installed knowledge.json and repo baseline all 'about three days' |
+| Q40 staff count | pack, installed Matrix, installed knowledge.json and repo baseline all 'two warehouse staff'; no temporary/casual headcount anywhere |
+| Q34 / Q47 / Q07 / Q39 | unchanged from the live-smoke closure |
+
+Full evidence: `docs/PRYSMIAN_COMPUTER_USE_SMOKE_2026-09-24.md` § "Final Truth-Store Closure — 2026-09-24".

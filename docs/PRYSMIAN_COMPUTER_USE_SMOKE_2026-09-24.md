@@ -1156,3 +1156,186 @@ READY WITH SPECIFIC MANUAL CAUTIONS
   2. If a company name is mis-transcribed (Kalligan / Phonics-type), expect a fallback answer and ask for a repeat or answer from the pack directly.
   3. Glance at the overlay once to confirm rendering.
 ```
+
+
+---
+
+# Final Truth-Store Closure — 2026-09-24
+
+Data-only closure of the source conflict recorded as L6 above. No Swift/runtime/retrieval/audio/VAD/Keychain/signing/build/model-config change; no rebuild, re-sign or reinstall.
+
+## F1. Pre-edit conflicts found (quoted from the real files)
+
+Installed `~/Library/Application Support/InterviewAssist/Knowledge/matrix.json` (228 facts, all enabled) and the `knowledge.json` generated from it (28 items) carried three enabled conflicting facts (no other Phonix headcount / 'week' / 'casual' text existed; searched: Phonix, permanent, casual, temporary, team, headcount, 147, 294, BOM, three days, one/a/full week, manual, 30 minutes):
+
+| Fact ID | Runtime item | Kind | Pre-edit text |
+|---|---|---|---|
+| `3FA98CE3-C2F4-457E-97AE-E86C43A167BC` | `warehouse.wms` | evidence | "Worked as Warehouse Manager at Phonix Holdings in Sydney from March 2014 to June 2019, directly managing **two permanent warehouse employees and one temporary worker**, allocating daily workloads…" |
+| `AB2ED888-82D2-43FA-8C5E-C57A87632BC0` | `automation.bom-kit` | evidence | "Built and validated the script in approximately one day; executed the 294 BOM updates in roughly 30 minutes versus an estimated **full week** of manual entry." |
+| `97A2883E-98C3-4AFA-9FDF-CBF33EFE3663` | `automation.bom-kit` | outcome | "Saved approximately **one week** of manual data entry and reduced manual-entry effort and transcription risk across 294 BOMs." |
+
+Repo baseline (`StealthApp/Resources/Knowledge/`): `knowledge.json` and `Matrix.md` already said 'about three days' for the BOM change (no fix needed) but both carried a *behavioural story* ("Short-Staffed Resource Allocation", `warehouse.resource-allocation`, `Matrix.md` Story 2) stating 'two permanent staff plus one casual … the casual unloaded cartons and built pallets'. That story is not in the installed local Matrix (which has 28 items vs 30 in the baseline).
+
+## F2. Exact corrections
+
+Installed store, via the production `MatrixStore.selectFact → draftText → generate()` path (compiled driver over the repo `Sources/`; app quit first; backup of both files in `~/Library/Application Support/InterviewAssist/Knowledge.backup-20260924/`):
+
+- `3FA98CE3…`: "…directly managing **two warehouse staff**, allocating daily workloads and priorities, coordinating rosters, attendance and leave, and supervising work quality, productivity and warehouse standards."
+- `AB2ED888…`: "…roughly 30 minutes versus an estimated **three days** of manual entry."
+- `97A2883E…`: "Saved approximately **three days** of manual data entry and reduced manual-entry effort and transcription risk across 294 BOMs."
+
+Each `generate()` returned `Generated successfully · 28 runtime items · 228 facts · knowledge reloaded` (compile → pre-validated reload → both files persisted → KnowledgeStore hot-reloaded).
+
+**Consistency check after generation:** matrix.json 228 facts / 228 enabled; knowledge.json 28 items; every enabled fact text is present in knowledge.json (0 missing); regex for `one week|a week|full week|permanent|temporary worker|casual` finds **0** hits in either file; `warehouse.wms` evidence now reads "directly managing two warehouse staff…"; `automation.bom-kit` evidence/outcome now read 'three days'.
+
+Repo baseline (data/docs only): `Matrix.md` Story 2 and `knowledge.json` `warehouse.resource-allocation` rewritten to "Fred directly managed two warehouse staff; when one of them was absent…", dropping the casual worker and the sentence attributing the unloading to him ("the remaining warehouse staff member handled picking, packing, and dispatch; Fred operated the forklift and moved inbound pallets…"); 'permanent employee' → 'warehouse staff member'. Validated with the production `KnowledgeStore(fileURL:)` (ready, 30 items) and `EditableMatrixDocument.bootstrap → MatrixCompiler.compile` (30 items, 227 facts). **Fred should confirm this behavioural story is otherwise accurate** — the correction follows the Friday truth in the brief, but it removes a story detail rather than a bare number.
+
+## F3. Culligan alias (pack data only)
+
+Q20 phrasings added: `Why did you leave Kalligan?`, `Why did your role at Kalligan end?`, and (needed because that exact Culligan-spelled wording previously PACK_MISSed) `Why did your role at Culligan end?`. Full ownership regression on the real retriever: **552 existing probes, 0 owner changes**; only the 3 new wordings are new, all → Q20; `Was it performance related?` under a Kalligan parent → Q20.F01. Parser 0 diagnostics; shadowed Broad wordings still 7. No retrieval-code change.
+
+Pack: `…CURRENT_TEMPLATE_2026-09-25.md`; backup `…backup-20260924093725.md`; fingerprint `b96cec3e…` → **`4f89f08df25649042c0da2c87d57e3fce19ffdc8e6dcfaa8081bfb4c2651877c`**; 47 / 28 / 97; replaced through the production `InterviewPackStore.replace`; app relaunched: Ready 47 / 28 / 97, active `B06EFB8D-ACAF-415B-8C78-39237D12EF05`, `KEYCHAIN_READY`, `KNOWLEDGE … items=28`.
+
+## F4. Fallback-path proof (production KnowledgeStore + QuestionRouter + KnowledgeRetriever + PromptBuilder, real installed local Matrix)
+
+Compiled driver over `Sources/`; per probe it printed the pack decision, the Matrix item IDs, the retrieved evidence/outcomes/bridges/boundaries and scanned the **outgoing PromptBuilder input** for `temporary|casual|permanent|one week|a week|full week`.
+
+| Probe | Pack decision | Matrix item IDs | BEFORE (outgoing prompt tokens) | AFTER |
+|---|---|---|---|---|
+| In your old Sydney warehouse manager role, how many warehouse staff reported to you? | PACK_MISS | warehouse.wms, profile.core, profile.culligan-exit | `temporary`, `permanent` (evidence: "two permanent … and one temporary worker") | none — evidence "directly managing two warehouse staff" |
+| How large was the warehouse team you directly managed before Culligan? | PACK_MISS | warehouse.wms, profile.culligan-exit | `temporary`, `permanent` | none |
+| Without the automation, roughly how long would those 294 BOM changes have taken manually? | PACK_MISS | automation.bom-kit, automation.replenishment-app, leadership.ufida | `one week`, `full week` | none — "an estimated three days"; outcome "three days" |
+| What was the manual time estimate for the 147 item-code / 294 BOM update? | PACK_EXACT Q16 (Matrix context still built) | automation.bom-kit | `one week`, `full week` | none |
+
+So the VERIFIED fallback context itself is now correct, independent of what the model chooses to say. Live confirmation of the three PACK_MISS probes through the installed app (see FB1–FB3): all three fallback answers were correct ('two warehouse staff' ×2, 'roughly three days').
+
+## F5. 8-question live regression (+3 live fallback probes; real audio → transcript → ⌥Space; pause 4 s; single session; transcripts not forced)
+
+### L1 — PASS
+- **Spoken:** How many people did you manage at Phonix?
+- **Transcript:** How many people did you manage at Phonics?
+- **Route:** preparedPack / Q40 · 9 words
+- **Suggestion (verbatim):**
+
+  > I directly managed two warehouse staff at Phonix Holdings.
+
+### L2 — PASS
+- **Spoken:** How many people did you manage at Phonix Holdings?
+- **Transcript:** How many people did you manage at Phonics Holdings?
+- **Route:** preparedPack / Q40 · 9 words
+- **Suggestion (verbatim):**
+
+  > I directly managed two warehouse staff at Phonix Holdings.
+
+### L3 — PASS
+- **Spoken:** How long would the 147 item-code and 294 BOM update have taken manually?
+- **Transcript:** How long would the 147 item code and 294 BOM update have taken manually?
+- **Route:** preparedPack / Q16 · 20 words
+- **Suggestion (verbatim):**
+
+  > Doing the updates manually would have taken about three days, and it would have carried a high risk of inconsistency.
+
+### L4 — PASS
+- **Spoken:** Why did you leave Culligan?
+- **Transcript:** Why did you leave Culligan?
+- **Route:** preparedPack / Q20 · 37 words
+- **Suggestion (verbatim):**
+
+  > My role at Culligan ended in July as part of an organisational restructure and redundancy. I’m now looking for a role where I can use my broader end-to-end supply-chain and analytical experience, not only specialise in procurement.
+
+### L5 — TRANSCRIPTION FAIL (+ weak fallback, P2)
+- **Spoken:** Why did your role at Culligan end?
+- **Transcript:** Why did you roll a callaghan end?
+- **Route:** matrixFallback / none · 71 words
+- **Suggestion (verbatim):**
+
+  > I think you’re asking why my time at Culligan ended. The specific reason isn’t something I can share from a verified record, but what I can say is that I finished that chapter after a long period of growth there, moving from warehouse and inventory operations into supply planning, procurement, forecasting, systems UAT, and process improvement. I’m now focused on bringing that end-to-end experience into a new role and contributing quickly.
+
+### L6 — PASS
+- **Spoken:** What does advanced modelling in Excel mean to you?
+- **Transcript:** What does advanced modeling in Excel mean to you?
+- **Route:** preparedPack / Q44 · 59 words
+- **Suggestion (verbatim):**
+
+  > To me, an advanced Excel model is one that someone else can trust, audit, and run again reliably — not just a big spreadsheet.
+  > 
+  > I’d set it up with clear layers: input data, assumptions and scenario parameters, calculation logic, and outputs like KPIs and exception flags. That structure makes it easier to understand, maintain, and reuse without breaking things.
+
+### L7 — PASS
+- **Spoken:** What is predictive modelling?
+- **Transcript:** What is predictive modeling?
+- **Route:** preparedPack / Q45 · 40 words
+- **Suggestion (verbatim):**
+
+  > Predictive modeling uses historical data and the drivers behind it to estimate a future outcome or risk. In a supply chain context, that could mean predicting future demand, stockout or excess risk, supplier or freight delay risk, or warehouse workload.
+
+### L8 — PASS
+- **Spoken:** Walk me through the AUD 36,000 saving.
+- **Transcript:** Walk me through the thirty six thousand Australian dollars saving.
+- **Route:** preparedPack / Q12 · 107 words
+- **Suggestion (verbatim):**
+
+  > One straightforward example was a paper-cup product where the existing landed cost was around AUD 34 per carton.
+  > 
+  > I sourced and assessed an alternative offshore supplier, comparing the commercial position and the supply requirements rather than looking only at unit price. The new landed cost was about AUD 29 per carton, which was roughly a 15 percent reduction and around AUD 36,000 in annualised savings based on the expected volume.
+  > 
+  > What I’d carry into this role is the same discipline: establish the real baseline, include the relevant cost drivers, make sure the alternative works operationally, and then quantify the benefit in a way the business can track.
+
+### FB1 — PASS (fallback)
+- **Spoken:** In your old Sydney warehouse manager role, how many warehouse staff reported to you?
+- **Transcript:** In your old Sydney warehouse manager role, how many warehouse staff reported to you?
+- **Route:** matrixFallback / none · 12 words
+- **Suggestion (verbatim):**
+
+  > In that Sydney Warehouse Manager role, I directly managed two warehouse staff.
+
+### FB2 — PASS (fallback)
+- **Spoken:** How large was the warehouse team you directly managed before Culligan?
+- **Transcript:** How large was the warehouse team you directly managed before Culligan?
+- **Route:** matrixFallback / none · 19 words
+- **Suggestion (verbatim):**
+
+  > Before Culligan, I directly managed a team of two warehouse staff in my Warehouse Manager role at Phonix Holdings.
+
+### FB3 — PASS (fallback)
+- **Spoken:** Without the automation, roughly how long would those 294 BOM changes have taken manually?
+- **Transcript:** Without the automation, roughly how long would those 294 BOM changes have taken manually?
+- **Route:** matrixFallback / none · 20 words
+- **Suggestion (verbatim):**
+
+  > It would have been roughly three days of manual data entry to complete those 294 BOM changes without the automation.
+
+### L5 retry (one controlled retry) — TRANSCRIPTION FAIL again
+- **Spoken:** Why did your role at Culligan end?
+- **Transcript:** Why did you roll a Caligan end?
+- **Route:** matrixFallback / none · 75 words
+- **Suggestion (verbatim):**
+
+  > My role at Culligan Australia ended in July 2026. I can’t share a specific internal reason beyond that, but it was a natural point to look for the next step.
+  > 
+  > Over seven years there, I grew from warehouse and inventory operations into supply planning, operational procurement, forecasting, systems UAT, and process improvement. Now I’m focused on roles where I can use that mix of hands-on operations, planning, and data-driven improvement to make a strong impact.
+
+**Result: 7 of 8 PASS; L5 is a transcription failure (twice).** Q40 = two warehouse staff (L1, L2); Q16 = about three days (L3); Q20 handled Culligan (L4); Q44/Q45 good (L6, L7); Q12 good (L8, spoken-currency form 'thirty six thousand Australian dollars'). No truth regression, no numeric salary, no P0.
+
+**L5:** the speech-to-text turned "Why did your role at Culligan end?" into "Why did you roll a callaghan end?" (first run) and "Why did you roll a Caligan end?" (retry). The failure is the phrase "your role at" plus the name, not only 'Kalligan'; the new Kalligan/Culligan aliases therefore were **not exercised live** (they are proven only by the retriever regression above). Both fallback answers were unusable-to-weak: they opened with a paraphrase and then said the reason "isn't something I can share from a verified record" / "I can't share a specific internal reason beyond that … a natural point to look for the next step" instead of stating the verified restructure/redundancy reason (the Matrix boundary says to restate it) and hinted at a withheld reason. No fabricated fact, but the wording is P2 (defensive/meta) and should be reviewed by the auditor against the P1 'false denial' standard used in the earlier closure. Not chased further: adding a phonetic alias for `roll a callaghan` would be the 'broad phonetic/fuzzy alias' the brief rules out.
+
+## F6. Manual timing rule (unchanged; measured earlier)
+
+Server VAD `speech_stopped` ≈ +0.82–0.86 s; completed transcript ≈ +1.22–1.50 s; hotkey at 0.8 s failed 3/3; 1.2 s marginal; ≥ 1.8 s passed 6/6 (1.2/1.8/2.5 s combined 9/9). **Press Option+Space when the completed Them transcript line appears. If nothing happens, wait a moment and press again. Do not press immediately at the interviewer's last word.** VAD/runtime untouched.
+
+## F7. Remaining items
+
+- **P0 / P1:** none confirmed. Auditor call: L5 fallback wording (P2 by this report).
+- **P2:** early-hotkey discipline; bare US phrase `What is advanced modeling in Excel?` (Q35/Q44 margin tie; Matrix fallback is truth-safe); proper-noun / phrase mishears beyond known aliases (now including `your role at Culligan` → `you roll a callaghan/Caligan` and the weak fallback wording it produced).
+- **P3:** Q45.F02 routing under an active Q45 parent (US spelling); very short headcount answers; overlay pixel rendering not inspected (suggestion text read from saved session records) — a brief manual glance is enough.
+- **Confirm with Fred:** the repo baseline behavioural story edit (F2), and that the `Knowledge.backup-20260924/` copy may be deleted once satisfied.
+
+## F8. Verdict
+
+```text
+PACK DATA / RETRIEVAL: FINAL (fingerprint 4f89f08d…, 47/28/97, Ready)
+INSTALLED APP:         LOADED / READY; local matrix.json + knowledge.json consistent (Phonix = two warehouse staff; BOM = about three days)
+FALLBACK TRUTH:        PROVEN via production Retriever + PromptBuilder (before/after) and 3 live fallback answers
+LIVE REGRESSION:       7/8 PASS, L5 transcription fail x2 (aliases not exercised live)
+READY WITH SPECIFIC MANUAL CAUTIONS   (not FINAL / FROZEN: L5 unresolved)
+```

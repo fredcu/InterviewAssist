@@ -206,9 +206,9 @@ All stories in this section were explicitly confirmed by Fred as real events. Th
 ### Story 2 — Resource Allocation + Team Development
 **Capabilities:** Optimise Business Outcomes | Deliver Results | Manage and Develop People
 
-- At Phonix Holdings, the warehouse team had two permanent staff plus one casual. On a day when one permanent employee was absent, a container still had to be unloaded and normal customer dispatch still had to continue.
-- Fred allocated work by capability, operational risk, and where each person added the most value: the casual unloaded cartons and built pallets; the remaining permanent employee handled picking, packing, and dispatch; Fred operated the forklift and moved inbound pallets into the receiving area.
-- Once the urgent physical work was under control, Fred trained the permanent employee to complete system receiving correctly, including checking the delivery, receiving the stock, and putting it away.
+- At Phonix Holdings, Fred directly managed two warehouse staff. On a day when one of them was absent, a container still had to be unloaded and normal customer dispatch still had to continue.
+- Fred allocated work by capability, operational risk, and where each person added the most value: the remaining warehouse staff member handled picking, packing, and dispatch; Fred operated the forklift and moved inbound pallets into the receiving area.
+- Once the urgent physical work was under control, Fred trained the warehouse staff member to complete system receiving correctly, including checking the delivery, receiving the stock, and putting it away.
 - **Result:** The unload, dispatch, and receiving were all completed the same day. The employee could later handle receiving with Fred's review, improving future short-staffed coverage.
 
 ### Story 3 — Stakeholder Conflict + Limited Inventory
