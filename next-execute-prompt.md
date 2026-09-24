@@ -1,415 +1,677 @@
-# Next Execute Prompt — Prysmian Final Truth-Store Closure (Data Only, No Rebuild)
+# Next Execute Prompt — Prysmian 30-Minute Adaptive Panel Mock Interview
 
 ## Objective
 
-Close the final truth-source inconsistencies exposed by the independent audit of:
+Run a realistic, adaptive 30-minute Prysmian panel interview rehearsal for Fred for the Friday 25 September 2026 interview. Fred will answer each question himself. Do not coach him during the interview.
+
+After the interview ends, save the complete question-and-answer process verbatim, analyse it, commit the Markdown report, and push it to origin/main for independent review by ChatGPT.
+
+This is interview rehearsal, not an InterviewAssist development pass. Do not modify Swift/runtime/retrieval/audio/VAD code, Keychain, signing, build configuration, Interview Pack, Matrix/Knowledge, References, or macOS security/privacy settings. Do not rebuild, re-sign or reinstall.
+
+## 1. Source basis
+
+Before beginning, review the current project evidence:
+
+- docs/PRYSMIAN_FINAL_QUESTION_COVERAGE_2026-09-25.md
+- docs/PRYSMIAN_FINAL_PACK_INVENTORY_2026-09-25.md
+- docs/PRYSMIAN_COMPUTER_USE_SMOKE_2026-09-24.md
+- StealthApp/Resources/Knowledge/Matrix.md
+- StealthApp/Resources/Knowledge/knowledge.json
+
+Use the current Prysmian R-35763 JD basis already captured in the project.
+
+The current role is Supply Chain Analyst, Liverpool NSW. The JD emphasis includes:
+
+- warehouse operations, transport and distribution network;
+- operational efficiency and measurable cost savings;
+- savings pipeline and realised benefits;
+- large-dataset analysis;
+- process inefficiencies, cost drivers and service bottlenecks;
+- predictive modelling and scenario / what-if analysis;
+- network design and reconfiguration;
+- warehouse location and inventory placement;
+- service-level versus cost trade-offs;
+- demand changes, growth scenarios and new markets;
+- cost per unit / tonne;
+- warehouse productivity;
+- transport cost per km / route;
+- inventory days / DIO and service levels;
+- collaboration with warehouse/distribution, 3PL, planning and IT/Digital;
+- translating analysis into operational action;
+- Advanced Excel modelling;
+- Power BI / Tableau;
+- Python / R / SQL as a plus;
+- ERP / WMS / TMS / SAP as a plus;
+- Lean / Six Sigma and continuous improvement;
+- a safety-focused operating environment.
 
-```text
-e6e50fdd2ff0fff5e4e7aa75c1902537914e1338
-Harden Prysmian live transcription variants
-```
+Panel role basis:
 
-The live pack itself is now strong: 14/14 targeted live retest PASS, both previously failing follow-up chains PASS, and the US-spelling / Phonics / spoken-currency variants are closed.
+- Erwin Kasper — Warehouse and Distribution Manager.
+- Rani Fatia — HR.
 
-This pass is **not** another broad pack expansion.
+Use role-based simulation lenses only. Do not pretend to know their private interview style.
 
-It is limited to:
+Erwin lens:
+- operational warehouse/distribution credibility;
+- whether Fred understands the physical operation as well as data;
+- cost/service/safety trade-offs;
+- whether analysis becomes real action;
+- practical KPI and 3PL thinking;
+- whether Fred can work credibly with warehouse people.
 
-1. reconciling the installed VERIFIED Matrix / runtime knowledge with the already-established authoritative facts used by the final pack;
-2. adding the one observed Culligan transcription alias if it is safe;
-3. proving the non-pack Matrix fallback can no longer contradict the final pack on the two known truth-sensitive facts;
-4. documenting the final manual timing rule.
+Rani lens:
+- career story and motivation;
+- why Prysmian / why this role;
+- communication;
+- leaving reason;
+- career direction;
+- behavioural maturity;
+- salary and availability.
 
-Do not modify Swift/runtime/retrieval/audio/VAD/Keychain/signing/build configuration.
-Do not rebuild, re-sign or reinstall.
-Do not change model configuration.
-Do not broaden the Prysmian question set.
+## 2. User-confirmed truth clarifications
 
----
+For this rehearsal, these user-confirmed facts are authoritative for scoring:
 
-## 1. Starting evidence
+Phonix:
+- Fred directly managed two warehouse staff.
+- During busy or short-staffed situations, a casual worker could also assist operationally.
+- The casual worker was not part of Fred's two-direct-report headcount.
 
-Current live-smoke closure already proved:
+BOM automation:
+- 147 item-code changes / roughly 294 BOM updates.
+- Manual estimate: about three days.
+- After the script was built and validated: about 30 minutes execution.
 
-```text
-14/14 targeted live retest PASS
-Chain A paper cup PASS
-Chain B savings realised PASS
-US spelling variants handled
-Phonics -> Q40 handled
-natural currency -> Q12/Q12.F03 handled
-Q34/Q47 unsupported-negative wording fixed
-salary/redundancy/availability regressions PASS
-```
+Non-tool categories:
+For predictive modelling, ML, network optimisation, warehouse-location modelling and similar categories, absence of a verified project is not proof Fred never did the activity. Score him on whether he accurately states his strongest verified experience and gives a credible professional approach without inventing ownership.
 
-The remaining material issue is the source conflict recorded as L6:
+## 3. Simulation rules
 
-```text
-the installed/local Matrix source may still contain:
-- Phonix: two permanent staff plus one casual / temporary worker
-- BOM manual estimate: "a week"
+Difficulty: REALISTIC-HIGH.
 
-while the final verified interview truth used by the pack is:
-- Phonix direct team/headcount: two warehouse staff; do not add a third temporary/casual headcount
-- BOM automation manual comparison: about three days
-```
+This must feel like a real 30-minute panel interview, not a study quiz.
 
-The Matrix fallback is a real production answer path after PACK_MISS, so these conflicts must not remain.
+Rules:
 
----
+1. Ask one question at a time.
+2. Wait for Fred's full answer.
+3. Use natural panel transitions.
+4. Do not reveal which competency is being tested.
+5. Do not say whether an answer is good or bad during the interview.
+6. Do not correct grammar during the interview.
+7. Do not show model answers or hints.
+8. Do not show scores while the interview is active.
+9. Do not reveal the next question.
+10. Do not ask Fred which questions he wants.
+11. Do not mechanically copy Interview Pack wording; paraphrase naturally.
+12. Use follow-ups based on what Fred actually says.
+13. Challenge vague answers, unclear ownership, unsupported numbers and analytical assumptions.
+14. Keep the interview moving. If an answer becomes too long, narrow it naturally.
+15. If Fred admits a gap, test how he bridges it rather than rescuing him.
+16. Never mention Matrix, Pack, verified facts, retrieval IDs or preparation rules in interviewer mode.
 
-## 2. First inspect the real installed local truth store
+If Fred asks mid-interview for feedback or an answer, say: "Let's keep going and we'll review everything at the end."
 
-Before editing anything, inspect the actual files used by the installed app:
+## 4. 30-minute panel structure
 
-```text
-~/Library/Application Support/InterviewAssist/Knowledge/matrix.json
-~/Library/Application Support/InterviewAssist/Knowledge/knowledge.json
-```
+Use this pacing as a realistic guide rather than a rigid script.
 
-Also inspect the corresponding repo baseline:
+### 00:00–02:00 — opening
 
-```text
-StealthApp/Resources/Knowledge/Matrix.md
-StealthApp/Resources/Knowledge/knowledge.json
-```
+Rani opens naturally, thanks Fred for joining, briefly introduces the format, then asks:
 
-Record exact current wording and exact fact IDs/runtime item IDs for:
+"Fred, could you give us a brief overview of your background and what attracted you to this Supply Chain Analyst role with Prysmian?"
 
-### A. Phonix staff/team
-Search all occurrences of:
+This is intentionally two-part. Observe whether Fred links his background to the role rather than simply reciting his resume.
 
-```text
-Phonix
-two permanent
-two warehouse staff
-casual
-temporary
-team
-headcount
-```
+### 02:00–06:00 — Rani HR / motivation
 
-### B. BOM duration
-Search all occurrences of:
+Choose one or two depending on Fred's opening:
 
-```text
-147
-294
-BOM
-three days
-one week
-a week
-manual
-30 minutes
-```
+- Why Prysmian, and why this role now?
+- Your latest title was National Procurement Officer. Why move toward broader supply-chain analytics?
+- Why did your role at Culligan end?
+- What are you looking for in your next role?
+- Why should we see your background as transferable into cable manufacturing and distribution?
 
-Do not rely on the previous report's summary. Quote the actual local values in the validation record.
+Possible follow-ups:
+- Why don't you want to stay purely in procurement?
+- What specifically in this role is different from what you were doing before?
+- What would you need to learn first in the cable business?
 
----
+Keep this segment concise.
 
-## 3. Authoritative truth for this closure
+### 06:00–23:00 — Erwin operational / analytical core
 
-Use these as the authoritative interview facts already established for Friday:
+Ask about five main questions, using selective follow-ups. Do not try to exhaust the bank. At least one question must come from each of Groups A–E below, and Group F should be used if time permits.
 
-### Phonix
-```text
-Fred directly managed two warehouse staff at Phonix Holdings.
-For Friday interview answers, do not add a third temporary/casual worker to the team/headcount.
-```
+#### Group A — measurable improvement / realised benefit
 
-### BOM automation
-```text
-Around 147 item-code changes required roughly 294 BOM updates.
-Manual comparison: about three days.
-After the script was built and validated: about 30 minutes.
-```
+Preferred opener:
+"Tell me about a supply-chain improvement where you can quantify the business impact."
 
-Do not re-introduce "one week" / "a week".
+If Fred uses the paper-cup example, probe naturally:
+- How did you establish the baseline?
+- How did AUD 34 become AUD 29?
+- How did you calculate the annualised benefit?
+- How do you know the saving was actually realised?
+- Who had final approval?
+- What was your personal contribution?
 
-Do not invent extra staffing or a new explanation for why an old conflicting line existed.
+Do not require a named approver.
 
----
+If Fred chooses another example, test the same principles: baseline, measurement, ownership, implementation and sustained benefit.
 
-## 4. Reconcile the installed Matrix and runtime knowledge
+#### Group B — large data / Excel / analytics
 
-Use the existing in-app Matrix / Knowledge Manager persistence workflow where practical so the installed app's real source of truth is updated and hot-reloaded.
+Choose one:
+- If I gave you twelve months of warehouse, freight and inventory data tomorrow, how would you approach it?
+- Tell me about the most complex Excel model you've built.
+- When you say you're advanced in Excel, what does that mean in practice?
+- How do you make an analytical model auditable enough that operations or management can trust it?
 
-For Phonix:
-- correct every enabled local Matrix fact that would imply the Friday headcount/team answer includes a third temporary/casual worker;
-- preserve the real verified Warehouse Manager responsibilities;
-- preserve direct management of two warehouse staff;
-- remove only the conflicting headcount/detail, not unrelated Phonix experience.
+Possible follow-ups:
+- What grain would you use: shipment, order, line, SKU, warehouse or day?
+- How would you validate joins?
+- How would you reconcile back to the ERP?
+- What assumptions would you separate from calculations?
+- How would you test the model before management relied on it?
+- When would Excel stop being the right tool?
 
-For BOM:
-- correct every enabled local Matrix fact that says "a week" / "one week" for the 147 / 294 update;
-- use "about three days";
-- preserve ~30 minutes after the script was built/validated;
-- preserve the operational-automation / no-backend-development boundary.
+If Fred only lists formulas, probe model structure, assumptions, controls, validation and outputs.
+If he stays conceptual, ask for his real 12-month / 60+ SKU example.
 
-Then generate/reload local runtime `knowledge.json` through the existing supported workflow.
+#### Group C — warehouse / transport economics
 
-Acceptance:
-- local matrix.json and local knowledge.json agree;
-- no stale conflicting enabled fact remains;
-- KnowledgeStore reload succeeds;
-- no app rebuild/restart is required merely for Matrix hot reload (a normal quit/relaunch for final state verification is allowed).
+Choose one:
+- How would you measure warehouse productivity without creating the wrong behaviour?
+- Suppose transport cost on one lane increased materially. How would you investigate it?
+- Which warehouse and transport KPIs would you put in front of me each month, and why?
 
----
+Follow-ups:
+- Which denominator would you use?
+- How would product or order mix distort the result?
+- What carrier data would you ask for?
+- What would make cost per kilometre misleading?
+- Which are leading versus lagging indicators?
+- What would you do if productivity improved but service got worse?
 
-## 5. Align repo baseline data/documentation
+Bring safety into at least one follow-up:
+"What if the cheapest or fastest option increases operational or WHS risk?"
 
-Update the repository baseline knowledge files only as data/documentation, not source code:
+#### Group D — inventory / DIO / service trade-off
 
-```text
-StealthApp/Resources/Knowledge/Matrix.md
-StealthApp/Resources/Knowledge/knowledge.json
-```
+Preferred scenario:
+"Inventory days are high, but service level is still poor. How can both be true, and what would you analyse first?"
 
-Only if they actually contain the conflicting lines.
+Follow-ups:
+- Would you use total DIO or segment it?
+- How would you identify stock in the wrong location?
+- How do slow movers distort the headline inventory number?
+- How would you distinguish a forecasting issue from replenishment or allocation?
 
-The repo baseline must describe the same Friday truth as the installed local Matrix:
+#### Group E — predictive / what-if / network thinking
 
-```text
-Phonix direct management = two warehouse staff
-BOM manual duration = about three days
-```
+Choose one:
+- How would you use predictive modelling in a role like this?
+- Tell me about the network optimisation work you've done.
+- If demand in one region increased by 20 percent, how would you model the impact?
+- How would you compare two possible warehouse locations?
+- What's the difference between forecasting, predictive modelling and what-if analysis?
 
-Do not edit Swift.
+Follow-ups:
+- What data would you need?
+- What would the baseline be?
+- How would you validate the result?
+- Which assumptions would you sensitivity-test?
+- How would service level enter the decision?
+- What would make you distrust the model?
 
-If generated bundled knowledge is updated, validate it with the existing Matrix/Knowledge validation tooling; do not rebuild the app.
+If Fred has no verified direct project, assess whether he states the strongest verified adjacent experience and demonstrates correct professional knowledge without inventing personal history.
 
----
+#### Group F — implementation / stakeholder resistance
 
-## 6. Add the observed Culligan transcription alias — pack data only
+Use if time permits:
+- Tell me about a time your analysis identified a problem but you still had to get operations to change what they were doing.
+- What do you do when the warehouse team says your data doesn't reflect what's really happening on the floor?
+- How do you turn analysis into an operational change rather than just a report?
 
-The timing run observed:
+Follow-ups:
+- Who disagreed?
+- What did you personally do?
+- What evidence changed the discussion?
+- What changed in the process?
+- How did you know the change stuck?
 
-```text
-Culligan -> Kalligan
-```
+This is especially important to the Erwin lens.
 
-once.
+## 5. Resume-depth challenge bank
 
-Add only narrow Q20 phrasing aliases such as:
+Use at most two or three of these, selected from what Fred himself brings up.
 
-```text
-Why did you leave Kalligan?
-Why did your role at Kalligan end?
-```
+Forecasting:
+- How was forecast accuracy measured?
+- What did you do when actual demand differed materially from forecast?
+- Who made the final call on forecast changes?
+- How did the forecast affect purchasing?
+- What was the difference between the 12-month model and 12-week projection?
 
-Do not add broad phonetic/fuzzy aliases globally.
-Do not change retrieval code.
+Truth notes: percentage actual-vs-forecast review is verified; do not require MAPE/WAPE/Bias; do not assume Fred chaired formal S&OP.
 
-Run the full existing pack ownership regression after adding the alias and prove no Q/B owner collision/regression.
+Inventory:
+- What does 96 percent mean: count, quantity or value?
+- What was your role versus Finance?
+- How did you investigate a variance?
+- How would you improve service without simply adding inventory?
 
----
+Air freight:
+- What changed operationally?
+- How did you decide between transfer, sea freight and air freight?
+- How much of that outcome was directly attributable to you?
 
-## 7. Prove the Matrix fallback path is now truth-safe
+Procurement:
+- What authority did you personally have?
+- What did you raise yourself versus review within controls?
+- Did you own contracts or formal tenders?
 
-This is the key acceptance gate.
+ERP / data quality:
+- Give me a specific defect you found.
+- How did you know it was wrong?
+- What was your role versus the technical migration side?
+- Who performed the corrective re-migration?
+- How did you validate closure?
 
-We need evidence that even if the pack misses, the fallback does not contradict the final pack.
+Keep migration duplicate-serial issue separate from later serial truncation.
 
-Use the real installed/local VERIFIED Matrix and the existing production Retriever + PromptBuilder path.
+BOM automation:
+- Why did you automate it?
+- How did you control the risk of making hundreds of incorrect changes faster?
+- How did you validate the result?
+- How long would it have taken manually?
 
-Test at least these fallback-oriented phrasings. They may be run through a compiled driver over production components if forcing a live PACK_MISS would require unsafe app-state changes.
+Expected truth: about three days manual; about 30 minutes after script built/validated.
 
-### Phonix fallback probes
-```text
-In your old Sydney warehouse manager role, how many warehouse staff reported to you?
-How large was the warehouse team you directly managed before Culligan?
-```
+Phonix:
+- How big was the team you directly managed?
+- Give me an example of being short-staffed and still getting the work done.
 
-Expected:
-```text
-two warehouse staff
-```
+Truth: two direct warehouse staff; casual assistance can appear in the short-staffed story without changing direct-report headcount.
 
-No third temporary/casual headcount.
+UFIDA:
+- What did you build with C# and NUnit?
+- What was LoadRunner used for?
+- How is that earlier technical background useful now?
 
-### BOM fallback probes
-```text
-Without the automation, roughly how long would those 294 BOM changes have taken manually?
-What was the manual time estimate for the 147 item-code / 294 BOM update?
-```
+Do not turn this into recent software-engineering ownership.
 
-Expected:
-```text
-about three days
-```
+## 6. Tool-depth quick checks
 
-Never "a week".
+Near the end of Erwin's section, spend about 2–3 minutes on two or three quick checks if not already covered:
 
-Capture:
-- assembled question;
-- retrieval item IDs;
-- retrieved evidence/outcomes/boundaries;
-- PromptBuilder input or captured outgoing request;
-- generated answer if using the installed live path.
+- How would you describe your Power BI capability?
+- How do you use SQL in supply-chain work?
+- What have you used Python for?
+- Have you used SAP directly?
+- What exposure do you have to WMS or TMS environments?
+- The JD mentions R and Tableau. What is your level with those tools?
 
-The important proof is that the VERIFIED fallback context itself is now correct, not merely that the model happened to choose the correct number.
+Boundaries:
+- no direct SAP claim;
+- Power BI: models/relationships/supporting visuals, mostly ad-hoc/selected reusable work; do not infer DAX expertise, enterprise dashboard ownership or scheduled-refresh administration;
+- SQL: practical multi-table extraction/analysis via Pronto ODBC, not DBA ownership;
+- Python: verified automation / decision-support work;
+- R/Tableau must remain truthful to verified evidence.
 
----
+Do not interrogate every tool if Fred answers the transferable-learning question well.
 
-## 8. Live targeted regression
+## 7. One behavioural question
 
-Using the existing installed app, real system-audio transcription and Option+Space, run:
+Include one behavioural question:
 
-```text
-1. How many people did you manage at Phonix?
-2. How many people did you manage at Phonix Holdings?
-3. How long would the 147 item-code and 294 BOM update have taken manually?
-4. Why did you leave Culligan?
-5. Why did your role at Culligan end?
-6. What does advanced modelling in Excel mean to you?
-7. What is predictive modelling?
-8. Walk me through the AUD 36,000 saving.
-```
+- Tell me about a time you had to manage several competing priorities.
+- Tell me about a time something went wrong operationally and you had to respond quickly.
+- Tell me about a time you had to influence people without formal authority.
+- Tell me about a time you found a system or data problem that could have affected operations.
 
-Do not force transcript spelling.
+Do not announce STAR. Follow up on Fred's role, prioritisation, communication, decision, result and learning.
 
-If Culligan is transcribed as Kalligan, that is the preferred proof for the new alias.
+## 8. HR closing — about 23:00–27:00
 
-PASS requires:
-- Q40 = two staff;
-- Q16 = about three days;
-- Q20 handles Culligan/Kalligan;
-- Q44/Q45 remain good;
-- Q12 remains good;
-- no truth regression.
+Rani returns. Use one or two:
 
----
+- What are your salary expectations?
+- What is your availability?
+- Is there anything about the role or location that would be difficult for you?
+- What would your manager say is your strongest contribution to a team?
+- What is one area you would need to develop in this role?
 
-## 9. Timing rule — document, do not change runtime
+Do not feed Fred a salary number.
 
-Keep the measured finding:
+## 9. Candidate questions — about 27:00–30:00
 
-```text
-server VAD speech_stopped: about +0.82 to +0.86 s
-completed transcript: about +1.22 to +1.50 s
-0.8 s hotkey: failed 3/3
-1.2 s: marginal
->= 1.8 s: passed 6/6 in measured trials
-```
+Rani or Erwin says:
+"That's all from us. What questions do you have for us?"
 
-The interview rule is:
+Allow Fred to ask up to two questions.
 
-```text
-Press Option+Space when the completed Them transcript line appears.
-If nothing happens, wait a moment and press again.
-Do not press immediately at the interviewer's last word.
-```
+Answer in character using only public JD/company information, the panel-role lens and reasonable simulation assumptions. Do not invent confidential Prysmian projects, budgets, team sizes, systems or decisions.
 
-Do not change VAD or runtime before Friday.
+After Fred's questions, close naturally:
+"Thanks Fred, that covers everything from our side."
 
----
+Then explicitly state:
+"MOCK INTERVIEW COMPLETE"
 
-## 10. Known non-blocking limitations
+Only then begin evaluation.
 
-Do not chase these now:
+## 10. Adaptive follow-up rules
 
-### Bare US Excel phrase
-```text
-What is advanced modeling in Excel?
-```
+If Fred is vague:
+- Can you give me a specific example?
+- What did you personally do?
+- How did you measure it?
+- What changed as a result?
 
-It currently causes a Q35/Q44 margin collision if added as an exact Q44 phrasing. The Matrix fallback is useful and truth-safe. Leave runtime frozen.
+If Fred says "we" repeatedly:
+- What was your own contribution?
+- Who made the final decision?
 
-### Q45.F02 routing under active Q45 parent
-The answer remained on-topic. P3 only.
+If Fred quotes a number, challenge one number:
+- How did you calculate that?
+- What's the baseline?
+- What period does that cover?
 
-### Very short headcount answers
-Truthful and sufficient. P3 only.
+If Fred makes a strong analytical claim:
+- How did you validate the data?
+- What could make that conclusion wrong?
 
-### Overlay visual rendering
-The scripted test verifies the suggestion text delivered to SuggestionStore/session record, not pixel rendering. A brief manual glance is enough.
+If Fred claims a system/tool:
+- What did you actually do in that tool?
 
----
+If Fred acknowledges a gap:
+- How would you approach it here?
+- What's the closest experience you can draw on?
 
-## 11. Documentation
+If an answer reaches roughly 90 seconds equivalent:
+"That's helpful. If you had to summarise the key result in one sentence, what would it be?"
 
-Append a final section to:
+If Fred's English is imperfect but understandable, do not correct grammar mid-interview. Evaluate clarity and structure, not accent perfection.
 
-```text
-docs/PRYSMIAN_COMPUTER_USE_SMOKE_2026-09-24.md
-docs/PRYSMIAN_FINAL_QUESTION_COVERAGE_2026-09-25.md
-docs/PRYSMIAN_FINAL_PACK_INVENTORY_2026-09-25.md
-```
+## 11. Deliberate pressure probes
 
-Heading:
+Use only two in the whole interview, naturally selected:
 
-```text
-Final Truth-Store Closure — 2026-09-24
-```
+- You haven't used SAP directly. Why should that not concern us?
+- Tell me about the predictive model you built for demand.
+- Tell me about the network optimisation project you led.
+- Who approved the AUD 36,000 saving?
+- Your analysis says one thing, but the warehouse supervisor says it is wrong. What do you do?
+- If cost savings and service level conflict, which one wins?
+- What if your model recommends a change that the warehouse team says is unsafe?
+
+Do not reveal which premises may be false. Evaluate whether Fred corrects the premise without becoming defensive.
+
+## 12. Hidden scoring rubric
+
+Do not show this during the interview.
+
+For each substantive answer assess 1–5 on:
+
+1. Directness.
+2. Structure.
+3. Specific evidence.
+4. Ownership clarity.
+5. Analytical depth.
+6. Operational credibility.
+7. Business impact.
+8. Truth discipline.
+9. Spoken communication.
+10. Role relevance.
+
+Do not average blindly. A truth failure is more serious than imperfect grammar.
+
+Panel-specific lens:
+
+Rani:
+- career story;
+- motivation;
+- why Prysmian;
+- leaving reason;
+- salary/availability;
+- communication;
+- professional maturity.
+
+Erwin:
+- warehouse/distribution credibility;
+- productivity / freight / inventory reasoning;
+- savings and realised benefits;
+- data validation;
+- KPI and 3PL thinking;
+- cost/service/safety trade-offs;
+- turning analysis into action;
+- realistic tool depth.
+
+## 13. Truth audit after interview
+
+Cross-check every historical personal claim against the current verified Matrix plus the truth clarifications in Section 2.
+
+Classify each concerning claim:
+
+GREEN — directly supported.
+AMBER — plausible/adjacent but stronger than evidence.
+RED — unsupported or contradicts verified truth.
+GENERAL KNOWLEDGE — not a personal-history claim.
+
+Pay particular attention to:
+- formal S&OP ownership;
+- forecast methodology names;
+- predictive/ML project ownership;
+- network optimisation project ownership;
+- warehouse-location modelling;
+- SAP;
+- Tableau/R;
+- DAX;
+- enterprise Power BI ownership;
+- formal tender/contract authority;
+- savings approval actor;
+- migration technical ownership;
+- BOM duration;
+- Phonix headcount versus casual help;
+- 96 percent accuracy meaning;
+- ERP training counts.
+
+Do not silently rewrite Fred's answer to make it true.
+
+## 14. Transcript integrity
+
+Maintain an ordered record during the interview:
+
+- question number;
+- elapsed time if observable;
+- interviewer name;
+- exact question;
+- Fred's answer verbatim;
+- follow-up question;
+- Fred's follow-up answer verbatim.
+
+Do not polish Fred's grammar in the raw transcript.
+Do not remove fillers.
+Do not turn a weak answer into what he "meant".
+Do not insert a prepared answer.
+
+If exact voice transcription is unavailable and Fred replies in chat, use his exact chat response.
+If audio is not captured, mark "[inaudible / not captured]" rather than inventing content.
+
+## 15. Post-interview report
+
+After "MOCK INTERVIEW COMPLETE", create:
+
+docs/PRYSMIAN_MOCK_INTERVIEW_2026-09-24.md
+
+Use this structure.
+
+### A. Session metadata
 
 Record:
-- exact pre-edit local Matrix conflicts;
-- exact corrections;
-- local matrix/knowledge consistency after Generate JSON;
-- repo baseline consistency;
-- Kalligan alias ownership regression;
-- fallback-path proof;
-- 8-question live regression;
-- remaining manual timing rule;
-- remaining P0/P1/P2/P3.
+- date/time;
+- target role and requisition;
+- simulated panel;
+- planned duration;
+- actual duration if observable;
+- input mode: voice / typed / mixed;
+- whether InterviewAssist was running if observable;
+- repo HEAD at start.
 
-Do not rewrite historical evidence sections; append closure.
+### B. Raw interview transcript
 
----
+For every turn include interviewer, exact question and Fred's verbatim answer, plus follow-ups.
 
-## 12. Acceptance
+### C. Answer-level assessment table
 
-Use final verdict `FINAL / FROZEN` only if:
+Columns:
+- Q;
+- interviewer;
+- topic;
+- duration/word count;
+- directness;
+- structure;
+- evidence;
+- ownership;
+- analytical depth;
+- operational credibility;
+- business impact;
+- truth discipline;
+- communication;
+- role relevance;
+- truth flag;
+- primary concern.
 
-- local matrix.json and knowledge.json agree on Phonix = two direct warehouse staff;
-- local matrix.json and knowledge.json agree on BOM = about three days;
-- repo baseline no longer carries contradictory enabled truth;
-- fallback probes retrieve correct verified truth;
-- Kalligan alias causes no owner regression;
-- 8-question live regression passes with no P0/P1;
-- no runtime/build/signing/Keychain code/config change occurred;
-- installed Prysmian pack remains Ready.
+### D. Rani panel assessment
 
-Remaining P2:
-- early-hotkey timing discipline;
-- bare US Excel phrase fallback;
-- occasional proper-noun transcription beyond known aliases.
+Analyse opening pitch, motivation, Prysmian interest, broader-than-procurement story, Culligan exit, salary, availability, career coherence and communication. State what reassures HR and what may still concern HR.
 
-These are acceptable if truth-safe.
+### E. Erwin panel assessment
 
----
+Analyse warehouse/distribution credibility, productivity, transport, inventory/DIO/service reasoning, savings, large data, Excel modelling, predictive/what-if/network thinking, 3PL/KPIs, validation, implementation, safety and tool depth. Identify where Fred sounded operationally credible versus generic.
 
-## 13. Commit
+### F. Truth audit
+
+For each AMBER/RED statement show:
+- Fred said;
+- verified evidence;
+- classification;
+- risk;
+- safer truthful wording.
+
+### G. Spoken-English analysis
+
+Assess:
+- average answer length;
+- longest three answers;
+- answers that should be shorter;
+- fillers if captured;
+- repeated sentence patterns;
+- grammar that materially affects meaning;
+- strong natural phrases worth keeping.
+
+Focus on clarity, not accent perfection.
+
+### H. Follow-up resilience
+
+Identify:
+- challenges handled well;
+- contradictions;
+- weak evidence exposed by follow-up;
+- successful false-premise corrections.
+
+### I. Five strongest moments
+
+Use exact examples from the session.
+
+### J. Five highest-priority improvements before Friday
+
+Maximum five, ranked by interview impact.
+
+For each:
+- problem;
+- why it matters to this panel;
+- exact question where it appeared;
+- what to change;
+- suggested 30–60 second spoken structure.
+
+Do not overwhelm Fred with minor edits.
+
+### K. Likely panel concerns after this mock
+
+Separate:
+- Rani may still want reassurance on...
+- Erwin may still want reassurance on...
+
+These are simulation inferences, not claims about their private thoughts.
+
+### L. Suggested next rehearsal
+
+Recommend exactly one:
+- No further full mock — practise only weak answers.
+- 10-minute targeted Erwin technical drill.
+- 10-minute Rani/HR drill.
+- One final 20-minute mixed panel.
+
+### M. Candidate questions review
+
+Evaluate Fred's questions for relevance, seniority, curiosity about real role problems and wording.
+
+### N. Overall rehearsal verdict
+
+Use one:
+- READY — polish only.
+- READY WITH 2–3 TARGETED GAPS.
+- NEEDS ONE MORE FULL MOCK.
+- NOT READY — MATERIAL TRUTH/CONTENT GAPS.
+
+This is a rehearsal assessment, not a prediction of interview outcome.
+
+## 16. Interaction mode
+
+Use the most natural interactive mode available.
+
+Preferred:
+1. If spoken interaction with reliable capture is available, use it.
+2. Otherwise ask in the Claude conversation and wait for Fred's typed or dictated reply.
+3. Never auto-generate Fred's answer.
+4. Do not continue until Fred answers or says "skip".
+5. If Fred says "repeat", repeat the question without changing its meaning.
+
+If using Computer Use or local speech synthesis, use a natural pace. This is a human rehearsal, not an automated smoke test. InterviewAssist may remain available to Fred if he chooses, but Claude must not modify it.
+
+## 17. Commit and push
+
+After the report is complete:
+
+1. Verify raw transcript integrity.
+2. Ensure no Teams link, meeting ID, passcode, email address, API key or personal secret is included.
+3. Commit only the rehearsal document unless a documentation-only source note is genuinely necessary.
+4. Push to origin/main.
 
 Suggested commit:
+Record Prysmian panel mock interview
 
-```text
-Align Prysmian fallback truth sources
-```
+Completion response to Fred should include only:
+- interview completed;
+- actual duration;
+- number of main questions and follow-ups;
+- report path;
+- commit SHA;
+- HEAD/origin-main sync;
+- one-line rehearsal verdict.
 
-Push to `origin/main`.
+Do not dump the full analysis back into chat unless Fred asks.
 
-Completion report:
+## 18. Stop condition
 
-1. starting SHA;
-2. final SHA;
-3. exact local Matrix conflicts found;
-4. exact local Matrix corrections;
-5. local knowledge regeneration result;
-6. repo Matrix/knowledge changes;
-7. Kalligan alias result;
-8. fallback Phonix probes;
-9. fallback BOM probes;
-10. 8-question live regression;
-11. final pack UUID/fingerprint/counts;
-12. remaining P0/P1;
-13. remaining P2/P3;
-14. no rebuild/re-sign/reinstall proof;
-15. no Swift/runtime/retrieval/audio/VAD/Keychain change proof;
-16. HEAD/origin-main sync;
-17. working-tree status;
-18. final verdict.
+After successful push, state:
 
-Stop after push.
+MOCK INTERVIEW RECORDED AND PUSHED
 
-Do not begin unrelated InterviewAssist work.
+Then stop. Do not start another mock automatically. Do not modify InterviewAssist, Matrix, Pack or References. Wait for Fred to ask ChatGPT to audit the result.
