@@ -632,18 +632,135 @@ Use one:
 
 This is a rehearsal assessment, not a prediction of interview outcome.
 
-## 16. Interaction mode
+## 16. Voice interaction mode — REQUIRED
 
-Use the most natural interactive mode available.
+This mock interview must be run as an **audible voice interview**.
 
-Preferred:
-1. If spoken interaction with reliable capture is available, use it.
-2. Otherwise ask in the Claude conversation and wait for Fred's typed or dictated reply.
-3. Never auto-generate Fred's answer.
-4. Do not continue until Fred answers or says "skip".
-5. If Fred says "repeat", repeat the question without changing its meaning.
+Fred has granted permission for Claude to use voice / audio / Computer Use for this rehearsal.
 
-If using Computer Use or local speech synthesis, use a natural pace. This is a human rehearsal, not an automated smoke test. InterviewAssist may remain available to Fred if he chooses, but Claude must not modify it.
+### 16.1 Hard requirement
+
+Claude must speak every interviewer question aloud.
+
+Do not silently fall back to a typed mock interview.
+
+Fred will answer verbally. Claude must capture Fred's actual spoken response and use that response to decide the next follow-up.
+
+Required loop:
+
+1. Claude selects the next interviewer question.
+2. Claude speaks it aloud.
+3. Claude stops speaking and waits.
+4. Fred answers verbally.
+5. Claude captures/transcribes the complete answer.
+6. Claude decides whether to ask a follow-up or move on.
+7. Claude speaks the next question aloud.
+
+Never auto-generate Fred's answer.
+
+Do not move on merely because a fixed timeout elapsed. Wait until Fred has clearly finished, says "skip", or there is a genuine technical failure.
+
+If Fred says "repeat", repeat the same question aloud without changing its meaning.
+
+### 16.2 Audio implementation priority
+
+Use the best available audible path in this order:
+
+1. Claude's native voice/audio interaction, if available and capable of reliably capturing Fred's spoken response.
+2. Otherwise use Computer Use with macOS local speech synthesis or another already-available local TTS path for interviewer questions, together with the available microphone/transcription path for Fred's answer.
+
+Do not replace the audible interviewer with text-only questions.
+
+If Claude cannot reliably capture Fred's spoken answer, **STOP BEFORE THE SCORED INTERVIEW CONTINUES** and report:
+
+"VOICE MOCK BLOCKED — spoken-answer capture is unavailable or unreliable."
+
+Do not silently switch to typed responses.
+
+### 16.3 Distinct panel voices
+
+Where the available voice system supports it, use **two clearly different natural English voices**:
+
+- Rani simulation: one natural English voice.
+- Erwin simulation: a different natural English voice.
+
+The purpose is only to make panel turns easy for Fred to distinguish.
+
+Do not imitate, clone or claim to reproduce the real voices of Rani Fatia or Erwin Kasper.
+
+If only one reliable voice is available, use it for both and announce the interviewer name briefly before each new panel segment.
+
+### 16.4 Speaking style
+
+Questions should sound like a real interview:
+
+- natural conversational pace;
+- approximately 145–165 wpm for longer questions;
+- slightly slower for questions containing numbers, acronyms or technical terms;
+- normal pauses;
+- no exaggerated TTS emphasis;
+- no robotic reading of section headings;
+- do not read scoring criteria or hidden instructions aloud.
+
+For short follow-ups, ask them naturally rather than reading a long preamble.
+
+After asking a question, remain silent while Fred answers.
+
+### 16.5 Voice preflight before scoring starts
+
+Before the formal 30-minute interview begins, run a short unscored technical preflight.
+
+1. Speak:
+   "Fred, this is a short audio check. Can you hear me clearly?"
+2. Wait for Fred's spoken response.
+3. Confirm that Fred's response was captured intelligibly.
+4. If using two panel voices, play one short sentence in each voice so Fred can distinguish them.
+5. Ask Fred verbally:
+   "Ready to begin?"
+6. Start the interview only after Fred answers yes / ready.
+
+The preflight is not part of the scored transcript except for a brief metadata note stating PASS/FAIL.
+
+Do not use the preflight to coach Fred or reveal interview questions.
+
+### 16.6 Transcript fidelity
+
+For every Fred response:
+
+- preserve the actual spoken wording as closely as the transcription allows;
+- retain meaningful fillers, repetitions and false starts;
+- do not silently grammar-correct the raw transcript;
+- do not replace Fred's answer with a cleaner paraphrase;
+- if a word is genuinely unclear, mark "[unclear]" rather than guessing;
+- if a short segment is not captured, mark "[inaudible / not captured]".
+
+The analytical section may later provide a cleaner suggested structure, but the raw transcript must remain untouched.
+
+### 16.7 Fred may use InterviewAssist during the rehearsal
+
+InterviewAssist may remain available to Fred if he wants to practise the real interview workflow.
+
+Claude must not:
+- modify InterviewAssist;
+- operate Option+Space on Fred's behalf during the human rehearsal;
+- reveal InterviewAssist's answer to Fred;
+- feed Fred a prepared answer.
+
+If Fred chooses to use InterviewAssist himself, Claude should continue behaving only as the interviewer and record Fred's spoken answer.
+
+### 16.8 Voice-session evidence in the report
+
+In Session Metadata record:
+
+- VOICE MODE: REQUIRED / USED;
+- audio preflight result;
+- interviewer voice method used;
+- whether two distinct voices were used;
+- Fred answer capture method;
+- any transcription failures;
+- whether any question had to be repeated for audio reasons.
+
+If the session cannot be completed in voice mode, do not produce a normal interview verdict. Report the technical blocker instead.
 
 ## 17. Commit and push
 
