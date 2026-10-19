@@ -69,27 +69,9 @@ final class Translator {
 
     private func cloud(_ text: String) async -> String? {
         guard let apiKey else { return nil }
-        var request = URLRequest(url: Config.translationURL, timeoutInterval: Config.translationTimeout)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: Any] = [
-            "model": Config.translationModel,
-            "temperature": 0,
-            "messages": [
-                ["role": "system", "content": Config.translationInstructions],
-                ["role": "user", "content": text],
-            ],
-        ]
-        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (data, response) = try? await http.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let choices = json["choices"] as? [[String: Any]],
-              let message = choices.first?["message"] as? [String: Any],
-              let content = message["content"] as? String
-        else { return nil }
-        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        return await OpenAIChat.complete(
+            apiKey: apiKey, model: Config.translationModel,
+            system: Config.translationInstructions, user: text,
+            temperature: 0, timeout: Config.translationTimeout, session: http)
     }
 }

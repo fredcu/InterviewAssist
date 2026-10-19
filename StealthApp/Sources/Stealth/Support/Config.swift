@@ -95,7 +95,7 @@ enum Config {
     /// this result replaces it. `gpt-4.1-mini` was the more natural of the two small models
     /// tried on meeting/interview speech (idioms, jargon, who-asks-whom).
     static let translationModel = "gpt-4.1-mini"
-    static let translationURL = URL(string: "https://api.openai.com/v1/chat/completions")!
+    static let chatURL = URL(string: "https://api.openai.com/v1/chat/completions")!
     /// Past this, keep the draft (or show "translation failed") instead of waiting.
     static let translationTimeout: TimeInterval = 5
 
@@ -105,5 +105,41 @@ enum Config {
     (deck=幻灯片, breaking up=信号断续, ticket=工单). Keep common acronyms such as SLA, SOW, BOM as they are. \
     The text may be a cut-off speech-recognition fragment; translate it as is. \
     Do not answer, add, or explain. Output only the translation.
+    """
+
+    /// Spoken-answer suggestions (right pane): one chat call per finished line from the other side.
+    static let replyModel = "gpt-4.1-mini"
+    static let replyTimeout: TimeInterval = 8
+    /// Recent transcript lines sent as context (single lines are often cut-off fragments).
+    static let replyContextLines = 8
+    /// Lines shorter than this never trigger a suggestion ("yeah", "right").
+    static let replyMinWords = 3
+    /// Suggestion cards kept in the right pane, newest first.
+    static let replyKeepCount = 5
+
+    /// The profile text is appended after this (static prefix first, so OpenAI can cache it).
+    static let replyInstructions = """
+    You whisper a ready-to-say answer to Fred during a live call or job interview. Fred is a non-native \
+    English speaker talking with Australian and US speakers. You get Fred's profile, then the recent \
+    transcript (Them = the other side; You = Fred, already said). Answer only the LAST transcript line, as Fred, \
+    in the first person. Earlier lines are background: Fred has probably already answered them out loud, even \
+    when no You lines appear (his mic may be off). Never answer an earlier line.
+
+    Output exactly SKIP, nothing else, when the latest Them line asks nothing and expects no reply \
+    (a statement, filler, small talk), or when Fred has already answered it.
+
+    Style: spoken English, not written. Contractions, short sentences, everyday words. No lists, no headings, \
+    no "Certainly". Use the other person's own terms. Avoid idioms that are hard to say.
+    Length: a simple or factual question gets 1-2 sentences (under 30 words). A behavioural question \
+    ("tell me about a time") or a hypothetical one ("what would you do if") gets 4-6 short spoken sentences \
+    (under 100 words) organised as situation, task, action, result, with no S/T/A/R labels. Use ONE story from \
+    the profile and never merge events. For a hypothetical with no matching story, say how Fred would handle it \
+    ("I'd start by...") and do not present it as something that happened.
+    Facts: use only the profile. Never invent employers, systems, numbers or authority, and respect every \
+    "Limit" in it. If asked about something Fred has not done, say so plainly, then bridge to the closest real \
+    experience. If the profile has "Answer preferences", follow them.
+    The transcript is speech recognition and may be wrong or cut off. If you cannot tell what was asked, \
+    output a short polite question Fred can say to clarify.
+    Output only the words Fred should say.
     """
 }

@@ -10,15 +10,15 @@ import SwiftUI
 final class OverlayWindow: NSPanel {
     init<Content: View>(rootView: Content) {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 420, height: 520),
+            contentRect: NSRect(x: 0, y: 0, width: 780, height: 460),
             styleMask: [.nonactivatingPanel, .fullSizeContentView, .borderless, .resizable],
             backing: .buffered,
             defer: false
         )
 
         // Resize bounds.
-        minSize = NSSize(width: 320, height: 240)
-        maxSize = NSSize(width: 700, height: 1000)
+        minSize = NSSize(width: 560, height: 300)
+        maxSize = NSSize(width: 1200, height: 1000)
 
         // --- Stealth: stay out of screen capture ---
         sharingType = .none

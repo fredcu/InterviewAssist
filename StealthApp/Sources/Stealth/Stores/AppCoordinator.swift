@@ -27,6 +27,12 @@ final class AppCoordinator: ObservableObject {
     let systemRealtime = RealtimeClient(speaker: .them)
     let micRealtime = RealtimeClient(speaker: .you)
     let translator = Translator()
+    let suggester = ReplySuggester()
+    let profile = ProfileStore()
+    let replies = ReplyStore()
+    let history = HistoryLog()
+    /// The in-flight suggestion request; a newer finished line replaces it.
+    private var replyTask: Task<Void, Never>?
 
     @Published var isRunning = false
     /// Starts as `.checking` — never `.missing` — because the real answer isn't known yet until
@@ -99,9 +105,13 @@ final class AppCoordinator: ObservableObject {
                 guard let self else { return }
                 self.transcript.clearPartial(speaker)
                 guard let committed = self.transcript.commit(line, speaker: speaker) else { return }
+                let lineID = committed.id.uuidString
+                self.history.record(["type": "line", "id": lineID, "speaker": speaker.rawValue, "text": committed.content])
                 self.translator.translate(committed.content) { [weak self] text, state in
                     self?.transcript.setTranslation(text, state: state, for: committed.id)
+                    self?.history.record(["type": "zh", "id": lineID, "state": "\(state)", "text": text ?? ""])
                 }
+                self.updateReply(after: committed, from: speaker)
             }
             client.onError = { [weak self] message in
                 self?.statusMessage = "Error: \(message)"
@@ -122,8 +132,65 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
+    // MARK: - Reply suggestions
+
+    /// A finished line from the other side asks for a suggestion; the newest request wins.
+    /// In Phone mode one mic hears both sides, so every line counts as "theirs".
+    /// Fred speaking (Standard mode) means he is already answering, so a pending suggestion is dropped.
+    private func updateReply(after line: TranscriptLine, from speaker: Speaker) {
+        let phone = audioMode == .phone
+        guard phone || speaker == .them else {
+            cancelReply()
+            return
+        }
+        guard line.content.split(whereSeparator: \.isWhitespace).count >= Config.replyMinWords else { return }
+
+        replyTask?.cancel()
+        replies.isThinking = true
+        let context = Array(transcript.lines.suffix(Config.replyContextLines))
+        let profileText = profile.text
+        replyTask = Task { [weak self] in
+            guard let self else { return }
+            let started = Date()
+            let outcome = await self.suggester.suggest(lines: context, phone: phone, profile: profileText)
+            guard !Task.isCancelled else { return }
+            self.replies.isThinking = false
+            let ms = Int(Date().timeIntervalSince(started) * 1000)
+            switch outcome {
+            case .skip:
+                // Skip or failure keeps the previous card on screen.
+                self.history.record(["type": "skip", "q": line.content, "ms": ms])
+            case .failed:
+                self.history.record(["type": "reply_failed", "q": line.content, "ms": ms])
+            case .reply(let english):
+                let id = self.replies.add(question: line.content, english: english)
+                let replyID = id.uuidString
+                self.history.record(["type": "reply", "id": replyID, "q": line.content, "text": english, "ms": ms])
+                self.translator.translate(english) { [weak self] text, state in
+                    self?.replies.setChinese(text, state: state, for: id)
+                    self?.history.record(["type": "reply_zh", "id": replyID, "state": "\(state)", "text": text ?? ""])
+                }
+            }
+        }
+    }
+
+    private func cancelReply() {
+        replyTask?.cancel()
+        replyTask = nil
+        replies.isThinking = false
+    }
+
+    /// Trash button and Start: empties the transcript and the suggestions together.
+    func clearTranscript() {
+        cancelReply()
+        transcript.clear()
+        replies.clear()
+    }
+
     /// Stops capture and sockets after an unrecoverable audio error, keeping the transcript on screen.
     private func abort(_ message: String) {
+        cancelReply()
+        history.endSession()
         lifecycleGeneration = UUID()
         isRunning = false
         mic.stop()
@@ -158,9 +225,11 @@ final class AppCoordinator: ObservableObject {
         let generation = lifecycleGeneration
         isRunning = true
         statusMessage = "Connecting…"
-        transcript.clear()
+        clearTranscript()
+        history.beginSession(mode: audioMode.rawValue)
 
         await translator.prepare()
+        await suggester.prepare()
         guard lifecycleGeneration == generation else { return }
 
         let useSystem = audioMode == .standard
@@ -230,6 +299,8 @@ final class AppCoordinator: ObservableObject {
         guard !isStopping else { return }
         isStopping = true
         defer { isStopping = false }
+        cancelReply()
+        history.endSession()
         lifecycleGeneration = UUID()
         isRunning = false
         mic.stop()

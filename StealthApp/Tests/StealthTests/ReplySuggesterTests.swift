@@ -1,0 +1,73 @@
+import XCTest
+@testable import Stealth
+
+@MainActor
+final class ReplySuggesterTests: XCTestCase {
+    func testSkipVariantsAreSkipped() {
+        for raw in ["SKIP", "skip", " Skip. ", "SKIP\n"] {
+            XCTAssertEqual(ReplySuggester.parse(raw), .skip, raw)
+        }
+    }
+
+    func testRealAnswerIsKept() {
+        XCTAssertEqual(ReplySuggester.parse(" Sure, I was the UAT rep. "), .reply("Sure, I was the UAT rep."))
+        // An answer that merely mentions the word is not a skip.
+        XCTAssertEqual(ReplySuggester.parse("I'd skip the workaround."), .reply("I'd skip the workaround."))
+    }
+
+    func testEmptyIsFailure() {
+        XCTAssertEqual(ReplySuggester.parse("  \n"), .failed)
+    }
+
+    func testPromptLabelsSpeakers() {
+        let lines = [
+            TranscriptLine(speaker: .them, at: Date(), content: "Tell me about UAT."),
+            TranscriptLine(speaker: .you, at: Date(), content: "Sure."),
+        ]
+        let prompt = ReplySuggester.transcriptPrompt(lines: lines, phone: false)
+        XCTAssertTrue(prompt.contains("Them: Tell me about UAT.\nYou: Sure."))
+    }
+
+    func testPhoneModeLabelsEveryLinePhone() {
+        let lines = [TranscriptLine(speaker: .you, at: Date(), content: "Why this role?")]
+        let prompt = ReplySuggester.transcriptPrompt(lines: lines, phone: true)
+        XCTAssertTrue(prompt.contains("Phone: Why this role?"))
+        XCTAssertFalse(prompt.contains("You:"))
+    }
+}
+
+@MainActor
+final class ReplyStoreTests: XCTestCase {
+    func testNewestFirstAndCapped() {
+        let store = ReplyStore()
+        for i in 0..<(Config.replyKeepCount + 2) { store.add(question: "q\(i)", english: "a\(i)") }
+        XCTAssertEqual(store.cards.count, Config.replyKeepCount)
+        XCTAssertEqual(store.cards.first?.english, "a\(Config.replyKeepCount + 1)")
+    }
+
+    func testLateDraftNeverReplacesFinalChinese() {
+        let store = ReplyStore()
+        let id = store.add(question: "q", english: "a")
+        store.setChinese("最终", state: .final, for: id)
+        store.setChinese("草稿", state: .draft, for: id)
+        XCTAssertEqual(store.cards[0].chinese, "最终")
+    }
+
+    func testFailureKeepsDraft() {
+        let store = ReplyStore()
+        let id = store.add(question: "q", english: "a")
+        store.setChinese("草稿", state: .draft, for: id)
+        store.setChinese(nil, state: .failed, for: id)
+        XCTAssertEqual(store.cards[0].chinese, "草稿")
+        XCTAssertEqual(store.cards[0].chineseState, .draft)
+    }
+
+    func testClearEmptiesAndStopsThinking() {
+        let store = ReplyStore()
+        store.add(question: "q", english: "a")
+        store.isThinking = true
+        store.clear()
+        XCTAssertTrue(store.cards.isEmpty)
+        XCTAssertFalse(store.isThinking)
+    }
+}

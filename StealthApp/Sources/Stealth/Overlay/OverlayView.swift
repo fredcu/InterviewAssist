@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// The translucent card shown in the stealth overlay: a live transcript, newest line on top,
-/// each line followed by its Chinese translation.
+/// The translucent card shown in the stealth overlay. Left: a live transcript, newest line on top,
+/// each line followed by its Chinese translation. Right: suggested spoken answers, newest on top.
 struct OverlayView: View {
     @ObservedObject var coordinator: AppCoordinator
     @ObservedObject var transcript: TranscriptStore
+    @ObservedObject var replies: ReplyStore
 
     /// Window size captured at the start of a resize drag (cumulative-translation baseline).
     @State private var lastDragSize: CGSize?
@@ -12,14 +13,23 @@ struct OverlayView: View {
     init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
         self.transcript = coordinator.transcript
+        self.replies = coordinator.replies
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
-            modeRow
             Divider().overlay(Color.white.opacity(0.12))
-            transcriptList
+            GeometryReader { geo in
+                HStack(alignment: .top, spacing: 0) {
+                    transcriptList
+                        .frame(width: geo.size.width * 0.42)
+                    Divider().overlay(Color.white.opacity(0.12))
+                    replyPane
+                        .padding(.leading, 12)
+                        .frame(maxWidth: .infinity)
+                }
+            }
         }
         .padding(14)
         // Fill the whole (resizable) window instead of a fixed size.
@@ -31,32 +41,6 @@ struct OverlayView: View {
         )
         .overlay(alignment: .bottomTrailing) { resizeHandle }
         .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
-    }
-
-    private var modeRow: some View {
-        HStack(spacing: 8) {
-            Text("Mode")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
-            Picker("Mode", selection: Binding(
-                get: { coordinator.audioMode },
-                set: { coordinator.setAudioMode($0) }
-            )) {
-                ForEach(InterviewAudioMode.allCases) { mode in
-                    Text(mode.rawValue).tag(mode)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 190)
-            .disabled(coordinator.isRunning)
-            if coordinator.audioMode == .phone {
-                Text("Mic only — iPhone speakerphone")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.tertiary)
-            }
-            Spacer()
-        }
     }
 
     /// Bottom-right drag handle that resizes the window (borderless panels hide
@@ -126,16 +110,30 @@ struct OverlayView: View {
                   ? "Phone mode requires the microphone"
                   : (coordinator.micEnabled ? "Mute mic (You)" : "Unmute mic (You)"))
 
+            Picker("Mode", selection: Binding(
+                get: { coordinator.audioMode },
+                set: { coordinator.setAudioMode($0) }
+            )) {
+                ForEach(InterviewAudioMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 150)
+            .disabled(coordinator.isRunning)
+            .help("Standard: system audio + optional mic. Phone: mic only, for an iPhone on speakerphone.")
+
             Spacer()
             Button {
-                transcript.clear()
+                coordinator.clearTranscript()
             } label: {
                 Image(systemName: "trash")
                     .font(.system(size: 10))
             }
             .buttonStyle(.plain)
             .foregroundStyle(.tertiary)
-            .help("Clear transcript")
+            .help("Clear transcript and suggestions")
             Text("⌥H hide")
                 .font(.system(size: 10))
                 .foregroundStyle(.tertiary)
@@ -163,6 +161,63 @@ struct OverlayView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// Suggested spoken answers, newest on top. The previous card stays visible while a new one is
+    /// being written, so the pane never flickers empty.
+    private var replyPane: some View {
+        let cards = replies.cards
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("SUGGESTED REPLY")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.secondary)
+                if replies.isThinking {
+                    ProgressView().controlSize(.mini)
+                }
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if cards.isEmpty {
+                        Text(coordinator.isRunning ? "Waiting for a question…" : "Start listening to get suggested replies.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+                        replyCard(card, isLatest: index == 0)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func replyCard(_ card: ReplyCard, isLatest: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Q: \(card.question)")
+                .font(.system(size: 10))
+                .foregroundStyle(.tertiary)
+                .lineLimit(2)
+            Text(card.english)
+                .font(.system(size: isLatest ? 14 : 12, weight: isLatest ? .semibold : .regular))
+                .foregroundStyle(isLatest ? .primary : .secondary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            switch card.chineseState {
+            case .pending:
+                Text("…").font(.system(size: 12)).foregroundStyle(.tertiary)
+            case .failed:
+                Text("翻译失败").font(.system(size: 11)).foregroundStyle(.red)
+            case .draft, .final:
+                Text(card.chinese ?? "")
+                    .font(.system(size: 12))
+                    .foregroundStyle(isLatest ? .primary : .secondary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .opacity(isLatest ? 1 : 0.85)
     }
 
     private func speakerName(_ speaker: Speaker) -> String {
@@ -205,12 +260,12 @@ struct OverlayView: View {
     private func translationText(_ line: TranscriptLine) -> some View {
         switch line.translationState {
         case .pending:
-            Text("…").font(.system(size: 14)).foregroundStyle(.tertiary)
+            Text("…").font(.system(size: 13)).foregroundStyle(.tertiary)
         case .failed:
             Text("翻译失败").font(.system(size: 11)).foregroundStyle(.red)
         case .draft, .final:
             Text(line.translation ?? "")
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 // The draft is a quick rough version; the cloud result replaces it a moment later.
                 .foregroundStyle(line.translationState == .draft ? .secondary : .primary)
                 .textSelection(.enabled)
