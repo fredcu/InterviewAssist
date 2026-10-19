@@ -1,8 +1,8 @@
 # Stealth
 
-Native macOS **live transcript + Chinese translation** overlay for calls. Captures meeting audio (and optionally the mic), live-transcribes it in English, and shows each line with its Chinese meaning, **newest line on top**. Built for a non-native English speaker on calls with Australian/US speakers. Personal build — never distribute it (the OpenAI key lives in the user's Keychain and is called directly).
+Native macOS **live transcript + Chinese translation + suggested spoken replies** overlay for calls. Captures meeting audio (and optionally the mic), live-transcribes it in English, shows each line with its Chinese meaning (**newest line on top**, left column), and suggests a ready-to-say English answer with its Chinese meaning (right column). Built for a non-native English speaker on calls and job interviews with Australian/US speakers. Personal build — never distribute it (the OpenAI key lives in the user's Keychain and is called directly).
 
-**Status:** transcript + translation working end to end (verified live, 2026-10-19). English → Simplified Chinese only. Everything else the app used to do (reply suggestions, Interview Pack, Knowledge/Matrix, History) was removed on 2026-10-19; the last version with those is in git history and on branch `backup/pre-transcript-only-wip`.
+**Status:** transcript + translation verified live (2026-10-19). Suggested replies, profile editor, session history, overlay snapshot added and verified against spoken test questions on 2026-10-20. English → Simplified Chinese only. Interview Pack and Knowledge/Matrix were removed on 2026-10-19 and are not coming back in that form (the profile is one editable Markdown file now); the old code is on branch `backup/pre-transcript-only-wip`, including the original `Resources/Knowledge/Matrix.md` evidence matrix.
 
 ## Run / build
 
@@ -12,42 +12,62 @@ sudo ./setup-signing.sh   # ONCE only — creates stable signing cert (see Signi
 ./run.sh                  # build + sign + install to /Applications + launch
 ```
 
-`run.sh` stamps a fresh build number (`YYYYMMDD.HHMM` in `CFBundleVersion`), regenerates the Xcode project, builds **Release**, signs, installs to `/Applications/InterviewAssist.app`, and launches (it kills a running copy first). The build number shows in the menu bar and Settings — use it to confirm the running app reflects your latest code.
+`run.sh` stamps a fresh build number (`YYYYMMDD.HHMM` in `CFBundleVersion`), regenerates the Xcode project, builds **Release**, signs, installs to `/Applications/InterviewAssist.app`, and launches (it kills a running copy first). The build number shows in the menu bar and Settings — use it to confirm the running app reflects your latest code. It rewrites `Resources/Info.plist`, so a `chore: bump build number` commit follows each feature commit.
 
 - **Menu-bar agent** (`LSUIElement`) — no dock icon. Look for the waveform icon top-right. The Xcode target/scheme is `Stealth`, but `PRODUCT_NAME = InterviewAssist`, so the installed bundle and executable are both named `InterviewAssist`.
 - **Needs macOS 26.4+** — the on-device translation draft uses `TranslationSession(installedSource:target:)`. Install the English→Chinese language pack in System Settings > General > Language & Region > Translation Languages.
-- **Debug log:** `~/Library/Logs/Stealth/stealth.log` (`DebugLog` writes here). Translation timing lines: `TRANSLATE draft … ms`, `TRANSLATE cloud … ms`.
-- **Tests:** `xcodebuild -project Stealth.xcodeproj -scheme Stealth -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test`
-- After a rebuild the Keychain key may need one-time re-authorization: Settings > **Authorize Existing Key…** (`scripts/keychain-preflight.sh` prints `KEYCHAIN_INTERACTION_REQUIRED` when it does).
+- **Debug log:** `~/Library/Logs/Stealth/stealth.log` (`DebugLog` writes here). Timing lines: `TRANSLATE draft … ms`, `TRANSLATE cloud … ms`, `REPLY … ms reply: <text> | Q: <question>` (also `skip` / `failed`).
+- **Tests:** `xcodebuild -project Stealth.xcodeproj -scheme Stealth -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test` (run `xcodegen generate` first when files were added; the `.xcodeproj` is git-ignored).
+- After a rebuild the Keychain key may need one-time re-authorization: Settings > **Authorize Existing Key…** (`scripts/keychain-preflight.sh` prints `KEYCHAIN_INTERACTION_REQUIRED` when it does). Start is greyed out until then. A relaunch also resets listening, so **Start must be clicked again after every `run.sh`**.
+
+### Testing without a call or Accessibility permission
+No tool in this setup can click the menu bar or read the overlay through Accessibility. What works:
+- Play questions into the system audio: `say -v Karen "Which ERP systems have you used?"` (the app listens to system audio; mic is off by default). Wait ~6 s between questions.
+- Read results from the session file `history/*.jsonl` (below) or the `REPLY` lines in `stealth.log`.
+- See the overlay: `kill -USR1 $(pgrep -f "MacOS/InterviewAssist$")` writes a PNG to `~/Library/Application Support/InterviewAssist/snapshots/` (path logged as `SNAPSHOT saved …`); read the PNG. Same as menu **Save Overlay Snapshot**. Materials render as flat dark in it.
 
 ## Architecture
 
 ```
 System audio (ScreenCaptureKit)  → RealtimeClient(.them) ─┐
-Microphone   (AVAudioEngine)      → RealtimeClient(.you)  ─┤→ TranscriptStore → OverlayView (newest first)
+Microphone   (AVAudioEngine)      → RealtimeClient(.you)  ─┤→ TranscriptStore ─→ OverlayView left  (newest first)
                                                            │         ▲
                           each finished line ──→ Translator ─────────┘  draft (on-device) → final (cloud)
+
+each finished Them line (any line in Phone mode)
+   + last 8 lines + earlier suggested answers + ProfileStore text
+   ──→ ReplySuggester (gpt-4.1) ──→ ReplyStore ─→ OverlayView right (newest first)
+          SKIP / failure: no card                    english → Translator → chinese
+every step above also appends to HistoryLog (one JSONL per Start→Stop)
 ```
 
 - `AppCoordinator` (`Stores/`) wires everything; the single source of truth for app state.
-- `Translator` (`Translation/`): per finished line, an Apple `TranslationSession` (`.lowLatency`, ~70 ms) shows a grey **draft**; a `gpt-4.1-mini` HTTP call (~0.8–1.1 s, 5 s timeout) **replaces** it. Cloud failure keeps the draft, or shows "翻译失败" if there is none. A late draft never overwrites a final. Both paths are warmed at Start.
-- **Modes:** Standard (system audio + optional mic, mute toggle) and Phone (mic only, for iPhone speakerphone interviews).
-- Overlay is an `NSPanel` with `sharingType = .none` → **invisible to screen capture/sharing** (so you can't screenshot it either). Floating, all Spaces, draggable, resizable.
+- `Translator` (`Translation/`): per finished line, an Apple `TranslationSession` (`.lowLatency`, ~70 ms) shows a grey **draft**; a `gpt-4.1-mini` HTTP call (~0.8–1.1 s, 5 s timeout) **replaces** it. Cloud failure keeps the draft, or shows "翻译失败" if there is none. A late draft never overwrites a final. Both paths are warmed at Start. Reply English goes through the same `Translator`.
+- `ReplySuggester` (`Translation/`): one non-streaming chat call per trigger (~0.7–1.5 s). The newest request cancels the previous one; Fred speaking (Standard mode, mic on) cancels a pending one. Lines under 3 words never trigger. The model outputs `SKIP` when nothing needs answering; the previous card stays on screen.
+- `OpenAIChat.complete` (`Support/`) is the one chat-completions call used by both Translator and ReplySuggester.
+- **Modes:** Standard (system audio + optional mic, mute toggle) and Phone (mic only, for iPhone speakerphone interviews; every line is labelled "Phone" and counts as the other side).
+- Overlay is an `NSPanel` with `sharingType = .none` → **invisible to screen capture/sharing**. Floating, all Spaces, 780×460 default, two columns (left 42% transcript, right suggested replies). Moved by the header (centre capsule), resized by strips on all four edges and corners.
 - Hotkey: ⌥H shows/hides the overlay (Carbon, no Accessibility permission).
+- Menu: Start/Stop, mic mute, show/hide overlay, **Edit Profile…**, **Show History in Finder**, **Save Overlay Snapshot**, Settings…, Quit.
 
 ### File map
-- `Support/Config.swift` — all tuning knobs (Realtime model, transcription model, VAD, translation model/timeout/prompt).
+- `Support/Config.swift` — all tuning knobs (Realtime model, transcription model, VAD, translation model/timeout/prompt, reply model/prompt/context size/min words/cards kept).
 - `Support/KeychainStore.swift`, `KeychainPreflightCLI.swift` — OpenAI key in macOS Keychain (never on disk) and its non-interactive probe.
 - `Support/AppInfo.swift`, `DebugLog.swift` — build info, file logger.
+- `Support/AppFolder.swift` — `~/Library/Application Support/InterviewAssist/` (`profile.md`, `history/`, `snapshots/`).
+- `Support/OpenAIChat.swift` — shared non-streaming chat-completions call.
 - `Audio/AudioCaptureManager.swift`, `MicCaptureManager.swift` — 24 kHz PCM16 capture.
 - `Realtime/RealtimeClient.swift` — one transcription WebSocket session per source.
 - `Stores/TranscriptStore.swift` — `[TranscriptLine{speaker,at,content,translation,translationState}]`, partials, `newestFirst`.
-- `Stores/AppCoordinator.swift` — pipeline wiring + lifecycle + Keychain state.
-- `Translation/Translator.swift` — draft + cloud translation.
-- `Overlay/OverlayWindow.swift`, `OverlayView.swift` — the stealth panel and its SwiftUI content.
+- `Stores/ReplyStore.swift` — `[ReplyCard{lineID,question,english,chinese,chineseState}]` newest first (5 kept), `isThinking`.
+- `Stores/ProfileStore.swift` — Fred's profile Markdown in memory, autosaved 0.5 s after typing; starts from a template (Answer preferences + empty sections) when no file exists; flushed at quit.
+- `Stores/HistoryLog.swift` — `history/yyyyMMdd-HHmmss.jsonl`, one event per line (`session, line, zh, reply, reply_zh, skip, reply_failed, stop`); file created at the first event.
+- `Stores/AppCoordinator.swift` — pipeline wiring + lifecycle + reply triggering + Keychain state.
+- `Translation/Translator.swift` — draft + cloud translation. `Translation/ReplySuggester.swift` — prompt building + `SKIP` parsing.
+- `Overlay/OverlayWindow.swift`, `OverlayView.swift` — the stealth panel and its SwiftUI content. `Overlay/WindowHandles.swift` — edge/corner resize handles and the header move handle.
 - `Hotkeys/HotkeyManager.swift` — ⌥H.
-- `Settings/SettingsView.swift` — API key entry + Keychain authorize.
-- `StealthApp.swift` — `@main`, MenuBarExtra + AppDelegate.
+- `Settings/SettingsView.swift` — API key entry + Keychain authorize. `Settings/ProfileEditorView.swift` — Markdown editor window (`NSTextView` with regex colouring).
+- `StealthApp.swift` — `@main`, MenuBarExtra + AppDelegate (profile window, history folder, snapshot + `SIGUSR1`).
 
 ## Locked design decisions
 
@@ -56,17 +76,24 @@ Microphone   (AVAudioEngine)      → RealtimeClient(.you)  ─┤→ Transcript
 - **OpenAI Realtime API (GA)** over WebSocket for transcription (`gpt-realtime-2.1` session, `gpt-transcribe`).
 - **Two-step translation** (local draft, then cloud) because local-only translation got idioms and jargon wrong in testing: `deck`→甲板, `breaking up`→分手, `ticket`→票. Apple's on-device LLM fixed idioms but flipped who-asks-whom ("what did you do" → "what did I do") and tripped a safety filter, so it is not used. `.highFidelity` Apple strategy may use Apple servers — not used.
 - **Two-sided transcript**: mic (You, blue) + system (Them, green), each timestamped (HH:mm). Phone mode labels the mic side "Phone".
+- **Replies use `gpt-4.1`, not `-mini`**: mini invented headcounts ("three or four people") and benefits the profile did not state; 4.1 stayed within the profile at the same ~1 s latency. Non-streaming; add streaming only if `REPLY … ms` gets slow.
+- **One profile file, edited in the app** (menu **Edit Profile…**), stored in the app's own data folder, sent as the tail of the system prompt on every reply request (instructions first so OpenAI can cache the prefix). No file picker, no bundled copy: the profile holds personal facts and stays out of git. Keep phone/email out of it — it goes to OpenAI with every request.
+- **Reply style rules live in `Config.replyInstructions`**: spoken English, contractions, short; simple questions 1–2 sentences; behavioural and hypothetical questions follow STAR order as one smooth paragraph **with no S/T/A/R labels**; ONE story, never merged; a hypothetical with no matching story says "I'd…" and is not presented as past. Facts only from the profile; a Limit applies only to the role it is written under; no invented results, benefits, headcounts or traits; a weakness must be a real listed Limit. The profile's own "Answer preferences" section can override.
 
 ## Critical gotchas (hit during bring-up — don't regress these)
 
 1. **Realtime API is GA, not beta.** NO `OpenAI-Beta` header. Session schema is nested: `session.audio.input.{format:{type:"audio/pcm",rate:24000}, transcription, turn_detection}`. The `session.update` payload is asserted in `RealtimeClientSessionPayloadTests` — change it only with a live check.
 2. **"Socket is not connected" had two causes:** (a) calling `receive()` before the WS opens → start the receive loop only from `didOpenWithProtocol`; (b) VAD disabled meant the buffer was never committed, so the server closed the idle socket (~30 s). Fix: `server_vad` with `create_response: false`. An `isClosing`-style guard suppresses the expected receive failure on intentional `disconnect()`.
 3. **VAD silence = 700 ms** (`Config.vadSilenceMs`). 200 ms fragmented continuous speech and clipped boundary words. Transcription is sentence-chunked, not word-by-word.
-4. **VAD `threshold` must be binary-clean** (0.25 / 0.5): `JSONSerialization` prints 0.3 as `0.29999999999999999` and the API rejects it. See `tasks/lessons.md`.
-5. **Echo:** speaker output bleeds into the mic and gets labeled "You". The mic-mute toggle is the fix when it happens.
+4. **VAD `threshold` must be binary-clean** (0.25 / 0.5): `JSONSerialization` prints 0.3 as `0.29999999999999999` and the API rejects it. See `tasks/lessons.md`. The chat calls use temperature 0 / 0.5 for the same reason.
+5. **Echo:** speaker output bleeds into the mic and gets labeled "You". The mic-mute toggle is the fix when it happens. The mic is **off by default**, so the transcript normally has no "You" lines.
 6. **Don't double-commit transcript lines.** On `transcription.completed`, `clearPartial(speaker)` then `commit(line)`.
 7. **The first ~0.4 s after Start is dropped** (`sendAudio DROPPED (state=connecting)`) — the socket isn't open yet. Wait for "Listening" before speaking.
-8. **The overlay can't be screenshotted** (`sharingType = .none`). To check how it looks, look at the screen yourself; to check behaviour, read `stealth.log`.
+8. **The overlay can't be screen-captured** (`sharingType = .none`), and Accessibility is not granted to the shell. Use the in-process snapshot (`kill -USR1`, see Testing) to see it; to check behaviour, read `history/*.jsonl` or `stealth.log`.
+9. **Reply prompt: answer only the LAST transcript line.** With the mic off, Fred's answers never appear in the transcript, so every earlier Them question looks unanswered and the model re-answered the previous question. The prompt names the last line explicitly, and earlier suggested answers are inserted after their question as `Fred (suggested answer, probably said): …` so follow-ups (result, why, how many) stay on the same story. Don't drop either.
+10. **A profile Limit is scoped.** "No formal line management" is under Culligan only; the model once told Fred he had never managed people (he managed 2 at Phonix, 3 at UFIDA). Keep Limits next to the role they belong to and state positive facts too (`People management` line).
+11. **`isMovableByWindowBackground` does not work through the SwiftUI content** of the overlay. Moving uses `WindowMoveHandle` (header) and resizing uses `ResizeHandles`; both measure drags from `NSEvent.mouseLocation`, not the view, because the view moves with the window.
+12. **`ProfileStore` holds the text in memory and writes at quit.** Editing `profile.md` on disk while the app runs is overwritten at the next save/quit. Edit through the app, or quit first.
 
 ## Signing (why permissions used to keep resetting)
 
@@ -83,4 +110,6 @@ Both prompt the first time you click **Start Listening**. If a grant seems ignor
 
 - Local transcription (e.g. WhisperKit / Apple SpeechAnalyzer) to drop the OpenAI key — quality vs `gpt-transcribe` untested.
 - Other target languages.
-- Saving/exporting transcripts.
+- In-app history browser / transcript export (history is JSONL files, opened via **Show History in Finder**).
+- Streaming replies, and a hotkey to force or regenerate a reply (replies are fully automatic).
+- Profile fields the model cannot supply itself: `Target role` and `Canned answers` (self-introduction, why this role, strengths, weakness, availability/rate) are empty in the template and make the biggest difference to answer quality; without them the answers to those questions are generic.
