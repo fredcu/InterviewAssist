@@ -4,6 +4,8 @@ import Combine
 /// One suggested spoken answer, with the line it answers and its Chinese meaning.
 struct ReplyCard: Identifiable, Equatable {
     let id = UUID()
+    /// The transcript line this answers.
+    let lineID: UUID
     /// The finished line from the other side that triggered this suggestion.
     let question: String
     let english: String
@@ -19,8 +21,8 @@ final class ReplyStore: ObservableObject {
     @Published var isThinking = false
 
     @discardableResult
-    func add(question: String, english: String) -> UUID {
-        let card = ReplyCard(question: question, english: english)
+    func add(question: String, english: String, lineID: UUID = UUID()) -> UUID {
+        let card = ReplyCard(lineID: lineID, question: question, english: english)
         cards = Array(([card] + cards).prefix(Config.replyKeepCount))
         return card.id
     }

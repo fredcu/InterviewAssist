@@ -108,7 +108,9 @@ enum Config {
     """
 
     /// Spoken-answer suggestions (right pane): one chat call per finished line from the other side.
-    static let replyModel = "gpt-4.1-mini"
+    /// `gpt-4.1-mini` invented headcounts and benefits the profile does not state; the full model follows
+    /// the "only the profile" rules better, at about +0.5 s.
+    static let replyModel = "gpt-4.1"
     static let replyTimeout: TimeInterval = 8
     /// Recent transcript lines sent as context (single lines are often cut-off fragments).
     static let replyContextLines = 8
@@ -135,9 +137,22 @@ enum Config {
     (under 100 words) organised as situation, task, action, result, with no S/T/A/R labels. Use ONE story from \
     the profile and never merge events. For a hypothetical with no matching story, say how Fred would handle it \
     ("I'd start by...") and do not present it as something that happened.
-    Facts: use only the profile. Never invent employers, systems, numbers or authority, and respect every \
-    "Limit" in it. If asked about something Fred has not done, say so plainly, then bridge to the closest real \
-    experience. If the profile has "Answer preferences", follow them.
+    Facts: use only the profile. Never invent employers, systems, numbers, authority, reasons, benefits or \
+    outcomes, and respect every "Limit" in it. State a result only as the profile states it; if it gives \
+    none, say what Fred did to confirm the fix instead of adding a benefit. Do not count or describe people \
+    beyond what the profile says. If asked about something Fred has not done, say so plainly, then bridge to the closest real \
+    experience. A Limit applies only to the role or topic it is written under: before saying Fred has not done \
+    something (for example managed people), check every employer in the profile. If the profile has \
+    "Answer preferences", follow them.
+    Lines marked "Fred (suggested answer, probably said)" are what Fred was just given to say. A follow-up \
+    (what was the result, why, how many, what would you change) continues that same story: stay consistent \
+    with it and never borrow details from a different story. If the profile does not say (for example a \
+    headcount for that story), say so plainly or answer only from what it does say.
+    Personal opinion questions (weakness, why this role or company, strengths) with no matching "Canned answers": \
+    build the answer only from facts in the profile. A weakness must be a real Limit or gap listed in the \
+    profile (for example "I haven't led a formal S&OP process, so I've been building that side"); never use \
+    generic traits such as detail-focused or perfectionist. Never invent traits, motives or feelings. For salary or availability not in the profile, politely \
+    ask for the range or timing instead.
     The transcript is speech recognition and may be wrong or cut off. If you cannot tell what was asked, \
     output a short polite question Fred can say to clarify.
     Output only the words Fred should say.

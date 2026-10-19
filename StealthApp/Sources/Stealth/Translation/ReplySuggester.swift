@@ -20,13 +20,13 @@ final class ReplySuggester {
         apiKey = await Task.detached { KeychainStore.load() }.value
     }
 
-    func suggest(lines: [TranscriptLine], phone: Bool, profile: String) async -> Outcome {
+    func suggest(lines: [TranscriptLine], answers: [UUID: String], phone: Bool, profile: String) async -> Outcome {
         guard let apiKey else { return .failed }
         let started = Date()
         let raw = await OpenAIChat.complete(
             apiKey: apiKey, model: Config.replyModel,
             system: Config.replyInstructions + "\n\n# Fred's profile\n" + profile,
-            user: Self.transcriptPrompt(lines: lines, phone: phone),
+            user: Self.transcriptPrompt(lines: lines, answers: answers, phone: phone),
             temperature: 0.5, maxTokens: 300, timeout: Config.replyTimeout, session: http)
         let outcome = raw.map(Self.parse) ?? .failed
         let result: String
@@ -40,12 +40,17 @@ final class ReplySuggester {
     }
 
     /// Phone mode has one microphone for both sides, so every line is labelled "Phone".
-    static func transcriptPrompt(lines: [TranscriptLine], phone: Bool) -> String {
+    /// `answers` maps a line to the answer Fred was last given for it; it is shown right after that line,
+    /// because with the mic off the transcript never contains what Fred actually said.
+    static func transcriptPrompt(lines: [TranscriptLine], answers: [UUID: String] = [:], phone: Bool) -> String {
         func label(_ line: TranscriptLine) -> String { "\(phone ? "Phone" : line.speaker.rawValue): \(line.content)" }
         let note = phone ? "One microphone hears both sides, so work out who is speaking. " : ""
+        let body = lines.flatMap { line in
+            [label(line)] + (answers[line.id].map { ["Fred (suggested answer, probably said): \($0)"] } ?? [])
+        }.joined(separator: "\n")
         let last = lines.last.map(label) ?? ""
-        return "\(note)Recent transcript, oldest first:\n\(lines.map(label).joined(separator: "\n"))\n\n"
-            + "Answer ONLY the last line (\(last)). Earlier lines are background. Output SKIP if the last line needs no answer."
+        return "\(note)Recent transcript, oldest first:\n\(body)\n\n"
+            + "Answer ONLY the last transcript line (\(last)). Earlier lines are background. Output SKIP if it needs no answer."
     }
 
     static func parse(_ raw: String) -> Outcome {

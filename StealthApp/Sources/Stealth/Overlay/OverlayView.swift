@@ -7,9 +7,6 @@ struct OverlayView: View {
     @ObservedObject var transcript: TranscriptStore
     @ObservedObject var replies: ReplyStore
 
-    /// Window size captured at the start of a resize drag (cumulative-translation baseline).
-    @State private var lastDragSize: CGSize?
-
     init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
         self.transcript = coordinator.transcript
@@ -37,43 +34,10 @@ struct OverlayView: View {
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+                .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
         )
-        .overlay(alignment: .bottomTrailing) { resizeHandle }
+        .overlay { ResizeHandles() }
         .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
-    }
-
-    /// Bottom-right drag handle that resizes the window (borderless panels hide
-    /// the native grip). Dragging changes the window's frame live.
-    private var resizeHandle: some View {
-        Image(systemName: "arrow.down.right")
-            .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(.tertiary)
-            .padding(5)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(coordinateSpace: .global)
-                    .onChanged { value in resizeWindow(translation: value.translation) }
-                    .onEnded { _ in lastDragSize = nil }
-            )
-            .help("Drag to resize")
-    }
-
-    private func resizeWindow(translation: CGSize) {
-        guard let window = NSApp.windows.first(where: { $0 is OverlayWindow }) else { return }
-        // Capture the size once at drag start; translation is cumulative from there.
-        if lastDragSize == nil { lastDragSize = window.frame.size }
-        let start = lastDragSize!
-
-        let minS = window.minSize, maxS = window.maxSize
-        let newW = min(max(start.width + translation.width, minS.width), maxS.width)
-        let newH = min(max(start.height - translation.height, minS.height), maxS.height)
-
-        var frame = window.frame
-        // Keep the top-left anchored while the bottom-right corner moves.
-        frame.origin.y += frame.size.height - newH
-        frame.size = NSSize(width: newW, height: newH)
-        window.setFrame(frame, display: true)
     }
 
     private var header: some View {
@@ -138,6 +102,7 @@ struct OverlayView: View {
                 .font(.system(size: 10))
                 .foregroundStyle(.tertiary)
         }
+        .background { WindowMoveHandle() }
     }
 
     /// Newest on top. In-progress speech (dim, English only) sits above the finished lines.

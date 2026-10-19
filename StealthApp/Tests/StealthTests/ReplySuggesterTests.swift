@@ -28,6 +28,15 @@ final class ReplySuggesterTests: XCTestCase {
         XCTAssertTrue(prompt.contains("Them: Tell me about UAT.\nYou: Sure."))
     }
 
+    func testEarlierSuggestedAnswerFollowsItsQuestion() {
+        let q1 = TranscriptLine(speaker: .them, at: Date(), content: "Tell me about a time something went wrong.")
+        let q2 = TranscriptLine(speaker: .them, at: Date(), content: "What was the result?")
+        let prompt = ReplySuggester.transcriptPrompt(lines: [q1, q2], answers: [q1.id: "I traced the negative stock."], phone: false)
+        XCTAssertTrue(prompt.contains(
+            "Them: Tell me about a time something went wrong.\nFred (suggested answer, probably said): I traced the negative stock.\nThem: What was the result?"))
+        XCTAssertTrue(prompt.contains("Answer ONLY the last transcript line (Them: What was the result?)"))
+    }
+
     func testPhoneModeLabelsEveryLinePhone() {
         let lines = [TranscriptLine(speaker: .you, at: Date(), content: "Why this role?")]
         let prompt = ReplySuggester.transcriptPrompt(lines: lines, phone: true)

@@ -149,10 +149,11 @@ final class AppCoordinator: ObservableObject {
         replies.isThinking = true
         let context = Array(transcript.lines.suffix(Config.replyContextLines))
         let profileText = profile.text
+        let answers = Dictionary(replies.cards.map { ($0.lineID, $0.english) }, uniquingKeysWith: { first, _ in first })
         replyTask = Task { [weak self] in
             guard let self else { return }
             let started = Date()
-            let outcome = await self.suggester.suggest(lines: context, phone: phone, profile: profileText)
+            let outcome = await self.suggester.suggest(lines: context, answers: answers, phone: phone, profile: profileText)
             guard !Task.isCancelled else { return }
             self.replies.isThinking = false
             let ms = Int(Date().timeIntervalSince(started) * 1000)
@@ -163,7 +164,7 @@ final class AppCoordinator: ObservableObject {
             case .failed:
                 self.history.record(["type": "reply_failed", "q": line.content, "ms": ms])
             case .reply(let english):
-                let id = self.replies.add(question: line.content, english: english)
+                let id = self.replies.add(question: line.content, english: english, lineID: line.id)
                 let replyID = id.uuidString
                 self.history.record(["type": "reply", "id": replyID, "q": line.content, "text": english, "ms": ms])
                 self.translator.translate(english) { [weak self] text, state in
