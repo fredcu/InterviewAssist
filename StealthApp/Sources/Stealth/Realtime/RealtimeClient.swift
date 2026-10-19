@@ -7,8 +7,7 @@ import OSLog
 ///  - connect with the Keychain API key
 ///  - configure the session for input-audio transcription (live transcript)
 ///  - stream system audio up as base64 PCM16
-///  - surface transcription deltas (the other people's speech → text)
-///  - on demand, request a single text suggestion using recent transcript context
+///  - surface transcription deltas (this source's speech → text)
 ///
 /// All published callbacks are invoked on the main actor.
 @MainActor
@@ -27,36 +26,21 @@ final class RealtimeClient: NSObject, ObservableObject {
     /// Which side of the conversation this client transcribes.
     let speaker: Speaker
 
-    /// Only the client that owns conversation context (the "them" side) generates
-    /// reply suggestions. The mic client transcribes only.
-    let handlesSuggestions: Bool
-
-    init(speaker: Speaker, handlesSuggestions: Bool) {
+    init(speaker: Speaker) {
         self.speaker = speaker
-        self.handlesSuggestions = handlesSuggestions
         super.init()
     }
 
     // Callbacks wired up by the coordinator.
     var onTranscriptDelta: ((String, Speaker) -> Void)?
     var onTranscriptCompleted: ((String, Speaker) -> Void)?
-    var onSuggestionDelta: ((String) -> Void)?
-    var onSuggestionDone: (() -> Void)?
     var onError: ((String) -> Void)?
     var onStateChanged: (() -> Void)?
 
     private let log = Logger(subsystem: "com.stealth.app", category: "realtime")
     private var task: URLSessionWebSocketTask?
     private var session: URLSession?
-    private var tone: ReplyTone = .professional
-
-    // Tracks which response is a user-requested suggestion vs. background activity.
-    private var pendingSuggestionResponseID: String?
-    private var pendingRequestID: String?
-    private var hasSuggestionText = false
-    private var suggestionRequestedAt: DispatchTime?
     private var connectionTimeout: Task<Void, Never>?
-    private var suggestionTimeout: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
     private var reconnectAttempts = 0
     private var wantsConnection = false
@@ -66,15 +50,12 @@ final class RealtimeClient: NSObject, ObservableObject {
     /// Tests capture outgoing events without opening sockets or loading credentials.
     var debugSendEvent: (([String: Any]) -> Void)?
     func debugSetState(_ value: ConnectionState) { state = value }
-    func debugExpireSuggestion() { suggestionDidTimeOut() }
     func debugFailConnection(reconnect: Bool = false) {
         wantsConnection = reconnect
         failConnection("Test connection lost")
     }
     var debugReconnectAttempts: Int { reconnectAttempts }
     #endif
-
-    func setTone(_ tone: ReplyTone) { self.tone = tone }
 
     // MARK: - Connection
 
@@ -121,7 +102,6 @@ final class RealtimeClient: NSObject, ObservableObject {
         reconnectTask?.cancel()
         reconnectTask = nil
         closeTransport()
-        clearSuggestion()
         state = .disconnected
     }
 
@@ -135,20 +115,6 @@ final class RealtimeClient: NSObject, ObservableObject {
         session = nil
     }
 
-    private func clearSuggestion() {
-        suggestionTimeout?.cancel()
-        suggestionTimeout = nil
-        pendingRequestID = nil
-        pendingSuggestionResponseID = nil
-        suggestionRequestedAt = nil
-        hasSuggestionText = false
-    }
-
-    private func failSuggestion(_ message: String) {
-        clearSuggestion()
-        onError?(message)
-    }
-
     nonisolated static func userFacingConnectionMessage(_ message: String, willRetry: Bool) -> String {
         let lower = message.lowercased()
         let isLowLevelTransportFailure =
@@ -159,8 +125,8 @@ final class RealtimeClient: NSObject, ObservableObject {
 
         guard isLowLevelTransportFailure else { return message }
         return willRetry
-            ? "Connection lost. Reconnecting; press Reply again when connected."
-            : "Connection lost. Press Reply to reconnect."
+            ? "Connection lost. Reconnecting…"
+            : "Connection lost. Press Start to reconnect."
     }
 
     private func failConnection(_ message: String, retry: Bool = true) {
@@ -171,7 +137,7 @@ final class RealtimeClient: NSObject, ObservableObject {
             "[\(speaker.rawValue)] connection failure retry=\(willRetry) wants=\(wantsConnection) attempts=\(reconnectAttempts) message=\(message)"
         )
         closeTransport()
-        failSuggestion(Self.userFacingConnectionMessage(message, willRetry: willRetry))
+        onError?(Self.userFacingConnectionMessage(message, willRetry: willRetry))
         guard willRetry else {
             state = .failed(message)
             return
@@ -186,15 +152,8 @@ final class RealtimeClient: NSObject, ObservableObject {
         }
     }
 
-    private func suggestionDidTimeOut() {
-        guard pendingRequestID != nil else { return }
-        // Reopen the socket so a late response cannot collide with a manual retry.
-        failConnection("Answer timed out. Reconnecting; press Reply to retry when connected.")
-    }
-
     /// Builds the `session.update` payload (GA schema): a realtime session with
-    /// input-audio transcription enabled, but NO automatic responses — we drive the
-    /// reply suggestion manually when the user presses the hotkey.
+    /// input-audio transcription enabled, but NO automatic responses.
     ///
     /// Pulled out as its own (internal, `@testable`-visible) function so the payload
     /// shape can be asserted in unit tests without a live WebSocket.
@@ -224,8 +183,7 @@ final class RealtimeClient: NSObject, ObservableObject {
                         ],
                         // Server VAD detects speech boundaries and auto-commits the
                         // audio buffer, which is what triggers transcription. We keep
-                        // `create_response: false` so it NEVER auto-replies — reply
-                        // suggestions stay manual (⌥Space). Without VAD the buffer is
+                        // `create_response: false` so it NEVER auto-replies. Without VAD the buffer is
                         // never committed, no transcription fires, and the server
                         // eventually closes the idle socket (close code 1001).
                         "turn_detection": [
@@ -278,66 +236,6 @@ final class RealtimeClient: NSObject, ObservableObject {
         send(event)
     }
 
-    // MARK: - Suggestion request (hotkey)
-
-    /// Transport-level request to generate a text suggestion using explicit instructions and input text.
-    func requestSuggestion(instructions: String, inputText: String) {
-        guard pendingRequestID == nil else { return }
-        guard state == .connected else {
-            onError?("Not connected yet.")
-            return
-        }
-        let requestID = "suggestion_" + UUID().uuidString
-        let event: [String: Any] = [
-            "event_id": requestID,
-            "type": "response.create",
-            "response": [
-                "output_modalities": ["text"],
-                "instructions": instructions,
-                "metadata": ["request_id": requestID],
-                "input": [[
-                    "type": "message",
-                    "role": "user",
-                    "content": [["type": "input_text", "text": inputText]],
-                ]],
-            ],
-        ]
-        pendingRequestID = requestID
-        pendingSuggestionResponseID = nil
-        hasSuggestionText = false
-        suggestionRequestedAt = DispatchTime.now()
-        suggestionTimeout = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(30)) } catch { return }
-            guard let self, self.pendingRequestID == requestID else { return }
-            self.suggestionDidTimeOut()
-        }
-        send(event)
-    }
-
-    /// Convenience wrapper for recap and follow-up suggestion modes.
-    func requestSuggestion(context: String, mode: SuggestionMode) {
-        let task: String
-        switch mode {
-        case .reply:
-            task = "Answer the current question concisely and directly."
-        case .recap:
-            task = "Recap the conversation so far."
-        case .followUp:
-            task = "Suggest one follow-up question I could ask."
-        }
-        let prompt = """
-        Recent transcript of the call (most recent line last):
-        ---
-        \(context.isEmpty ? "(no speech captured yet)" : context)
-        ---
-        \(task)
-        """
-        requestSuggestion(
-            instructions: Config.suggestionInstructions(mode: mode, tone: tone),
-            inputText: prompt
-        )
-    }
-
     // MARK: - Send / receive plumbing
 
     private func send(_ json: [String: Any]) {
@@ -350,7 +248,7 @@ final class RealtimeClient: NSObject, ObservableObject {
         }
         guard let data = try? JSONSerialization.data(withJSONObject: json),
               let string = String(data: data, encoding: .utf8)
-        else { failSuggestion("Could not encode the request."); return }
+        else { onError?("Could not encode the request."); return }
         task.send(.string(string)) { [weak self] error in
             if let error {
                 Task { @MainActor in
@@ -412,45 +310,8 @@ final class RealtimeClient: NSObject, ObservableObject {
                 onTranscriptCompleted?(transcript, speaker)
             }
 
-        // --- Suggestion text streaming back ---
-        case "response.created":
-            guard let response = obj["response"] as? [String: Any],
-                  matchesPendingRequest(response) else { return }
-            pendingSuggestionResponseID = response["id"] as? String
-
-        case "response.text.delta", "response.output_text.delta":
-            guard pendingRequestID != nil,
-                  let responseID = obj["response_id"] as? String,
-                  responseID == pendingSuggestionResponseID else { return }
-            if let start = suggestionRequestedAt {
-                let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000.0
-                suggestionRequestedAt = nil
-                InterviewDiagnostics.logFirstTokenLatency(latencyMs: elapsedMs)
-            }
-            if let delta = obj["delta"] as? String {
-                hasSuggestionText = hasSuggestionText || !delta.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                onSuggestionDelta?(delta)
-            }
-
-        case "response.done", "response.completed":
-            guard let response = obj["response"] as? [String: Any],
-                  matchesPendingRequest(response) else { return }
-            guard response["status"] as? String == "completed", hasSuggestionText else {
-                let details = response["status_details"] as? [String: Any]
-                let error = details?["error"] as? [String: Any]
-                let status = response["status"] as? String ?? "unknown status"
-                let reason = error?["message"] as? String ?? details?["reason"] as? String
-                    ?? (status == "completed" ? "empty answer" : status)
-                failSuggestion("Answer not completed (\(reason)). Press Reply to retry.")
-                return
-            }
-            clearSuggestion()
-            onSuggestionDone?()
-
         case "error":
             let err = obj["error"] as? [String: Any]
-            if let eventID = err?["event_id"] as? String,
-               eventID.hasPrefix("suggestion_"), eventID != pendingRequestID { return }
             let message = err?["message"] as? String ?? "Unknown realtime error"
             let code = err?["code"] as? String ?? "?"
             let param = err?["param"] as? String ?? "?"
@@ -459,7 +320,7 @@ final class RealtimeClient: NSObject, ObservableObject {
             if state == .connecting {
                 failConnection(message, retry: false)
             } else {
-                failSuggestion(message)
+                onError?(message)
             }
 
         default:
@@ -467,12 +328,6 @@ final class RealtimeClient: NSObject, ObservableObject {
         }
     }
 
-    private func matchesPendingRequest(_ response: [String: Any]) -> Bool {
-        guard let pendingRequestID,
-              let metadata = response["metadata"] as? [String: Any],
-              metadata["request_id"] as? String == pendingRequestID else { return false }
-        return pendingSuggestionResponseID == nil || response["id"] as? String == pendingSuggestionResponseID
-    }
 }
 
 // MARK: - URLSessionWebSocketDelegate

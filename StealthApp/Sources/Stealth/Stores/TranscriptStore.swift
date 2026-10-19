@@ -7,12 +7,24 @@ enum Speaker: String {
     case you = "You"
 }
 
-/// One finished transcript line, with speaker + timestamp.
+/// Where a line's Chinese translation stands.
+enum TranslationState: Equatable {
+    /// Requested, nothing to show yet.
+    case pending
+    /// Quick on-device translation; the cloud result will replace it.
+    case draft
+    case final
+    case failed
+}
+
+/// One finished transcript line, with speaker + timestamp + its Chinese translation.
 struct TranscriptLine: Identifiable, Equatable {
     let id = UUID()
     let speaker: Speaker
     let at: Date
     let content: String
+    var translation: String?
+    var translationState: TranslationState = .pending
 
     var clock: String {
         let f = DateFormatter()
@@ -24,11 +36,15 @@ struct TranscriptLine: Identifiable, Equatable {
 /// Observable two-sided transcript (You / Them), updated immutably.
 @MainActor
 final class TranscriptStore: ObservableObject {
+    /// Oldest first.
     @Published private(set) var lines: [TranscriptLine] = []
 
     /// In-progress (not-yet-final) text per speaker, shown dimmer while streaming.
     @Published private(set) var partialThem: String = ""
     @Published private(set) var partialYou: String = ""
+
+    /// What the overlay shows: the newest line first.
+    var newestFirst: [TranscriptLine] { lines.reversed() }
 
     func appendDelta(_ delta: String, speaker: Speaker) {
         switch speaker {
@@ -45,36 +61,30 @@ final class TranscriptStore: ObservableObject {
         }
     }
 
-    /// Commit the current partial for a speaker as a finished line.
-    func commitPartial(_ speaker: Speaker, now: Date = Date()) {
-        let text: String
-        switch speaker {
-        case .them: text = partialThem; partialThem = ""
-        case .you: text = partialYou; partialYou = ""
-        }
-        commit(text, speaker: speaker, now: now)
-    }
-
-    /// Commit a complete transcribed line.
-    func commit(_ line: String, speaker: Speaker, now: Date = Date()) {
+    /// Commit a complete transcribed line. Returns the new line, or nil if it was empty.
+    @discardableResult
+    func commit(_ line: String, speaker: Speaker, now: Date = Date()) -> TranscriptLine? {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        var next = lines + [TranscriptLine(speaker: speaker, at: now, content: trimmed)]
+        guard !trimmed.isEmpty else { return nil }
+        let new = TranscriptLine(speaker: speaker, at: now, content: trimmed)
+        var next = lines + [new]
         if next.count > Config.transcriptLineLimit {
             next = Array(next.suffix(Config.transcriptLineLimit))
         }
         lines = next
+        return new
     }
 
-    /// Recent transcript (speaker-labelled) for suggestion requests.
-    func recentContext(now: Date = Date(), phoneMode: Bool = false) -> String {
-        let cutoff = now.addingTimeInterval(-Config.suggestionContextWindow)
-        let recent = lines.filter { $0.at >= cutoff }
-        let chosen = recent.isEmpty ? Array(lines.suffix(4)) : recent
-        return chosen.map {
-            let label = phoneMode && $0.speaker == .you ? "Phone" : $0.speaker.rawValue
-            return "\(label): \($0.content)"
-        }.joined(separator: "\n")
+    /// Attach a translation to a line. A late result for a line that was trimmed or cleared is ignored,
+    /// a draft never replaces a final, and a failure never wipes an existing draft.
+    func setTranslation(_ text: String?, state: TranslationState, for id: UUID) {
+        guard let index = lines.firstIndex(where: { $0.id == id }) else { return }
+        if lines[index].translationState == .final, state != .final { return }
+        if state == .failed, lines[index].translation != nil { return }
+        var next = lines
+        next[index].translation = text
+        next[index].translationState = state
+        lines = next
     }
 
     func clear() {

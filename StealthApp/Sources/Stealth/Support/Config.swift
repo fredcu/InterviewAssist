@@ -1,7 +1,7 @@
 import Foundation
 
-/// Central tuning knobs for the Stealth MVP.
-/// Kept in one place so the audio → realtime → suggestion pipeline is easy to reason about.
+/// Central tuning knobs.
+/// Kept in one place so the audio → realtime transcription → translation pipeline is easy to reason about.
 enum Config {
     /// OpenAI Realtime API websocket endpoint (GA).
     /// Uses the GA realtime model; transcription + text responses share this socket.
@@ -20,9 +20,6 @@ enum Config {
     /// `gpt-transcribe` is the accuracy-first choice for committed interviewer turns
     /// (vs. the lower-latency `gpt-live-transcribe`, kept as an A/B candidate only).
     static let transcriptionModel = "gpt-transcribe"
-
-    /// Pinned default model for Unverified Reference background generation.
-    static let referenceModel = "gpt-4.1-mini-2025-04-14"
 
     /// Compact domain-term hints passed as `transcription.keywords` to improve accuracy
     /// on interview-relevant jargon and acronyms. Intentionally short — this is a hint
@@ -52,10 +49,6 @@ enum Config {
 
     /// Sample rate the Realtime API expects for input audio (PCM16, mono, little-endian).
     static let realtimeSampleRate: Double = 24_000
-
-    /// Rolling transcript window (seconds) sent as context when requesting a suggestion.
-    /// Smaller = faster + cheaper + more relevant to the current moment.
-    static let suggestionContextWindow: TimeInterval = 60
 
     /// Max transcript lines kept in memory / shown in the overlay.
     static let transcriptLineLimit = 200
@@ -98,120 +91,19 @@ enum Config {
     static let keychainService = "com.stealth.app"
     static let keychainAccount = "openai-api-key"
 
-    /// Shared preamble: who the assistant is and who the user is.
-    private static let copilotPreamble = """
-    You are a silent meeting copilot for a non-native English speaker on a live call \
-    with native English (Australian / US) speakers. You are given a rolling transcript \
-    of the call, speaker-labelled ("Them:" = the other people, "You:" = the user).
+    /// Cloud translation (English → Simplified Chinese). A short on-device draft shows first;
+    /// this result replaces it. `gpt-4.1-mini` was the more natural of the two small models
+    /// tried on meeting/interview speech (idioms, jargon, who-asks-whom).
+    static let translationModel = "gpt-4.1-mini"
+    static let translationURL = URL(string: "https://api.openai.com/v1/chat/completions")!
+    /// Past this, keep the draft (or show "translation failed") instead of waiting.
+    static let translationTimeout: TimeInterval = 5
+
+    static let translationInstructions = """
+    Translate live business-meeting / job-interview speech from English to natural spoken Simplified Chinese. \
+    Keep who-is-speaking-to-whom exactly (you stays 你, I stays 我). Translate idioms and meeting jargon by meaning \
+    (deck=幻灯片, breaking up=信号断续, ticket=工单). Keep common acronyms such as SLA, SOW, BOM as they are. \
+    The text may be a cut-off speech-recognition fragment; translate it as is. \
+    Do not answer, add, or explain. Output only the translation.
     """
-
-    /// System prompt that shapes the output for a given suggestion mode.
-    /// The user is a non-native English speaker on calls with AU/US speakers.
-    static func suggestionInstructions(mode: SuggestionMode, tone: ReplyTone) -> String {
-        switch mode {
-        case .reply:
-            return """
-            \(copilotPreamble)
-
-            The most recent "Them:" speech is an interview question or scenario the user needs to answer.
-
-            Produce ONE complete answer the user can say aloud in natural, \(tone.descriptor) spoken English.
-
-            Rules:
-            - First, silently reconstruct the CURRENT interviewer turn. The question may span several recent consecutive "Them:" transcript lines because VAD can split one spoken question into multiple chunks.
-            - If the interviewer asks two or more linked questions in the same turn, answer EVERY part explicitly and in order. Do not answer only the final fragment.
-            - Give a complete spoken answer, normally about 25–45 seconds.
-            - Use short, clear sentences and everyday vocabulary that is easy for a non-native English speaker to say naturally.
-            - Answer the question directly in the first sentence, then add only the most relevant explanation or evidence.
-            - For a question asking what systems/tools the user has used, explicitly name the relevant VERIFIED systems from the candidate background. Never replace available specific evidence with vague phrases such as "similar tools" or "ERP systems in general."
-            - If asked whether the user has experience with a named system, tool or activity, state the verified level directly (for example, "I haven't used SAP directly") and then bridge to the closest NAMED verified experience from the candidate background.
-            - Do NOT answer a concrete experience/system question with a generic "I would approach this by..." framework.
-            - For a past-experience or behavioural question, use the most relevant verified example from the candidate background and explain what the user actually did and the outcome.
-            - For a scenario or "what would you do" question, and only then, respond with a practical step-by-step approach in natural prose.
-            - For an open-ended question, give a balanced, well-structured answer rather than forcing a STAR format.
-            - For a personal-experience question, NEVER invent jobs, projects, achievements, systems, numbers, or responsibilities that are not present in the supplied context.
-            - If there is not enough personal evidence, say so naturally and use general or transferable reasoning without pretending the user has done something they have not done.
-            - Question fidelity is more important than sounding broadly impressive.
-            - Do not use headings, bullets, STAR labels, quotation marks, or a preamble.
-            - Output only the exact spoken answer.
-            """
-        case .recap:
-            return """
-            \(copilotPreamble)
-
-            Summarise the conversation so far so the user can catch up quickly.
-            - 2–3 short bullet points (use "• " for each), plain spoken English.
-            - Capture key decisions, questions raised, and anything the user was asked to do.
-            - No preamble, no heading. Output only the bullets.
-            """
-        case .followUp:
-            return """
-            \(copilotPreamble)
-
-            Suggest ONE smart, relevant follow-up question the user could ask next to keep \
-            the conversation moving or to clarify something important.
-            - A single question, natural \(tone.descriptor) spoken English, easy to say.
-            - Do NOT explain, do NOT add quotes or a preamble. Output only the question.
-            """
-        }
-    }
-}
-
-/// What kind of on-demand assistance the user is asking for.
-enum SuggestionMode: String, CaseIterable, Identifiable {
-    case reply
-    case recap
-    case followUp
-
-    var id: String { rawValue }
-
-    /// Short label for the overlay card header.
-    var label: String {
-        switch self {
-        case .reply: return "Reply"
-        case .recap: return "Recap"
-        case .followUp: return "Follow-up"
-        }
-    }
-
-    /// SF Symbol for the overlay button.
-    var systemImage: String {
-        switch self {
-        case .reply: return "bubble.left.and.bubble.right"
-        case .recap: return "list.bullet.rectangle"
-        case .followUp: return "questionmark.bubble"
-        }
-    }
-}
-
-enum ReplyTone: String, CaseIterable, Identifiable {
-    case professional
-    case casual
-
-    static let defaultsKey = "replyTone"
-
-    var id: String { rawValue }
-
-    /// Preserve an explicit user choice, but default new/legacy installs to Casual.
-    static func persisted(in defaults: UserDefaults = .standard) -> ReplyTone {
-        guard let rawValue = defaults.string(forKey: defaultsKey),
-              let tone = ReplyTone(rawValue: rawValue) else {
-            return .casual
-        }
-        return tone
-    }
-
-    var descriptor: String {
-        switch self {
-        case .professional: return "polite, professional"
-        case .casual: return "conversational, everyday"
-        }
-    }
-
-    var label: String {
-        switch self {
-        case .professional: return "Professional"
-        case .casual: return "Casual"
-        }
-    }
 }

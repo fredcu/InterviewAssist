@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// Minimal settings: paste the OpenAI API key (→ Keychain) and pick the reply tone.
+/// Minimal settings: paste the OpenAI API key (→ Keychain).
 struct SettingsView: View {
     @ObservedObject var coordinator: AppCoordinator
-    @ObservedObject var hotkeys: HotkeyStore
     @State private var apiKeyField: String = ""
     @State private var savedFlash = false
     @State private var saveError: String?
@@ -11,7 +10,6 @@ struct SettingsView: View {
 
     init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
-        self.hotkeys = coordinator.hotkeys
     }
 
     var body: some View {
@@ -79,48 +77,10 @@ struct SettingsView: View {
                 }
             }
 
-            Divider()
+            Label("⌥H — show / hide overlay", systemImage: "eye.slash")
+                .font(.caption).foregroundStyle(.tertiary)
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Reply Tone").font(.subheadline.weight(.semibold))
-                Picker("", selection: $coordinator.tone) {
-                    ForEach(ReplyTone.allCases) { tone in
-                        Text(tone.label).tag(tone)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            }
-
-            Divider()
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Shortcuts").font(.subheadline.weight(.semibold))
-                ForEach(SuggestionMode.allCases) { mode in
-                    HStack {
-                        Label(mode.label, systemImage: mode.systemImage)
-                            .font(.caption)
-                            .frame(width: 110, alignment: .leading)
-                        KeyRecorderView(combo: hotkeys.combo(for: mode)) { combo in
-                            coordinator.updateHotkey(combo, for: mode)
-                        }
-                        .frame(width: 110, height: 22)
-                        Button {
-                            coordinator.resetHotkey(mode)
-                        } label: {
-                            Image(systemName: "arrow.uturn.backward")
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Reset to default")
-                    }
-                }
-                Label("⌥H — show / hide overlay (fixed)", systemImage: "eye.slash")
-                    .font(.caption).foregroundStyle(.tertiary)
-                Text("Click a field, then press a modifier + key (e.g. ⌥R). Esc cancels.")
-                    .font(.caption2).foregroundStyle(.tertiary)
-            }
-
-            Text("InterviewAssist captures system audio via Screen Recording. Grant the permission when prompted, then start listening from the menu bar.")
+            Text("InterviewAssist transcribes call audio and translates it to Chinese. It captures system audio via Screen Recording and uses the microphone in Phone mode or when unmuted. Grant the permissions when prompted, then start listening from the menu bar.")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }

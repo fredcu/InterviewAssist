@@ -7,18 +7,7 @@ import XCTest
 @MainActor
 final class AppCoordinatorKeychainStateTests: XCTestCase {
     func testConstructionLeavesKeychainStateAsCheckingNotMissing() {
-        let store = KnowledgeStore(jsonData: Data("{\"items\":[]}".utf8))
-        let refStore = ReferenceStore(persistence: InMemoryReferencePersistence(), preload: false)
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
-        let coordinator = AppCoordinator(
-            knowledgeStore: store,
-            referenceStore: refStore,
-            referenceGenerator: FakeReferenceGenerator(),
-            interviewPackStore: .isolatedEmpty(),
-            sessionStore: SessionStore(baseDirectory: directory.appendingPathComponent("sessions"))
-        )
+        let coordinator = AppCoordinator()
 
         XCTAssertEqual(coordinator.keychainAvailability, .checking,
                         "construction must never resolve the real Keychain state synchronously or default to .missing")

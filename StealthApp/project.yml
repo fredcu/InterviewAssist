@@ -2,7 +2,7 @@ name: Stealth
 options:
   bundleIdPrefix: com.stealth
   deploymentTarget:
-    macOS: "14.0"
+    macOS: "26.4"
   createIntermediateGroups: true
 
 settings:
@@ -25,8 +25,6 @@ targets:
         buildPhase: none
       - path: Resources/Stealth.entitlements
         buildPhase: none
-      - path: Resources/Knowledge/knowledge.json
-        buildPhase: resources
     preBuildScripts:
       - name: Hide build products from Spotlight
         script: |

@@ -69,18 +69,4 @@ final class OverlayWindow: NSPanel {
             orderFrontRegardless()
         }
     }
-
-    func autoExpandHeight(to targetHeight: CGFloat) {
-        guard targetHeight > frame.height else { return }
-        guard let screen = screen ?? NSScreen.main else { return }
-        let maxHeight = min(targetHeight, screen.visibleFrame.height - 48)
-        let clampedHeight = min(maxHeight, maxSize.height)
-        guard clampedHeight > frame.height else { return }
-
-        var newFrame = frame
-        let delta = clampedHeight - frame.height
-        newFrame.origin.y -= delta
-        newFrame.size.height = clampedHeight
-        setFrame(newFrame, display: true, animate: true)
-    }
 }

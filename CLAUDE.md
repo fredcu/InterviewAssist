@@ -1,8 +1,8 @@
 # Stealth
 
-Native macOS **Cluely clone** — a meeting copilot. Captures meeting audio, live-transcribes both sides, and on a hotkey suggests a natural-English reply. Built for a non-native English speaker on calls with Australian/US speakers.
+Native macOS **live transcript + Chinese translation** overlay for calls. Captures meeting audio (and optionally the mic), live-transcribes it in English, and shows each line with its Chinese meaning, **newest line on top**. Built for a non-native English speaker on calls with Australian/US speakers. Personal build — never distribute it (the OpenAI key lives in the user's Keychain and is called directly).
 
-**Status:** MVP working end-to-end (confirmed live). English only, Phase 1.
+**Status:** transcript + translation working end to end (verified live, 2026-10-19). English → Simplified Chinese only. Everything else the app used to do (reply suggestions, Interview Pack, Knowledge/Matrix, History) was removed on 2026-10-19; the last version with those is in git history and on branch `backup/pre-transcript-only-wip`.
 
 ## Run / build
 
@@ -12,77 +12,75 @@ sudo ./setup-signing.sh   # ONCE only — creates stable signing cert (see Signi
 ./run.sh                  # build + sign + install to /Applications + launch
 ```
 
-`run.sh` stamps a fresh build number (`YYYYMMDD.HHMM` in `CFBundleVersion`), regenerates the Xcode project, builds **Release**, signs, installs to `/Applications/InterviewAssist.app`, and launches. The build number shows in the UI (menu bar, overlay footer, settings) — use it to confirm the running app reflects your latest code.
+`run.sh` stamps a fresh build number (`YYYYMMDD.HHMM` in `CFBundleVersion`), regenerates the Xcode project, builds **Release**, signs, installs to `/Applications/InterviewAssist.app`, and launches (it kills a running copy first). The build number shows in the menu bar and Settings — use it to confirm the running app reflects your latest code.
 
-- **App is a menu-bar agent** (`LSUIElement`) — no dock icon. Look for the waveform icon top-right. The Xcode target/scheme remains `Stealth`, but `PRODUCT_NAME = InterviewAssist`, so the installed bundle and executable are both named `InterviewAssist`.
-- **Debug log:** `~/Library/Logs/Stealth/stealth.log` (OSLog wasn't surfacing reliably; `DebugLog` writes here — invaluable for diagnosis).
+- **Menu-bar agent** (`LSUIElement`) — no dock icon. Look for the waveform icon top-right. The Xcode target/scheme is `Stealth`, but `PRODUCT_NAME = InterviewAssist`, so the installed bundle and executable are both named `InterviewAssist`.
+- **Needs macOS 26.4+** — the on-device translation draft uses `TranslationSession(installedSource:target:)`. Install the English→Chinese language pack in System Settings > General > Language & Region > Translation Languages.
+- **Debug log:** `~/Library/Logs/Stealth/stealth.log` (`DebugLog` writes here). Translation timing lines: `TRANSLATE draft … ms`, `TRANSLATE cloud … ms`.
+- **Tests:** `xcodebuild -project Stealth.xcodeproj -scheme Stealth -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test`
+- After a rebuild the Keychain key may need one-time re-authorization: Settings > **Authorize Existing Key…** (`scripts/keychain-preflight.sh` prints `KEYCHAIN_INTERACTION_REQUIRED` when it does).
 
 ## Architecture
 
-Two audio sources, each with its own OpenAI Realtime transcription session:
-
 ```
-System audio (ScreenCaptureKit)  → RealtimeClient(speaker: .them) ─┐
-Microphone   (AVAudioEngine+AEC)  → RealtimeClient(speaker: .you)  ─┤
-                                                                    ├→ TranscriptStore (speaker-labelled, timestamped)
-[⌥Space hotkey] → systemRealtime.requestSuggestion(context) ───────┴→ SuggestionStore → OverlayView card
+System audio (ScreenCaptureKit)  → RealtimeClient(.them) ─┐
+Microphone   (AVAudioEngine)      → RealtimeClient(.you)  ─┤→ TranscriptStore → OverlayView (newest first)
+                                                           │         ▲
+                          each finished line ──→ Translator ─────────┘  draft (on-device) → final (cloud)
 ```
 
-- `AppCoordinator` (`Sources/Stealth/Stores/`) wires everything; the single source of truth for app state.
-- `RealtimeClient` is **per-speaker**; only the `.them` client (`handlesSuggestions: true`) generates reply suggestions.
-- Mic uses **acoustic echo cancellation** (`setVoiceProcessingEnabled(true)`) so speaker audio bleeding into the mic isn't mislabeled "You".
-- Overlay is an `NSPanel` with `sharingType = .none` → **invisible to screen capture/sharing** (the "stealth"). Floating, all Spaces, draggable, resizable (bottom-right handle).
+- `AppCoordinator` (`Stores/`) wires everything; the single source of truth for app state.
+- `Translator` (`Translation/`): per finished line, an Apple `TranslationSession` (`.lowLatency`, ~70 ms) shows a grey **draft**; a `gpt-4.1-mini` HTTP call (~0.8–1.1 s, 5 s timeout) **replaces** it. Cloud failure keeps the draft, or shows "翻译失败" if there is none. A late draft never overwrites a final. Both paths are warmed at Start.
+- **Modes:** Standard (system audio + optional mic, mute toggle) and Phone (mic only, for iPhone speakerphone interviews).
+- Overlay is an `NSPanel` with `sharingType = .none` → **invisible to screen capture/sharing** (so you can't screenshot it either). Floating, all Spaces, draggable, resizable.
+- Hotkey: ⌥H shows/hides the overlay (Carbon, no Accessibility permission).
 
 ### File map
-- `Support/Config.swift` — all tuning knobs (model, sample rate, VAD ms, limits, prompt).
-- `Support/KeychainStore.swift` — OpenAI key in macOS Keychain (never on disk).
-- `Support/AppInfo.swift` — reads version/build from bundle.
-- `Support/DebugLog.swift` — file logger.
-- `Audio/AudioCaptureManager.swift` — system audio via ScreenCaptureKit → 24kHz PCM16.
-- `Audio/MicCaptureManager.swift` — mic via AVAudioEngine + AEC → 24kHz PCM16.
-- `Realtime/RealtimeClient.swift` — one WebSocket session (transcription + optional suggestions).
-- `Stores/TranscriptStore.swift` — `[TranscriptLine{speaker,at,content}]` + per-speaker partials.
-- `Stores/SuggestionStore.swift` — latest suggested reply + loading/error.
-- `Stores/AppCoordinator.swift` — pipeline wiring + lifecycle.
-- `Overlay/OverlayWindow.swift` — the stealth NSPanel.
-- `Overlay/OverlayView.swift` — SwiftUI: scrollable transcript + suggestion card + resize handle.
-- `Hotkeys/HotkeyManager.swift` — global Carbon hotkeys.
-- `Settings/SettingsView.swift` — API key entry + tone toggle.
-- `StealthApp.swift` — `@main`, MenuBarExtra + AppDelegate (owns overlay, hotkeys, settings window).
+- `Support/Config.swift` — all tuning knobs (Realtime model, transcription model, VAD, translation model/timeout/prompt).
+- `Support/KeychainStore.swift`, `KeychainPreflightCLI.swift` — OpenAI key in macOS Keychain (never on disk) and its non-interactive probe.
+- `Support/AppInfo.swift`, `DebugLog.swift` — build info, file logger.
+- `Audio/AudioCaptureManager.swift`, `MicCaptureManager.swift` — 24 kHz PCM16 capture.
+- `Realtime/RealtimeClient.swift` — one transcription WebSocket session per source.
+- `Stores/TranscriptStore.swift` — `[TranscriptLine{speaker,at,content,translation,translationState}]`, partials, `newestFirst`.
+- `Stores/AppCoordinator.swift` — pipeline wiring + lifecycle + Keychain state.
+- `Translation/Translator.swift` — draft + cloud translation.
+- `Overlay/OverlayWindow.swift`, `OverlayView.swift` — the stealth panel and its SwiftUI content.
+- `Hotkeys/HotkeyManager.swift` — ⌥H.
+- `Settings/SettingsView.swift` — API key entry + Keychain authorize.
+- `StealthApp.swift` — `@main`, MenuBarExtra + AppDelegate.
 
 ## Locked design decisions
 
 - **Native Swift/SwiftUI**, NOT Electron (ScreenCaptureKit + stealth overlay are hard in web stacks).
-- **No backend** — app calls OpenAI directly. Laravel + Laravel Boost deferred to Phase 2 (needed for hiding the API key when distributing).
-- **OpenAI Realtime API (GA)** over WebSocket. Model `gpt-realtime`. Transcription model `gpt-4o-transcribe`.
-- **API key in Keychain**, direct connection. **This is a personal build — never distribute it** (the key would leak).
-- **Manual hotkey** for suggestions (⌥Space), not auto question-detection. ⌥H = show/hide overlay.
-- **Two-sided transcript**: mic (You, blue) + system (Them, green), each timestamped (HH:mm).
+- **No backend** — calls OpenAI directly. API key in Keychain.
+- **OpenAI Realtime API (GA)** over WebSocket for transcription (`gpt-realtime-2.1` session, `gpt-transcribe`).
+- **Two-step translation** (local draft, then cloud) because local-only translation got idioms and jargon wrong in testing: `deck`→甲板, `breaking up`→分手, `ticket`→票. Apple's on-device LLM fixed idioms but flipped who-asks-whom ("what did you do" → "what did I do") and tripped a safety filter, so it is not used. `.highFidelity` Apple strategy may use Apple servers — not used.
+- **Two-sided transcript**: mic (You, blue) + system (Them, green), each timestamped (HH:mm). Phone mode labels the mic side "Phone".
 
-## Critical gotchas (all hit during first live bring-up — don't regress these)
+## Critical gotchas (hit during bring-up — don't regress these)
 
-1. **Realtime API is GA, not beta.** Model `gpt-realtime` (NOT `gpt-4o-realtime-preview`). NO `OpenAI-Beta` header. Session schema is nested: `session.audio.input.{format:{type:"audio/pcm",rate:24000}, transcription, turn_detection}`. Response uses `output_modalities` (not `modalities`). Text deltas arrive as `response.output_text.delta`.
-2. **"Socket is not connected" had two causes:** (a) calling `receive()` before the WS opens → start the receive loop only from `didOpenWithProtocol`; (b) VAD disabled meant the audio buffer was never committed, so the server closed the idle socket (~30s). Fix: `server_vad` with `create_response: false` — auto-commits (→ transcription fires) but never auto-replies. On intentional `disconnect()`, an `isClosing` flag suppresses the expected receive failure.
-3. **VAD silence = 700ms** (`Config.vadSilenceMs`). Was 200ms ("snappy"), but that fragmented continuous speech — natural sub-second pauses between words triggered mid-sentence commits and **clipped/dropped boundary words** (seen on YouTube/system audio). 700ms waits for a real sentence pause; `prefix_padding_ms = 500` keeps lead-in so the first word isn't clipped. Transcription is still **sentence-chunked, not word-by-word** — that's `gpt-4o-transcribe` behavior. True live word streaming needs a different model.
-4. **Echo:** speaker output bleeds into the mic and gets labeled "You". Mitigated by mic AEC. Residual leakage may still occur with loud speakers — options: raise mic VAD threshold, or add a mic-mute toggle.
-5. **Don't double-commit transcript lines.** On `transcription.completed`, `clearPartial(speaker)` then `commit(line)` — committing the partial too duplicates the line.
+1. **Realtime API is GA, not beta.** NO `OpenAI-Beta` header. Session schema is nested: `session.audio.input.{format:{type:"audio/pcm",rate:24000}, transcription, turn_detection}`. The `session.update` payload is asserted in `RealtimeClientSessionPayloadTests` — change it only with a live check.
+2. **"Socket is not connected" had two causes:** (a) calling `receive()` before the WS opens → start the receive loop only from `didOpenWithProtocol`; (b) VAD disabled meant the buffer was never committed, so the server closed the idle socket (~30 s). Fix: `server_vad` with `create_response: false`. An `isClosing`-style guard suppresses the expected receive failure on intentional `disconnect()`.
+3. **VAD silence = 700 ms** (`Config.vadSilenceMs`). 200 ms fragmented continuous speech and clipped boundary words. Transcription is sentence-chunked, not word-by-word.
+4. **VAD `threshold` must be binary-clean** (0.25 / 0.5): `JSONSerialization` prints 0.3 as `0.29999999999999999` and the API rejects it. See `tasks/lessons.md`.
+5. **Echo:** speaker output bleeds into the mic and gets labeled "You". The mic-mute toggle is the fix when it happens.
+6. **Don't double-commit transcript lines.** On `transcription.completed`, `clearPartial(speaker)` then `commit(line)`.
+7. **The first ~0.4 s after Start is dropped** (`sendAudio DROPPED (state=connecting)`) — the socket isn't open yet. Wait for "Listening" before speaking.
+8. **The overlay can't be screenshotted** (`sharingType = .none`). To check how it looks, look at the screen yourself; to check behaviour, read `stealth.log`.
 
 ## Signing (why permissions used to keep resetting)
 
-macOS ties Screen Recording / Microphone TCC grants to the app's **code signature (cdhash)**. Ad-hoc re-signing changes the cdhash every build → grant orphaned → re-prompts forever. Fixed with a **stable self-signed cert** "Stealth Local Signing" (login keychain, trusted for codeSign) created by `setup-signing.sh`, plus install to a fixed `/Applications` path and **Release** config (single binary — Debug's separate `Stealth.debug.dylib` broke re-signing). Grant Screen Recording + Microphone **once** and it sticks across rebuilds.
-
-App Sandbox is **OFF** for the MVP (entitlements in `Resources/Stealth.entitlements`: network client, audio input). Re-enable sandbox in Phase 2 for distribution.
+macOS ties Screen Recording / Microphone TCC grants to the app's **code signature (cdhash)**. Ad-hoc re-signing changes it every build → grant orphaned. Fixed with a **stable self-signed cert** "Stealth Local Signing" (login keychain) created by `setup-signing.sh`, plus install to a fixed `/Applications` path and **Release** config (single binary). App Sandbox is **OFF** (entitlements: network client, audio input).
 
 ## Permissions required (granted once)
 
 - **Screen & System Audio Recording** — ScreenCaptureKit needs it even for audio-only.
-- **Microphone** — for the "You" transcript side.
+- **Microphone** — for the "You" side and Phone mode.
 
-Both prompt the first time you click **Start Listening**. If a grant seems ignored, quit + relaunch (TCC sometimes needs an app restart).
+Both prompt the first time you click **Start Listening**. If a grant seems ignored, quit + relaunch.
 
-## Roadmap (next phases)
+## Not built (ideas only)
 
-- Phase 2: Laravel backend (hide API key via ephemeral tokens, meeting history, auth) → enables distribution.
-- Auto question-detection (currently manual hotkey only).
-- Live word-by-word transcription (streaming model).
-- Comprehension/"what they're asking" layer (currently reply-only).
+- Local transcription (e.g. WhisperKit / Apple SpeechAnalyzer) to drop the OpenAI key — quality vs `gpt-transcribe` untested.
+- Other target languages.
+- Saving/exporting transcripts.
