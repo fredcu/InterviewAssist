@@ -107,9 +107,14 @@ final class AppCoordinator: ObservableObject {
                 guard let committed = self.transcript.commit(line, speaker: speaker) else { return }
                 let lineID = committed.id.uuidString
                 self.history.record(["type": "line", "id": lineID, "speaker": speaker.rawValue, "text": committed.content])
-                self.translator.translate(committed.content) { [weak self] text, state in
-                    self?.transcript.setTranslation(text, state: state, for: committed.id)
-                    self?.history.record(["type": "zh", "id": lineID, "state": "\(state)", "text": text ?? ""])
+                // A Chinese line needs no translation (and the cloud model answered it instead of translating).
+                if ReplySuggester.isChinese(committed.content) {
+                    self.transcript.setTranslation(nil, state: .final, for: committed.id)
+                } else {
+                    self.translator.translate(committed.content) { [weak self] text, state in
+                        self?.transcript.setTranslation(text, state: state, for: committed.id)
+                        self?.history.record(["type": "zh", "id": lineID, "state": "\(state)", "text": text ?? ""])
+                    }
                 }
                 self.updateReply(after: committed, from: speaker)
             }
@@ -143,7 +148,7 @@ final class AppCoordinator: ObservableObject {
             cancelReply()
             return
         }
-        guard line.content.split(whereSeparator: \.isWhitespace).count >= Config.replyMinWords else { return }
+        guard ReplySuggester.isLongEnough(line.content) else { return }
 
         replyTask?.cancel()
         replies.isThinking = true
@@ -167,6 +172,10 @@ final class AppCoordinator: ObservableObject {
                 let id = self.replies.add(question: line.content, english: english, lineID: line.id)
                 let replyID = id.uuidString
                 self.history.record(["type": "reply", "id": replyID, "q": line.content, "text": english, "ms": ms])
+                if ReplySuggester.isChinese(english) {
+                    self.replies.setChinese(nil, state: .final, for: id)
+                    return
+                }
                 self.translator.translate(english) { [weak self] text, state in
                     self?.replies.setChinese(text, state: state, for: id)
                     self?.history.record(["type": "reply_zh", "id": replyID, "state": "\(state)", "text": text ?? ""])

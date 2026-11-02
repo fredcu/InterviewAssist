@@ -6,6 +6,7 @@ struct OverlayView: View {
     @ObservedObject var coordinator: AppCoordinator
     @ObservedObject var transcript: TranscriptStore
     @ObservedObject var replies: ReplyStore
+    @AppStorage(AppDelegate.showIconKey) private var showMenuBarIcon = true
 
     init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
@@ -89,6 +90,16 @@ struct OverlayView: View {
             .help("Standard: system audio + optional mic. Phone: mic only, for an iPhone on speakerphone.")
 
             Spacer()
+            Button {
+                showMenuBarIcon.toggle()
+            } label: {
+                Image(systemName: "menubar.rectangle")
+                    .font(.system(size: 10))
+                    .opacity(showMenuBarIcon ? 1 : 0.4)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.tertiary)
+            .help(showMenuBarIcon ? "Hide menu bar icon (⌥⇧H)" : "Show menu bar icon (⌥⇧H)")
             Button {
                 coordinator.clearTranscript()
             } label: {
@@ -174,6 +185,8 @@ struct OverlayView: View {
                 Text("…").font(.system(size: 12)).foregroundStyle(.tertiary)
             case .failed:
                 Text("翻译失败").font(.system(size: 11)).foregroundStyle(.red)
+            case .final where card.chinese == nil:
+                EmptyView() // a Chinese answer has no translation
             case .draft, .final:
                 Text(card.chinese ?? "")
                     .font(.system(size: 12))
@@ -228,6 +241,8 @@ struct OverlayView: View {
             Text("…").font(.system(size: 13)).foregroundStyle(.tertiary)
         case .failed:
             Text("翻译失败").font(.system(size: 11)).foregroundStyle(.red)
+        case .final where line.translation == nil:
+            EmptyView() // a Chinese line has no translation
         case .draft, .final:
             Text(line.translation ?? "")
                 .font(.system(size: 13, weight: .medium))

@@ -116,6 +116,8 @@ enum Config {
     static let replyContextLines = 8
     /// Lines shorter than this never trigger a suggestion ("yeah", "right").
     static let replyMinWords = 3
+    /// The same for Chinese lines, counted in characters ("好的谢谢" never triggers).
+    static let replyMinChineseChars = 5
     /// Suggestion cards kept in the right pane, newest first.
     static let replyKeepCount = 5
 
@@ -155,6 +157,9 @@ enum Config {
     ask for the range or timing instead.
     The transcript is speech recognition and may be wrong or cut off. If you cannot tell what was asked, \
     output a short polite question Fred can say to clarify.
+    Language: when the last line is in Chinese, answer in natural spoken Mandarin (Simplified Chinese \
+    characters) instead of English, keeping English terms such as SAP or UAT as they are. Every other rule \
+    still applies.
     Output only the words Fred should say.
     """
 }

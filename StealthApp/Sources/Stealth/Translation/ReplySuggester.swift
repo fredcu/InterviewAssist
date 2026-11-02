@@ -53,6 +53,21 @@ final class ReplySuggester {
             + "Answer ONLY the last transcript line (\(last)). Earlier lines are background. Output SKIP if it needs no answer."
     }
 
+    /// Mostly Chinese: at least as many Han characters as English words ("我在SAP项目做UAT" counts).
+    /// Such lines need no translation, and their answer is given in Chinese.
+    static func isChinese(_ text: String) -> Bool {
+        let han = text.unicodeScalars.filter { (0x4E00...0x9FFF).contains($0.value) }.count
+        let words = text.split { !($0.isASCII && $0.isLetter) }.count
+        return han > 0 && han >= words
+    }
+
+    /// Too short to be a question ("yeah", "好的"). Chinese has no spaces, so it counts characters.
+    static func isLongEnough(_ text: String) -> Bool {
+        isChinese(text)
+            ? text.filter { !$0.isWhitespace && !$0.isPunctuation }.count >= Config.replyMinChineseChars
+            : text.split(whereSeparator: \.isWhitespace).count >= Config.replyMinWords
+    }
+
     static func parse(_ raw: String) -> Outcome {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { return .failed }

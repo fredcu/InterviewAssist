@@ -15,6 +15,16 @@ final class ReplySuggesterTests: XCTestCase {
         XCTAssertEqual(ReplySuggester.parse("I'd skip the workaround."), .reply("I'd skip the workaround."))
     }
 
+    func testChineseDetectionAndLength() {
+        XCTAssertTrue(ReplySuggester.isChinese("请你介绍一下你负责的项目。"))
+        XCTAssertTrue(ReplySuggester.isChinese("你在SAP项目里做过UAT吗？"))
+        XCTAssertFalse(ReplySuggester.isChinese("Tell me about UAT."))
+        XCTAssertTrue(ReplySuggester.isLongEnough("你做过哪些项目？"))
+        XCTAssertFalse(ReplySuggester.isLongEnough("好的，谢谢。"))
+        XCTAssertTrue(ReplySuggester.isLongEnough("Tell me more."))
+        XCTAssertFalse(ReplySuggester.isLongEnough("Yeah right."))
+    }
+
     func testEmptyIsFailure() {
         XCTAssertEqual(ReplySuggester.parse("  \n"), .failed)
     }

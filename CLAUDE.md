@@ -2,7 +2,7 @@
 
 Native macOS **live transcript + Chinese translation + suggested spoken replies** overlay for calls. Captures meeting audio (and optionally the mic), live-transcribes it in English, shows each line with its Chinese meaning (**newest line on top**, left column), and suggests a ready-to-say English answer with its Chinese meaning (right column). Built for a non-native English speaker on calls and job interviews with Australian/US speakers. Personal build — never distribute it (the OpenAI key lives in the user's Keychain and is called directly).
 
-**Status:** transcript + translation verified live (2026-10-19). Suggested replies, profile editor, session history, overlay snapshot added and verified against spoken test questions on 2026-10-20. English → Simplified Chinese only. Interview Pack and Knowledge/Matrix were removed on 2026-10-19 and are not coming back in that form (the profile is one editable Markdown file now); the old code is on branch `backup/pre-transcript-only-wip`, including the original `Resources/Knowledge/Matrix.md` evidence matrix.
+**Status:** transcript + translation verified live (2026-10-19). Suggested replies, profile editor, session history, overlay snapshot added and verified against spoken test questions on 2026-10-20. English → Simplified Chinese only. Chinese lines (2026-11-02) are not translated and get a spoken Mandarin answer (`ReplySuggester.isChinese`). Overlay verified absent from Chrome screen share (entire screen and window) on macOS 27.2, 2026-11-02; menu-bar icons cannot be hidden from capture the same way (the system draws them), so the icon can be hidden instead. Interview Pack and Knowledge/Matrix were removed on 2026-10-19 and are not coming back in that form (the profile is one editable Markdown file now); the old code is on branch `backup/pre-transcript-only-wip`, including the original `Resources/Knowledge/Matrix.md` evidence matrix.
 
 ## Run / build
 
@@ -47,8 +47,8 @@ every step above also appends to HistoryLog (one JSONL per Start→Stop)
 - `OpenAIChat.complete` (`Support/`) is the one chat-completions call used by both Translator and ReplySuggester.
 - **Modes:** Standard (system audio + optional mic, mute toggle) and Phone (mic only, for iPhone speakerphone interviews; every line is labelled "Phone" and counts as the other side).
 - Overlay is an `NSPanel` with `sharingType = .none` → **invisible to screen capture/sharing**. Floating, all Spaces, 780×460 default, two columns (left 42% transcript, right suggested replies). Moved by the header (centre capsule), resized by strips on all four edges and corners.
-- Hotkey: ⌥H shows/hides the overlay (Carbon, no Accessibility permission).
-- Menu: Start/Stop, mic mute, show/hide overlay, **Edit Profile…**, **Show History in Finder**, **Save Overlay Snapshot**, Settings…, Quit.
+- Hotkeys: ⌥H shows/hides the overlay, ⌥⇧H shows/hides the menu-bar icon (Carbon, no Accessibility permission). Opening the app again also brings the icon back.
+- Menu: Start/Stop, mic mute, show/hide overlay, **Hide Menu Bar Icon**, **Edit Profile…**, **Show History in Finder**, **Save Overlay Snapshot**, Settings…, Quit.
 
 ### File map
 - `Support/Config.swift` — all tuning knobs (Realtime model, transcription model, VAD, translation model/timeout/prompt, reply model/prompt/context size/min words/cards kept).
@@ -65,7 +65,7 @@ every step above also appends to HistoryLog (one JSONL per Start→Stop)
 - `Stores/AppCoordinator.swift` — pipeline wiring + lifecycle + reply triggering + Keychain state.
 - `Translation/Translator.swift` — draft + cloud translation. `Translation/ReplySuggester.swift` — prompt building + `SKIP` parsing.
 - `Overlay/OverlayWindow.swift`, `OverlayView.swift` — the stealth panel and its SwiftUI content. `Overlay/WindowHandles.swift` — edge/corner resize handles and the header move handle.
-- `Hotkeys/HotkeyManager.swift` — ⌥H.
+- `Hotkeys/HotkeyManager.swift` — ⌥H, ⌥⇧H.
 - `Settings/SettingsView.swift` — API key entry + Keychain authorize. `Settings/ProfileEditorView.swift` — Markdown editor window (`NSTextView` with regex colouring).
 - `StealthApp.swift` — `@main`, MenuBarExtra + AppDelegate (profile window, history folder, snapshot + `SIGUSR1`).
 

@@ -26,10 +26,13 @@ enum AppMain {
 
 struct StealthApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    /// Off hides the icon (it shows in a shared screen); ⌥⇧H or opening the app again brings it back.
+    @AppStorage(AppDelegate.showIconKey) private var showIcon = true
 
     var body: some Scene {
         // Menu-bar only — no dock icon (LSUIElement in Info.plist).
-        MenuBarExtra("InterviewAssist", systemImage: appDelegate.coordinator.isRunning ? "waveform" : "waveform.slash") {
+        MenuBarExtra("InterviewAssist", systemImage: appDelegate.coordinator.isRunning ? "waveform" : "waveform.slash",
+                     isInserted: $showIcon) {
             MenuContent(coordinator: appDelegate.coordinator,
                         openProfile: appDelegate.openProfile,
                         showHistory: appDelegate.showHistory,
@@ -64,6 +67,7 @@ private struct MenuContent: View {
         .disabled(coordinator.isMenuBarMicDisabled)
 
         Button("Show / Hide Overlay (⌥H)") { toggleOverlay() }
+        Button("Hide Menu Bar Icon (⌥⇧H)") { UserDefaults.standard.set(false, forKey: AppDelegate.showIconKey) }
 
         Divider()
 
@@ -92,12 +96,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory) // belt-and-braces: no dock icon
+        UserDefaults.standard.register(defaults: [Self.showIconKey: true])
 
         let overlay = OverlayWindow(rootView: OverlayView(coordinator: coordinator))
         overlay.orderFrontRegardless()
         self.overlay = overlay
 
-        hotkeys.register(onToggleOverlay: { [weak self] in self?.toggleOverlay() })
+        hotkeys.register(onToggleOverlay: { [weak self] in self?.toggleOverlay() },
+                         onToggleMenuBarIcon: { Self.setIconShown(!UserDefaults.standard.bool(forKey: Self.showIconKey)) })
 
         // `kill -USR1 <pid>` saves a snapshot too, so a script can look at the overlay without clicking.
         signal(SIGUSR1, SIG_IGN)
@@ -125,6 +131,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkeys.unregisterAll()
         coordinator.profile.saveNow()
         Task { await coordinator.stop() }
+    }
+
+    static let showIconKey = "showMenuBarIcon"
+
+    static func setIconShown(_ shown: Bool) {
+        UserDefaults.standard.set(shown, forKey: showIconKey)
+    }
+
+    /// Opening the app again (Spotlight, Finder, `open -a`) brings a hidden menu-bar icon back.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        Self.setIconShown(true)
+        return false
     }
 
     func toggleOverlay() {
