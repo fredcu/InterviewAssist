@@ -277,4 +277,16 @@ final class KeychainStoreTests: XCTestCase {
         XCTAssertFalse(KeychainLaunchPolicy.shouldAutoOpenSettings(for: .accessDenied))
         XCTAssertFalse(KeychainLaunchPolicy.shouldAutoOpenSettings(for: .otherError(errSecParam)))
     }
+
+    // MARK: - XCTest guard
+
+    func testSystemKeychainClientUnderXCTestReturnsInteractionNotAllowed() {
+        let client = SystemKeychainClient()
+        let (status, data) = client.copyMatching(["kSecClass": "test"])
+        XCTAssertEqual(status, errSecInteractionNotAllowed)
+        XCTAssertNil(data)
+        XCTAssertEqual(client.update([:], attributes: [:]), errSecInteractionNotAllowed)
+        XCTAssertEqual(client.add([:]), errSecInteractionNotAllowed)
+        XCTAssertEqual(client.delete([:]), errSecInteractionNotAllowed)
+    }
 }

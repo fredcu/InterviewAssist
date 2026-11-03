@@ -69,22 +69,38 @@ protocol KeychainClient {
 
 /// The real Keychain, via `Security.framework`.
 struct SystemKeychainClient: KeychainClient {
+    private var isRunningUnderXCTest: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+
     func copyMatching(_ query: [String: Any]) -> (status: OSStatus, data: Data?) {
+        if isRunningUnderXCTest {
+            return (errSecInteractionNotAllowed, nil)
+        }
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         return (status, result as? Data)
     }
 
     func update(_ query: [String: Any], attributes: [String: Any]) -> OSStatus {
-        SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if isRunningUnderXCTest {
+            return errSecInteractionNotAllowed
+        }
+        return SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
     }
 
     func add(_ query: [String: Any]) -> OSStatus {
-        SecItemAdd(query as CFDictionary, nil)
+        if isRunningUnderXCTest {
+            return errSecInteractionNotAllowed
+        }
+        return SecItemAdd(query as CFDictionary, nil)
     }
 
     func delete(_ query: [String: Any]) -> OSStatus {
-        SecItemDelete(query as CFDictionary)
+        if isRunningUnderXCTest {
+            return errSecInteractionNotAllowed
+        }
+        return SecItemDelete(query as CFDictionary)
     }
 }
 
