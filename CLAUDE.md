@@ -18,7 +18,7 @@ sudo ./setup-signing.sh   # ONCE only — creates stable signing cert (see Signi
 - **Needs macOS 26.4+** — the on-device translation draft uses `TranslationSession(installedSource:target:)`. Install the English→Chinese language pack in System Settings > General > Language & Region > Translation Languages.
 - **Debug log:** `~/Library/Logs/Stealth/stealth.log` (`DebugLog` writes here). Timing lines: `TRANSLATE draft … ms`, `TRANSLATE cloud … ms`, `REPLY … ms reply: <text> | Q: <question>` (also `skip` / `failed`).
 - **Tests:** `xcodebuild -project Stealth.xcodeproj -scheme Stealth -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test` (run `xcodegen generate` first when files were added; the `.xcodeproj` is git-ignored).
-- After a rebuild the Keychain key may need one-time re-authorization: Settings > **Authorize Existing Key…** (`scripts/keychain-preflight.sh` prints `KEYCHAIN_INTERACTION_REQUIRED` when it does). Start is greyed out until then. A relaunch also resets listening, so **Start must be clicked again after every `run.sh`**.
+- With the stable Apple Development signature (see Signing) a rebuild keeps the Keychain authorization: `scripts/keychain-preflight.sh` prints `KEYCHAIN_READY` before and after `run.sh` (verified 2026-11-03). If it prints `KEYCHAIN_INTERACTION_REQUIRED` (signing identity changed, or the key was re-created by another build), use Settings > **Authorize Existing Key…** once; Start is greyed out until then. A relaunch also resets listening, so **Start must be clicked again after every `run.sh`**.
 
 ### Testing without a call or Accessibility permission
 No tool in this setup can click the menu bar or read the overlay through Accessibility. What works:
@@ -97,7 +97,7 @@ every step above also appends to HistoryLog (one JSONL per Start→Stop)
 
 ## Signing (why permissions used to keep resetting)
 
-macOS ties Screen Recording / Microphone TCC grants to the app's **code signature (cdhash)**. Ad-hoc re-signing changes it every build → grant orphaned. Fixed with a **stable self-signed cert** "Stealth Local Signing" (login keychain) created by `setup-signing.sh`, plus install to a fixed `/Applications` path and **Release** config (single binary). App Sandbox is **OFF** (entitlements: network client, audio input).
+macOS ties Screen Recording / Microphone TCC grants to the app's **code signature (cdhash)**. Ad-hoc re-signing changes it every build → grant orphaned. Fixed with a stable identity. `run.sh` signs with `Apple Development: Fei Cao (2RN285E6X5)` (team `GAFSTKL3RH`; its designated requirement matches the certificate name and Apple's CA, so it survives rebuilds and certificate renewal, and Keychain partitions follow the Team ID), else the self-signed "Stealth Local Signing" from `setup-signing.sh`; override with `SIGN_IDENTITY`. It stops with an error rather than signing ad-hoc. Changing identity orphans the TCC grants (re-grant Screen Recording once; `tccutil reset ScreenCapture com.stealth.app` clears a stale entry) and needs one Keychain authorization. Install to a fixed `/Applications` path and **Release** config (single binary). App Sandbox is **OFF** (entitlements: network client, audio input).
 
 ## Permissions required (granted once)
 
