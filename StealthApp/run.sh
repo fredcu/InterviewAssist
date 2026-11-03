@@ -1,11 +1,31 @@
 #!/bin/bash
 # Build, sign, install to a STABLE location, and launch InterviewAssist.
 #
-# Signing: if the "Stealth Local Signing" identity exists (run setup-signing.sh once),
-# we sign with it so macOS keeps the Screen Recording grant across rebuilds.
-# Otherwise we fall back to ad-hoc (grant will need re-approving after code changes).
+# Signing: always a stable identity, never ad-hoc. A signature that changes between builds
+# orphans the Screen Recording / Microphone grants and re-triggers Keychain prompts.
+# Order: $SIGN_IDENTITY (if set; it must exist), then the Apple Development certificate,
+# then the self-signed "Stealth Local Signing" (run setup-signing.sh once). None found = stop.
 set -euo pipefail
 cd "$(dirname "$0")"
+
+if [[ -n "${SIGN_IDENTITY:-}" ]]; then
+  CANDIDATES=("$SIGN_IDENTITY")
+else
+  CANDIDATES=("Apple Development: Fei Cao (2RN285E6X5)" "Stealth Local Signing")
+fi
+SIGN_ID=""
+for candidate in "${CANDIDATES[@]}"; do
+  if security find-identity -v -p codesigning 2>/dev/null | grep -qF "\"$candidate\""; then
+    SIGN_ID="$candidate"
+    break
+  fi
+done
+if [[ -z "$SIGN_ID" ]]; then
+  echo "No stable signing identity found (tried: ${CANDIDATES[*]})." >&2
+  echo "Set SIGN_IDENTITY, or run 'sudo ./setup-signing.sh' once. Not building ad-hoc." >&2
+  exit 1
+fi
+echo "Signing with stable identity: $SIGN_ID"
 
 # Stamp a fresh build number (YYYYMMDD.HHMM) so the UI shows whether the
 # running app reflects the latest code.
@@ -31,15 +51,6 @@ xcodebuild -project Stealth.xcodeproj -scheme Stealth -configuration Release \
 BUILT="build.noindex/Build/Products/Release/InterviewAssist.app"
 DEST="/Applications/InterviewAssist.app"
 LEGACY_DEST="/Applications/Stealth.app"
-
-# Pick a stable identity if available, else ad-hoc.
-if security find-identity -v -p codesigning 2>/dev/null | grep -q "Stealth Local Signing"; then
-  SIGN_ID="Stealth Local Signing"
-  echo "Signing with stable identity: $SIGN_ID"
-else
-  SIGN_ID="-"
-  echo "Signing ad-hoc (run 'sudo ./setup-signing.sh' once for a stable, permission-persisting identity)."
-fi
 
 # Stop any running current/legacy instance before replacing app bundles.
 pkill -x InterviewAssist 2>/dev/null || true
