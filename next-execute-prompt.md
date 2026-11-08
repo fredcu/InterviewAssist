@@ -1,68 +1,34 @@
-# Task：Round 8 独立复审 —— Phase 0 全量离线基线运行 `Phase0-20261109-092512`
+# Phase 0 离线基线：Round 8 独立复审结果
 
 ## 角色、状态与依据
 
-- 角色：**只读独立复审**（全新会话，不得是本次运行的执行会话；执行者不得自审）。状态：待复审。
-- 复审对象：**运行时刻** `main` = `70a635ea499220ec5f5637d3f6552c01017c105a`（此后 `main` 只多出记录本次运行的文档提交
-  `7285b97`），以及该基线产生的一次运行
-  `/Users/fredcu/InterviewAssist-Evaluation/phase0/Phase0-20261109-092512/`（25 个文件、5 个目录）。
-- 运行已按 owner 确认执行完毕：四项数据根控制由负责人在 `2026-11-09 09:24 AEDT` 逐项确认，
-  记录在 `docs/CONVERSATION_FIRST_PHASE0_PLAN.md`「负责人确认记录（2026-11-09 09:24 AEDT）」。
-  未来 API 项目的服务端保留／删除条件与凭据来源仍未确认。
-- 执行者（本会话）不是复审者；复审必须由另一全新会话完成。
+- 角色：只读独立复审；状态：**PASS**。复审会话与运行会话分离，未重跑完整 harness。
+- 运行：`Phase0-20261109-092512`，产物位于 `/Users/fredcu/InterviewAssist-Evaluation/phase0/Phase0-20261109-092512/`。
+- 运行基线：`main@70a635ea499220ec5f5637d3f6552c01017c105a`；复审起始 `main@c82cd3d4fa11e2d40c8519ed2ef01606651fbad6` 相对运行基线只有文档改动，工作区干净。
+- 负责人于 `2026-11-09 09:24 AEDT` 确认本轮数据根控制；记录在 `docs/CONVERSATION_FIRST_PHASE0_PLAN.md`。真实 API／模型项目的服务端保留条件与凭据来源仍未确认。
 
-## 执行侧已记录的证据（需独立复核，不作为结论）
+## 十项复审结果
 
-- 运行命令：`bash scripts/run_phase0_offline_harness.sh`，wrapper 退出码 0，隔离结论 `PASS`，`失败项：none`。
-- run-context：运行时刻 `HEAD=70a635e`、`worktree_clean=yes`、变更 `[]`、
-  wrapper sha256 `d3c04ba3c9e89151748bded03126879b551c834a315090e325a375bbb9c33477`；
-  harness 自测哈希／HEAD／clean／change-list 均与声明一致（报告 §4）。
-- 计数：`N=5`；终态 `filtered=2, reply=3`，其余 0；`5 = 2+0+0+0+0+0+0+3` 对账一致（`PHASE0_IDENTITY=5/5 matches=true`）；
-  `R=3`；生命周期断言 `12/12`（`PHASE0_LIFECYCLE_ASSERTIONS=12/12`）；`PHASE0_CHECKS=PASS`。
-- 权限：5 个目录全 0700、25 个文件全 0600、无 symlink、顶层仅白名单条目（`stat -f '%OLp'` 实测，非只读报告）。
-- 隔离：`stealth.log` 大小／mtime／inode 前后相同（`28381791 1794133004 29016107`），`history/` 文件数 27→27，
-  App 当时在运行但归属未变；临时构建目录由 wrapper trap 清除；仓库 `git status` 干净、无运行目录外新文件。
-- 旧运行 `Phase0-20261108-231622` 未被修改或删除（文件数仍 25，无文件比本次日志更新）。
-- 与旧运行对照：报告 §5–§9 逐行 diff 只有两类差异 —— 报告措辞与 §7 动作判定语义（`d055598` 的复审修复）；
-  **上下文装配、请求 system/user/body 哈希、过滤判定、终态分布、生命周期断言完全一致**。
-- 未做：未再运行 harness、未改任何代码／fixture／文档（仅本 handoff 与 owner 确认记录）、未联网、未调用 API 或模型、
-  未启动 App、未读个人 History／日志内容或 Keychain。
+1. **PASS — 运行身份。** manifest 的 HEAD、工作区状态和 wrapper SHA 与报告一致；当前 wrapper SHA-256 为 `d3c04ba3c9e89151748bded03126879b551c834a315090e325a375bbb9c33477`。运行使用的四个生产源码哈希与当前文件一致；`2001c21..70a635e` 范围内没有 wrapper、harness 或这些生产源码改动。运行后仅有 `next-execute-prompt.md` 文档改动。
+2. **PASS — 终态对账。** 5 个质量单位各有唯一 `(case_id, attempt_id=1)`；`N=5=filtered 2 + reply 3`，其他终态为 0；`R=3`，只含 reply。Q3/Q4 未发请求。它们没有待处理请求，因此“短行不取消在途请求”由生产代码顺序核对（短行门先于取消），本轮 fixture 未直接覆盖该竞态。
+3. **PASS — 请求上下文。** Q1/Q2/Q5 的窗口、触发行和哈希与请求文件相符；Q1 的 C1 英文建议只出现一次，未加入译文。窗口与卡片上限为 8/5；本轮输入未达到上限，且报告已披露边界未覆盖。
+4. **PASS — 过滤。** Q3/Q4 均为 `non_chinese`、2 个 ASCII 词、`isLongEnough=false`，无请求且保留旧卡片；当前实现阈值与计划一致（中文 5 字符、其他 3 词）。
+5. **PASS — 动作判定。** 三个模拟 reply 均为 `unassessable-without-adjudication`；verified-satisfied 与 verified-missed 各 `1/5`。reply 存在性 `3/5` 仅作描述。
+6. **PASS — 生命周期。** L1/L2 共 `12/12` 条断言成立；L1 先锁定 cancelled，再记录迟到响应，响应内容未落盘。L2 错误体未落盘，无 usage 或应用层 retry。
+7. **PASS — 隔离和权限。** 独立 `find/stat` 得到 25 文件、5 目录、无 symlink、白名单一致，目录 `0700`、文件 `0600`。`stealth.log` 大小／mtime／inode 与 §11 前后记录相同，History 文件数为 27；未读其内容。写入代码将持久文件限制在运行目录；临时构建目录已清除。
+8. **PASS — 旧运行对照。** 旧运行仍有 25 个文件；其最新文件 mtime 早于本轮报告。§5–§9 的差异只有隐私检查措辞和 §7 动作判定修正；上下文、哈希、过滤、终态与生命周期断言相同。
+9. **PASS — 自检披露。** 临时构建的 `--self-check` 输出 70 项；名称、顺序和值与 report §10.2 和 manifest 一致，全部通过，`WROTE_NOTHING=true`。
+10. **PASS — 范围。** `phase0/` 仅有本轮与旧轮两个运行目录；七个 fixture 与仓库文件逐字节相同；六个请求文件均 `sent=false`，三个响应均标为 simulated。没有 API／模型调用或第三次运行。
 
-## 需独立确认的断言
+## 限制与未决项
 
-1. **运行绑定到已复审代码**：报告 §1／§4 的 HEAD、wrapper 哈希与实际仓库一致；`Tools/Phase0OfflineHarness/`
-   与 wrapper 自 `88c97ec`／`9795043` 以来除已被复审的 `2001c21` 自检改动外无变化；生产源（`Config`、
-   `ReplySuggester`、`TranscriptStore`、`ReplyStore`）未被改动。请自行用 `git diff`／`shasum` 核对，不要只信本 handoff。
-2. **对账恒等式与终态互斥**：`N=5` 且每个 `(case_id, attempt_id=1)` 恰一个终态；`R` 只取 `reply`；
-   `filtered` 单位确实未发请求且不取消旧请求。
-3. **上下文证据符合冻结规则**：抽查 `requests/` 中 `Q1`／`Q2`／`Q5` 请求体与 `Q1` 触发行，核对 8 行窗口
-   （oldest-first）、5 张卡片（newest-first）、仅 `.english` 入提示、无翻译；并核对报告里的 system/user/body 哈希。
-4. **过滤判定**：`Q3`／`Q4` 的 `branch=non_chinese`、`isLongEnough=false`、未发请求、旧卡片保留，与
-   `ReplySuggester.isLongEnough` 当前实现一致（含阈值 5 字符／3 词）。
-5. **动作判定未虚报**：`answer`／`clarify` 且只有模拟文本的单位一律 `unassessable-without-adjudication`，
-   没有被计作完成；`verified-satisfied 1/5`、`verified-missed 1/5`；reply 存在性只作描述。
-6. **生命周期**：`L1`／`L2` 的 12 条断言逐条成立，`cancelled` 在迟到响应之前锁定，迟到内容未落盘。
-7. **隔离与权限**：自己重跑 `stat`／`find` 核对 0700／0600、白名单、无 symlink；确认 `report.md` §11 的
-   `stealth.log` 与 `history/` 前后值属实；确认运行目录外无写入。
-8. **与旧运行的一致性结论**：确认上述 `§5–§9` 差异只来自报告措辞与动作语义修复，不涉及装配／过滤／终态。
-9. **报告自我披露属实**：§10.2 列出的 70 项自检与当前 `--self-check` 输出一致（可自行构建核对）；
-   §10.1 关于"固定模拟响应、无评审、虚拟时钟、无 usage"的表述与本运行实际一致。
-10. **范围未扩散**：`phase0/` 下只有两个运行目录；没有第三次运行、没有新增 fixture、没有 API 调用痕迹。
+- 本结果只核验离线 harness、模拟 fixture 和报告；不证明生产 App、真实模型质量、事实准确性、延迟或费用。
+- 本轮未覆盖超过 8 行／5 张卡片的裁剪、Phone、中文分支及在途请求与短行过滤的交错；报告已披露这些限制。
+- 复审未启动 App、未读个人 History／日志内容或 Keychain、未访问 API／模型。首轮状态核查按项目规则只读了一次远端 HEAD SHA；其余证据均来自本机运行文件与仓库。
+- 真实 API／模型基线仍未获批；不得把本次 PASS 当作调用授权。
 
-## 排除项与停止条件
+## 下一步
 
-- 不修改任何代码、fixture、文档或运行数据；复审若发现问题，只写结论到本 handoff 并路由，不自行修复。
-- **不得再运行 harness**（本轮只授权一次），不得修改或删除 `Phase0-20261109-092512` 与 `Phase0-20261108-231622`。
-- 不启动 App、不读个人 History／日志内容或 Keychain、不联网、不调用 API 或模型。
-- 若 `main` 已前进到 `70a635e` 之后（后续仅文档提交除外）、工作区有非本文档改动、或运行目录文件数与证据不符，
-  停止并报告，不自行修复。
-- 所有最终报告最后可见行必须为 `完成时间：HH:MM`；发送前即时读取 `Australia/Sydney` 时间。
+下一步：负责人若要进入真实 API／模型基线，先明确批准 fixture 哈希、模型、项目与凭据来源、调用次数／费用上限及存储／保留条件；全部获批后再由全新执行会话准备任务，并由另一全新独立会话复审，若不批准则离线基线阶段到此完成。
 
-## 完成标准
-
-- 逐条对齐上面 10 条断言，给出明确 PASS／FAIL 与对应证据（含自行执行的命令输出）。
-- 把复审结论写入本 handoff，提交并推送 `main`。
-- PASS 后本阶段只产生"离线 harness 基线已核验"的结论；**真实 API／模型基线仍需负责人单独批准**
-  （fixture 哈希、模型、项目／凭据、次数／费用上限、存储与保留），不得由本轮复审代为授权。
-
-下一步：全新只读复审会话在确认 `main` 为 `70a635e` 或其后仅含文档提交（当前为 `7285b97`）、工作区干净时开始独立复审该运行与报告；PASS 则把离线基线阶段标为完成并把真实 API／模型调用的批准请求交负责人决定，FAIL 则写清缺口证据并路由回修复（不重跑，除非负责人另行批准一次新运行）。
+所有最终工作报告的最后可见行必须为 `完成时间：HH:MM`；发送前即时读取 `Australia/Sydney` 时间。
