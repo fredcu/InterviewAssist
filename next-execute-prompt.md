@@ -1,59 +1,27 @@
-# Task：`2001c21` UTF-8 自检修复的正式复审（更正此前由执行会话签署的 PASS）
+# `2001c21` UTF-8 自检修复：正式独立复审 PASS
 
-## 更正：此前那条 PASS 不构成复审
+## 角色、状态与依据
 
-- `2026-11-09 08:41` 的提交 `c4349b1` 曾把 `2001c21` 记为「Round 7 复审 PASS」。该结论由**执行会话**签署，
-  不是审核模型出具的；按本项目分工（执行模型只执行、不做审核），它只算**执行会话的只读复核**，
-  **不构成独立复审**。因此该修复的复审门**重新打开**。
-- 历史不改写（不 force-push、不改旧提交）：以本文件为唯一现行记录，`c4349b1` 及 `7285b97` 里的「复审 PASS」措辞作废。
-- 不受影响：Phase 0 离线基线阶段已按负责人在 `2026-11-09 10:00 AEDT` 的决定关闭（`af52333`）；
-  那次运行的 Round 8 PASS 是审核模型出具的（`aba8225`），与本更正无关。
+- 状态：**PASS**。由全新独立复审会话判定；未采信 `c4349b1` 中执行会话签署的旧 PASS，该旧记录仍作废。
+- 结论已写入本 handoff；后续执行会话只负责机械提交推送，不得润色或改写判定。
+- 对象：`2001c214efd6bef4a5500ab2967bb016fc3b266a`，`Tools/Phase0OfflineHarness/HarnessSelfCheck.swift`（+9/−4）。
+- 复审起始：`main@1793f6e95fcbc790b5f24c5c5cd0d28dceb76a1a`，工作区干净；本地 `origin/main` 跟踪引用相同。按本任务约束未查询 live remote。
+- Phase 0 离线基线阶段仍按 `af52333` 关闭；真实 API／模型调用未获批准。
 
-## 复审对象
+## 四项断言
 
-- `2001c214efd6bef4a5500ab2967bb016fc3b266a`
-  （`fix(phase0): NUL-terminate the non-UTF-8 status self-check inputs`），
-  只改 `Tools/Phase0OfflineHarness/HarnessSelfCheck.swift`（+9/−4）。
-- 执行会话当时的观察（**仅供参考，不是证据，不得直接引用为结论**）：三条输入补了尾 NUL；
-  仓库源自检 `70 PASS / 0 FAIL`；有损解码变异 `69/1` 且唯一失败项是该检查；去掉 NUL 时两版仍拒绝。
-  这些都需要复审自行重跑确认。
+1. **PASS — 严格 UTF-8 门是唯一拒绝点。** 三条输入均以 `20 4d 20` 开始、以 NUL 结束，状态列有效，路径非空。它们通过 `RunContextProbe.swift:193-202` 的 NUL、长度、分隔符、状态检查；在 `:204` 严格 UTF-8 解码处被拒绝。逐条探针确认每条都调用解码一次。
+2. **PASS — 自检能识别有损解码。** 原版构建的 `--self-check` 为 `70 PASS / 0 FAIL`。仅在 `/tmp` 副本把严格解码换成 `String(decoding:as:)` 后，结果为 `69 PASS / 1 FAIL`、退出码 1，唯一失败项是 `git_status_z_parser_refuses_non_utf8_path`。
+3. **PASS — 注释与行为相符。** 三条输入去掉尾 NUL 后，严格版和有损版均在解码前拒绝；保留 NUL 后，两版都到达解码门，严格版返回 nil，有损版分别解析出 `�.sw`、`�.sw`、`a�.sw`。将非法字节换成 `a` 后，三条均通过前置格式门并解析为 `a.sw` 或 `aa.sw`。由于自检使用 `&&`，有损变异在首项失败后会短路；逐条探针已覆盖三项，所以这不构成缺口。
+4. **PASS — 改动范围受限。** `2001c21^..2001c21` 只改 `HarnessSelfCheck.swift`（+9/−4）；`RunContextProbe.swift`、wrapper、fixtures 和 harness README 均未改。
 
-## 角色与约束
+## 复核证据与边界
 
-- 角色：**只读复审，由审核模型在全新会话中执行**。执行会话不得参与复审、不得代签结论或改写判定。
-- 只读：不改代码／fixture／文档／运行数据；不运行完整 harness（不创建运行目录）；不联网、不调用 API 或模型；
-  不启动 App；不读个人 History／日志内容或 Keychain。变异验证只在 `/tmp` 副本内进行。
+- `swiftc -swift-version 5 -O` 临时构建成功；`--self-check` 70 项全通过，`PHASE0_SELF_CHECK_WROTE_NOTHING=true`。
+- `bash scripts/run_phase0_offline_harness.sh --self-check` 为 15 项全通过；`bash -n scripts/run_phase0_offline_harness.sh` 和 `git diff --check` 均退出 0。
+- 有损变异与逐条探针都只在 `/tmp` 副本执行，临时产物已清理。未运行完整 harness、未改源码／fixture／运行目录、未启动 App、未联网、未调用 API／模型、未访问个人 History／日志或 Keychain。
+- PASS 只正式关闭 `2001c21` 这道复审门；不恢复 `c4349b1`／`7285b97` 的执行会话 PASS，也不重新打开已关闭的离线基线阶段。
 
-## 需独立确认的 4 条断言
+所有最终工作报告最后可见行必须为 `完成时间：HH:MM`；发送前即时读取 `Australia/Sydney` 时间。
 
-1. 三条无效 UTF-8 `Data` 都满足尾 NUL、`XY<space>` 前缀、两个状态字节在 porcelain v1 集合内、路径非空，
-   因此 `parseStatusEntries` 只可能在 `RunContextProbe.swift:204` 的严格 `String(data:encoding:.utf8)` 处返回 nil。
-2. 该自检有真实区分力：把 204 行换成有损 `String(decoding:as:)` 后，`git_status_z_parser_refuses_non_utf8_path`
-   必须失败，且应当只有它失败。
-3. 注释与代码行为一致——要在 `/tmp` 副本里实测，不能只读注释。
-4. 范围未扩散：除该自检文件外，`RunContextProbe.swift`、wrapper、`fixtures/`、harness `README.md` 在该提交内均未改动。
-
-## 复现命令（只读，产物只落 `/tmp`）
-
-```bash
-swiftc -swift-version 5 -O -o /tmp/round7-review \
-  StealthApp/Sources/Stealth/Support/Config.swift \
-  StealthApp/Sources/Stealth/Translation/ReplySuggester.swift \
-  StealthApp/Sources/Stealth/Stores/TranscriptStore.swift \
-  StealthApp/Sources/Stealth/Stores/ReplyStore.swift \
-  Tools/Phase0OfflineHarness/*.swift
-/tmp/round7-review --self-check                          # 期望 70 PASS / 0 FAIL
-bash scripts/run_phase0_offline_harness.sh --self-check   # 期望 15 PASS
-bash -n scripts/run_phase0_offline_harness.sh             # 期望 exit 0
-git diff --check                                          # 期望无输出
-```
-
-## 完成标准与停止条件
-
-- 逐条给出 4 条断言的 PASS／FAIL 及对应证据；把结论写入本 handoff，提交并推送 `main`。
-  执行会话只做机械提交推送，**不得**改动或润色结论。
-- PASS → `2001c21` 才算正式关闭（这是本方向唯一的未结门）。FAIL → 写明缺口证据并路由回修复，由新的执行会话处理。
-- 若 `main` 已前进到本记录之后（其后仅文档提交除外），或工作区存在非本文档改动，停止并报告，不自行修复。
-- 所有最终报告最后可见行必须为 `完成时间：HH:MM`；发送前即时读取 `Australia/Sydney` 时间。
-
-下一步：由审核模型在全新会话中执行 `2001c21` 的只读复审并把结论写入本 handoff；执行会话在此只做提交推送、不参与判定，待该结论出具后才可宣布该修复关闭。
+下一步：执行会话在确认工作区只有本 handoff 文档改动后机械提交并推送，不得改写结论；完成后 Phase 0 暂无授权工作，负责人批准新范围时再由全新执行会话起草并交另一全新独立会话复审。
