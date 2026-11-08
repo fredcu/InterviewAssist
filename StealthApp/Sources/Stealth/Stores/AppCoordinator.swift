@@ -40,8 +40,9 @@ final class AppCoordinator: ObservableObject {
     private let keyStateProvider: KeyStateProvider
     /// Stands in for `translator.prepare()` + `suggester.prepare()` in tests (`nil` = the real ones).
     private let servicePreparer: (() async -> Void)?
-    /// The one service preparation in flight, shared by Start and Paste so neither races the other.
-    private var preparation: Task<Bool, Never>?
+    /// The service preparation in flight, tagged with the key generation it was started for, so a
+    /// Paste or Start that comes after a key change never joins work that began before it.
+    private var preparation: (generation: Int, task: Task<Bool, Never>)?
     /// True once the API key is loaded and both translation paths are warm.
     private var servicesReady = false
     /// Bumped whenever the stored key may have changed, so a preparation that read the old key can
@@ -421,7 +422,12 @@ final class AppCoordinator: ObservableObject {
     @discardableResult
     private func prepareServices() async -> Bool {
         if servicesReady { return true }
-        if let preparation { return await preparation.value }
+        // Join only a preparation started for the current key. After Settings wrote or cleared the
+        // key, waiting on the older task would hand the caller services loaded with the previous key,
+        // so a new one is started instead.
+        if let preparation, preparation.generation == keyGeneration {
+            return await preparation.task.value
+        }
         let generation = keyGeneration
         let task = Task { [weak self] () -> Bool in
             guard let self else { return false }
@@ -433,12 +439,14 @@ final class AppCoordinator: ObservableObject {
             }
             return true
         }
-        preparation = task
+        preparation = (generation, task)
         let ready = await task.value
-        preparation = nil
-        // A key written while this ran leaves the services holding the previous key: keep the cache
-        // cold so the next Paste prepares them again instead of reusing it.
-        servicesReady = ready && generation == keyGeneration
+        // Only the owner of the slot settles it: a preparation that finishes after a newer one took
+        // over must neither clear that newer work nor mark the cache ready.
+        if preparation?.generation == generation {
+            preparation = nil
+            if generation == keyGeneration { servicesReady = ready }
+        }
         return ready
     }
 

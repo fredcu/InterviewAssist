@@ -134,7 +134,8 @@ struct OverlayView: View {
 
     private func sendPasted() {
         // One submission at a time: a second ⌘Return while the first is still preparing would send
-        // the same text twice, so the action is guarded as well as the controls being disabled.
+        // the same text twice, so the action is guarded as well as Send being disabled. The editor
+        // stays usable, so the next question can be typed while the first one is preparing.
         guard !isSendingPaste else { return }
         let text = pasted
         isSendingPaste = true
@@ -160,7 +161,6 @@ struct OverlayView: View {
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-                .disabled(isSendingPaste)
             Button("Send", action: sendPasted)
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(isSendingPaste

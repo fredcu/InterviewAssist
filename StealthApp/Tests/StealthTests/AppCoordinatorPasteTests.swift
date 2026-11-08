@@ -54,6 +54,34 @@ final class AppCoordinatorPasteTests: XCTestCase {
         XCTFail("timed out waiting for \(what)")
     }
 
+    /// Polls until `condition` holds, then returns; a timeout is left to the caller's assertions so a
+    /// wedged run still reaches them instead of hanging the suite.
+    private func waitUpTo(_ seconds: Double, until condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if condition() { return }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+
+    /// Holds one preparation until the test releases it, so a key change can land mid-preparation.
+    @MainActor
+    private final class Gate {
+        private var opened = false
+        private var waiting: CheckedContinuation<Void, Never>?
+
+        func wait() async {
+            if opened { return }
+            await withCheckedContinuation { waiting = $0 }
+        }
+
+        func open() {
+            opened = true
+            waiting?.resume()
+            waiting = nil
+        }
+    }
+
     func testPasteCommitsExactlyOneThemLineWithoutListening() async throws {
         let coordinator = makeCoordinator(directory: tempDir())
 
@@ -126,6 +154,44 @@ final class AppCoordinatorPasteTests: XCTestCase {
         XCTAssertEqual(preparations.count, 2, "a replacement key must be loaded by the next Paste")
         XCTAssertEqual(coordinator.transcript.lines.map(\.content), [question, followUp])
         XCTAssertFalse(coordinator.isRunning, "re-preparing must not start audio capture")
+        XCTAssertFalse(coordinator.systemAudio.isCapturing)
+        XCTAssertFalse(coordinator.mic.isCapturing)
+    }
+
+    /// A key change can land while a preparation is still running; a Paste started after it must not
+    /// wait on that older work, which loaded the previous key.
+    func testPasteAfterAKeyChangeDoesNotJoinAStalePreparation() async throws {
+        let directory = tempDir()
+        let preparations = Counter()
+        let gate = Gate()
+        let coordinator = AppCoordinator(
+            history: HistoryLog(directory: directory),
+            keyStateProvider: { .available },
+            servicePreparer: {
+                preparations.count += 1
+                if preparations.count == 1 { await gate.wait() }  // hold the first preparation
+            }
+        )
+
+        let firstSend = Task { await coordinator.submitText(question) }
+        try await waitFor("the first preparation to start") { preparations.count == 1 }
+
+        // Settings > Save Key while that preparation is still running.
+        coordinator.invalidatePreparedServices()
+
+        let secondSend = Task { await coordinator.submitText(followUp) }
+        // The post-change Paste has to start its own preparation, not join the held one.
+        try await waitUpTo(2) { preparations.count == 2 }
+        gate.open()
+
+        let secondAccepted = await secondSend.value
+        let firstAccepted = await firstSend.value
+        XCTAssertEqual(preparations.count, 2,
+                       "a Paste after the key change must prepare again, not join the stale preparation")
+        XCTAssertTrue(secondAccepted)
+        XCTAssertTrue(firstAccepted)
+        XCTAssertEqual(Set(coordinator.transcript.lines.map(\.content)), [question, followUp])
+        XCTAssertFalse(coordinator.isRunning)
         XCTAssertFalse(coordinator.systemAudio.isCapturing)
         XCTAssertFalse(coordinator.mic.isCapturing)
     }
