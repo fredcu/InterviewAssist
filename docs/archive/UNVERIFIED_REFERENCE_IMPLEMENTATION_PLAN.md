@@ -235,7 +235,7 @@ A separate future task, **Matrix Persistence Transaction Hardening**, may later 
 
 ## 10. Six separate implementation commits
 
-Every phase: run its focused tests plus the frozen regression set in section 11; review the diff before committing. Gemini 3.8 Flash implements one bounded phase at a time and collects test/build evidence. ChatGPT reviews the actual GitHub diff and regression evidence before the next phase is authorized. Astra remains the architecture/planning reviewer when a genuine redesign is required. Do not combine phases or let the implementation agent self-certify final feature acceptance.
+Every phase: run its focused tests plus the frozen regression set in section 11; review the diff before committing. The implementation agent executes one bounded phase at a time and collects test/build evidence. An independent reviewer checks the actual GitHub diff and regression evidence before the next phase is authorized. An independent architecture reviewer handles genuine redesigns. Do not combine phases or let the implementation agent self-certify final feature acceptance.
 
 ### Phase 1 — models, persistence, eligibility, dedupe
 
@@ -361,6 +361,6 @@ Record candidate SHA, installed AppInfo build, OS, profile UUID, fixture Matrix 
 
 Small design corrections chosen here: conservatively suppress explicit-boundary References in v1; exact-only dedupe; make Phase 4 Verify visibly unavailable until Phase 5; block promotion while listening or with dirty Matrix edits; allow useful illustrative STAR synthesis from verified background while keeping it explicitly unverified; do not cancel a Reference merely because the interviewer starts speaking; use deterministic `verified-reference.<UUID>` promotion linkage; and keep Matrix crash-consistency hardening outside this interview-performance feature.
 
-Implementation workflow: Astra is used for architecture/planning when needed; Gemini 3.8 Flash executes one approved phase at a time; ChatGPT audits the actual GitHub diff and regression evidence before the next phase.
+Implementation workflow: use an independent architecture reviewer for planning when needed; the implementation agent executes one approved phase at a time; an independent reviewer audits the actual GitHub diff and regression evidence before the next phase.
 
 Residual risks: deterministic retrieval precision is imperfect; generated STAR quality/truth framing requires live semantic review; provider/model access and shared rate limits require live validation; the existing two-file Matrix persistence has broader crash-consistency limitations that are intentionally deferred to a separate hardening task. No implementation, build, UI, live-network or feature-acceptance claim is made by this planning document.

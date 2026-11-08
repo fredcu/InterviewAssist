@@ -187,7 +187,7 @@ For STAR, Situation, Task, Action, and Result must all be non-empty after local 
 
 The generator should return a strict parseable structure with no prose outside the contract.
 
-The generator transport must be isolated from the current single pending Live-suggestion state. Astra must select the exact implementation after reviewing the current API/client architecture.
+The generator transport must be isolated from the current single pending Live-suggestion state. An independent architecture reviewer must select the exact implementation after reviewing the current API/client architecture.
 
 ## 12. AppCoordinator Integration
 
@@ -303,7 +303,7 @@ Unverified Reference content must not alter any of these systems.
 
 ## 18. Suggested File Split
 
-Astra should confirm names after source review.
+An architecture reviewer should confirm names after source review.
 
 Possible production files:
 
@@ -382,11 +382,11 @@ Expected: Matrix updates, knowledge compiles, KnowledgeStore hot reloads, Refere
 
 The feature is complete only when Live answers remain as fast and safe as before; knowledge gaps can create useful Prep/Reference content; behavioural gaps create complete illustrative STARs; References persist locally and appear in Knowledge Manager; Unverified References expose Verify/Delete; unverified material cannot be retrieved as verified evidence; verification requires review/edit plus explicit confirmation; promotion goes through Matrix compiler and hot reload; failures never damage Live or verified knowledge; new Live questions proceed while Reference work exists; current Router/Retriever/Realtime regressions stay green; Debug and Release builds pass; and live validation shows no material latency/state-machine regression.
 
-## 23. Astra Planning Requirement
+## 23. Independent Architecture Review Requirement
 
-Before Luna changes production code, Astra must audit this specification against the current source and produce a file-by-file implementation plan.
+Before production implementation begins, an independent architecture reviewer must audit this specification against the current source and produce a file-by-file implementation plan.
 
-Astra must explicitly resolve:
+The independent architecture reviewer must explicitly resolve:
 
 1. gap detection without changing Retriever semantics
 2. Reference generation isolation from Live pending-response state
@@ -399,4 +399,4 @@ Astra must explicitly resolve:
 9. tests per phase
 10. commit boundaries and implementation order
 
-During the planning pass Astra should change only planning/documentation files. Production code starts only after the plan is reviewed.
+During planning, the reviewer should change only planning/documentation files. Production code starts only after the plan is reviewed.

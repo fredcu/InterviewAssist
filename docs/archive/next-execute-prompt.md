@@ -4,7 +4,7 @@
 
 Run a realistic, adaptive 30-minute Prysmian panel interview rehearsal for Fred for the Friday 25 September 2026 interview. Fred will answer each question himself. Do not coach him during the interview.
 
-After the interview ends, save the complete question-and-answer process verbatim, analyse it, commit the Markdown report, and push it to origin/main for independent review by ChatGPT.
+After the interview ends, save the complete question-and-answer process verbatim, analyse it, commit the Markdown report, and push it to origin/main for independent review.
 
 This is interview rehearsal, not an InterviewAssist development pass. Do not modify Swift/runtime/retrieval/audio/VAD code, Keychain, signing, build configuration, Interview Pack, Matrix/Knowledge, References, or macOS security/privacy settings. Do not rebuild, re-sign or reinstall.
 
@@ -791,4 +791,4 @@ After successful push, state:
 
 MOCK INTERVIEW RECORDED AND PUSHED
 
-Then stop. Do not start another mock automatically. Do not modify InterviewAssist, Matrix, Pack or References. Wait for Fred to ask ChatGPT to audit the result.
+Then stop. Do not start another mock automatically. Do not modify InterviewAssist, Matrix, Pack or References. Wait for Fred to request an independent audit of the result.
