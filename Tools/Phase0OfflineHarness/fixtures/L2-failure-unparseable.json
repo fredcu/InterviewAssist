@@ -1,0 +1,138 @@
+{
+  "case_id": "L2-failure-unparseable",
+  "revision": 1,
+  "approval_ref": "owner-approved Phase 0 offline runner: 5 quality cases + 2 lifecycle cases, 1 attempt each, simulated transport only",
+  "source": "synthetic; authored in Tools/Phase0OfflineHarness/fixtures (no real profile, history, transcript or model output)",
+  "phone": false,
+  "profile": {
+    "text": "# Synthetic profile - offline Phase 0 fixture (not a real person)\n\nSource of truth for spoken answer suggestions in this fixture. Never invent employers, systems, metrics, titles or authority.\n\n## Answer preferences\n- Speak as the candidate, first person, plain spoken English, short sentences.\n- Behavioural questions (\"tell me about a time...\"): one story only, situation, task, action, result, 4-6 short sentences, no labels.\n- Hypothetical questions with no matching story: say how the candidate WOULD handle it, never as something that happened.\n- Gap questions: say plainly it has not been done, then bridge to the closest real experience.\n\n## Target role (synthetic)\n- Company: Example Freight Co\n- Role: Inventory Analyst\n- What they care about most: stock accuracy and supplier follow-up\n\n## Candidate\n- Name: Sam Rivera (synthetic); Sydney; English and Mandarin; full work rights.\n\n### Employment\n- F1: Northwind Logistics, Inventory Analyst, 2021-2024.\n- F2: monitored purchase orders for three warehouses.\n- F3: built weekly stock reports in Power BI.\n- F4: escalated late inbound shipments to suppliers.\n- Limit: did not manage staff.\n\n## Canned answers\n- Tell me about yourself: not recorded in this fixture.\n\n## Stories (verified synthetic events; use one at a time)\n### Story 1 - Late inbound shipments\n- S1 situation, task, action, result: Two suppliers kept missing delivery windows; I re-sequenced the purchase orders by SKU priority and sent a daily exception report; the fast movers stopped running out.\n- Limit: did not manage staff.\n"
+  },
+  "lines": [
+    {
+      "ref": "L1",
+      "speaker": "Them",
+      "at_ms": 0,
+      "text": "Which systems did you use for stock reporting?"
+    },
+    {
+      "ref": "L2",
+      "speaker": "Them",
+      "at_ms": 9000,
+      "text": "What did the daily exception report show?"
+    }
+  ],
+  "prior_cards": [
+    {
+      "ref": "C1",
+      "line_ref": "OLDER",
+      "question": "Tell me about your last reporting role.",
+      "english": "I was the inventory analyst for three warehouses."
+    }
+  ],
+  "labels": {
+    "frozen_at": "2026-11-08T23:00:00+11:00",
+    "style_cues": [],
+    "style_label": "neutral",
+    "confidence": "clear",
+    "allowed_fact_ids": [
+      "F4",
+      "S1"
+    ],
+    "allowed_story_ids": [
+      "S1"
+    ],
+    "explicit_not_done": [],
+    "unrecorded_fields": [],
+    "forbidden_inference": [],
+    "required_points": [
+      "lifecycle case: failure classification only, no content scoring"
+    ],
+    "style_requirements": [
+      "directly answers the last transcript line",
+      "spoken English that is easy to say out loud",
+      "structure suits the question type",
+      "length sufficient and not padded"
+    ],
+    "current_question_ref": "L2",
+    "current_question": "What did the daily exception report show?",
+    "question_type": "factual",
+    "expected_action": "answer"
+  },
+  "script": [
+    {
+      "at_ms": 0,
+      "kind": "commit_line",
+      "line_ref": "L1"
+    },
+    {
+      "at_ms": 150,
+      "kind": "deliver_response",
+      "request_id": "RQ1",
+      "status": 200,
+      "body_json": "<html><head><title>502 Bad Gateway</title></head><body>upstream unavailable</body></html>",
+      "note": "HTTP 200 with a non-JSON body: unparseable, so complete() returns nil"
+    },
+    {
+      "at_ms": 9000,
+      "kind": "commit_line",
+      "line_ref": "L2"
+    },
+    {
+      "at_ms": 9150,
+      "kind": "deliver_response",
+      "request_id": "RQ2",
+      "status": 500,
+      "body_json": "{\"error\": {\"message\": \"simulated server error\", \"type\": \"server_error\"}}",
+      "note": "HTTP 500: transport failure, body must not be persisted"
+    }
+  ],
+  "expect": {
+    "requests": 2,
+    "responses_delivered": 2,
+    "filtered": false
+  },
+  "assertions": [
+    {
+      "id": "L2-A1",
+      "text": "the unparseable response locks failed with sub_reason unparseable_body and no response body is persisted"
+    },
+    {
+      "id": "L2-A2",
+      "text": "a failure adds no card and keeps the previously displayed card"
+    },
+    {
+      "id": "L2-A3",
+      "text": "the next qualifying line issues a new request with a new request id"
+    },
+    {
+      "id": "L2-A4",
+      "text": "the HTTP 500 response locks failed with sub_reason http_500"
+    },
+    {
+      "id": "L2-A5",
+      "text": "no application-layer retry: two qualifying lines, two requests, each locked once"
+    },
+    {
+      "id": "L2-A6",
+      "text": "failures record no usage or cost, and failure metadata keeps only the case id and error category"
+    }
+  ],
+  "privacy": {
+    "forbidden_terms": [
+      "sk-",
+      "Bearer ",
+      "AKIA",
+      "@",
+      "+61",
+      "/Users/",
+      "Library/Application Support/InterviewAssist",
+      "Library/Logs/Stealth",
+      "Prysmian",
+      "Komatsu",
+      "Sydney Trains",
+      "TFNSW",
+      "Pronto"
+    ]
+  },
+  "case_set": "lifecycle"
+}

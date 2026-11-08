@@ -1,0 +1,242 @@
+#!/usr/bin/env bash
+# scripts/run_phase0_offline_harness.sh
+#
+# Builds and runs the Phase 0 offline replay harness (docs/CONVERSATION_FIRST_PHASE0_PLAN.md).
+#
+# What it guarantees:
+#   * compiles the REAL Config / ReplySuggester / TranscriptStore / ReplyStore sources plus the
+#     harness, with OpenAIChat / DebugLog / KeychainStore replaced by aborting shims;
+#   * runs the binary under sandbox-exec with (deny network*) and no write access to the repo,
+#     ~/Library/Logs/Stealth, ~/Library/Application Support/InterviewAssist or ~/Library/Keychains;
+#   * writes only into /Users/fredcu/InterviewAssist-Evaluation/phase0/<run-id>/;
+#   * verifies 0700/0600 permissions and the file allow-list, checks that the app log / history did
+#     not change, then appends that evidence to the run's report.md.
+#
+# Build artefacts live in a mktemp directory outside the repo and are removed on exit. Run data is
+# never deleted here.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+APPROVED_ROOT="/Users/fredcu/InterviewAssist-Evaluation/phase0"
+FIXTURES_DIR="$REPO_ROOT/Tools/Phase0OfflineHarness/fixtures"
+STEALTH_LOG="$HOME/Library/Logs/Stealth/stealth.log"
+HISTORY_DIR="$HOME/Library/Application Support/InterviewAssist/history"
+
+COMPILED_SOURCES=(
+  "StealthApp/Sources/Stealth/Support/Config.swift"
+  "StealthApp/Sources/Stealth/Translation/ReplySuggester.swift"
+  "StealthApp/Sources/Stealth/Stores/TranscriptStore.swift"
+  "StealthApp/Sources/Stealth/Stores/ReplyStore.swift"
+)
+
+log() { printf '[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/phase0-harness.XXXXXX")"
+cleanup() { rm -rf "$WORK_DIR"; }
+trap cleanup EXIT
+
+# ---------------------------------------------------------------- preconditions
+[[ "$(uname -s)" == "Darwin" ]] || fail "this harness must run on macOS"
+[[ -d "$FIXTURES_DIR" ]] || fail "fixtures directory missing: $FIXTURES_DIR"
+command -v swiftc >/dev/null || fail "swiftc not found"
+command -v sandbox-exec >/dev/null || fail "sandbox-exec not found"
+
+GIT_BRANCH="$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD)"
+GIT_HEAD="$(git -C "$REPO_ROOT" rev-parse HEAD)"
+SWIFT_VERSION="$(swiftc --version 2>&1 | head -2 | tr '\n' ' ')"
+RUN_ID="${1:-Phase0-$(TZ=Australia/Sydney date '+%Y%m%d-%H%M%S')}"
+
+log "repo        : $REPO_ROOT"
+log "branch/head : $GIT_BRANCH / $GIT_HEAD"
+log "run id      : $RUN_ID"
+log "data root   : $APPROVED_ROOT/$RUN_ID"
+
+# ---------------------------------------------------------------- build
+BIN="$WORK_DIR/phase0-harness"
+log "compiling harness (no OpenAIChat / KeychainStore / DebugLog sources)…"
+swiftc -swift-version 5 -O -o "$BIN" \
+  "${COMPILED_SOURCES[@]/#/$REPO_ROOT/}" \
+  "$REPO_ROOT"/Tools/Phase0OfflineHarness/*.swift
+
+# The harness's own code must contain no networking call at all, and the only URLSession in the
+# reused production sources must be the never-instantiated stored property of ReplySuggester.
+NET_HITS="$(grep -cE 'URLSession\(|URLSession\.shared|\.dataTask|session\.data\(' \
+  "$REPO_ROOT"/Tools/Phase0OfflineHarness/*.swift 2>/dev/null | awk -F: '{s+=$2} END {print s+0}' || true)"
+SUGGESTER_HITS="$(grep -cE 'URLSession\(' \
+  "$REPO_ROOT/StealthApp/Sources/Stealth/Translation/ReplySuggester.swift" || true)"
+INSTANTIATIONS="$(grep -c 'ReplySuggester()' "$REPO_ROOT"/Tools/Phase0OfflineHarness/*.swift 2>/dev/null \
+  | awk -F: '{s+=$2} END {print s+0}' || true)"
+[[ "$NET_HITS" == "0" ]] || fail "networking code found in the harness sources ($NET_HITS hits)"
+[[ "$SUGGESTER_HITS" == "1" ]] || fail "expected exactly one URLSession in ReplySuggester.swift, found $SUGGESTER_HITS"
+[[ "$INSTANTIATIONS" == "0" ]] || fail "the harness must never instantiate ReplySuggester ($INSTANTIATIONS hits)"
+log "network code: harness sources $NET_HITS, ReplySuggester URLSession occurrences $SUGGESTER_HITS (stored property, class never instantiated), ReplySuggester instances created: $INSTANTIATIONS"
+
+# ---------------------------------------------------------------- isolation baseline
+stat_of() { if [[ -e "$1" ]]; then stat -f '%z %m %i' "$1"; else echo 'absent'; fi; }
+LOG_BEFORE="$(stat_of "$STEALTH_LOG")"
+HISTORY_BEFORE="$(ls -1 "$HISTORY_DIR" 2>/dev/null | wc -l | tr -d ' ')"
+APP_RUNNING="$(pgrep -x InterviewAssist >/dev/null 2>&1 && echo yes || echo no)"
+log "stealth.log before: $LOG_BEFORE (app running: $APP_RUNNING)"
+log "history files before: $HISTORY_BEFORE"
+
+# ---------------------------------------------------------------- run under sandbox
+PROFILE="$WORK_DIR/profile.sb"
+cat >"$PROFILE" <<EOF
+(version 1)
+(allow default)
+(deny network*)
+(deny file-write*
+  (subpath "$REPO_ROOT")
+  (subpath "$HOME/Library/Logs/Stealth")
+  (subpath "$HOME/Library/Application Support/InterviewAssist")
+  (subpath "$HOME/Library/Keychains")
+  (subpath "$HOME/.ssh"))
+(deny file-read*
+  (subpath "$HOME/Library/Logs/Stealth")
+  (subpath "$HOME/Library/Application Support/InterviewAssist")
+  (subpath "$HOME/Library/Keychains")
+  (subpath "$HOME/.ssh"))
+EOF
+
+log "running harness under sandbox-exec (deny network*, deny app data/log/keychain)…"
+set +e
+sandbox-exec -f "$PROFILE" "$BIN" \
+  --root "$APPROVED_ROOT" \
+  --run-id "$RUN_ID" \
+  --fixtures "$FIXTURES_DIR" \
+  --repo-root "$REPO_ROOT" \
+  --git-head "$GIT_HEAD" \
+  --git-branch "$GIT_BRANCH" \
+  --swift-version "$SWIFT_VERSION"
+RUN_EXIT=$?
+set -e
+log "harness exit: $RUN_EXIT"
+
+RUN_DIR="$APPROVED_ROOT/$RUN_ID"
+[[ -d "$RUN_DIR" ]] || fail "run directory was not created: $RUN_DIR"
+
+# ---------------------------------------------------------------- post-run verification
+PROBLEMS=()
+
+while IFS= read -r dir; do
+  [[ -z "$dir" ]] && continue
+  perms="$(stat -f '%OLp' "$dir")"
+  [[ "$perms" == "700" ]] || PROBLEMS+=("directory mode $perms: $dir")
+done < <(find "$RUN_DIR" -type d)
+
+while IFS= read -r file; do
+  [[ -z "$file" ]] && continue
+  perms="$(stat -f '%OLp' "$file")"
+  [[ "$perms" == "600" ]] || PROBLEMS+=("file mode $perms: $file")
+done < <(find "$RUN_DIR" -type f)
+
+ALLOWED_TOP=" manifest.json fixtures requests responses ratings report.md "
+for entry in "$RUN_DIR"/*; do
+  name="$(basename "$entry")"
+  [[ "$ALLOWED_TOP" == *" $name "* ]] || PROBLEMS+=("unexpected entry: $name")
+done
+
+if find "$RUN_DIR" -type l | grep -q .; then PROBLEMS+=("symlink present under the run directory"); fi
+
+LOG_AFTER="$(stat_of "$STEALTH_LOG")"
+HISTORY_AFTER="$(ls -1 "$HISTORY_DIR" 2>/dev/null | wc -l | tr -d ' ')"
+
+if [[ "$LOG_AFTER" != "$LOG_BEFORE" ]]; then
+  if [[ "$APP_RUNNING" == "yes" ]]; then
+    LOG_NOTE="取值在本次运行期间变化，但生产 App 当时正在运行；沙箱对该路径的写入已被拒绝，变化归属 App 而非 harness"
+  else
+    PROBLEMS+=("stealth.log changed: $LOG_BEFORE -> $LOG_AFTER")
+    LOG_NOTE="changed"
+  fi
+else
+  LOG_NOTE="未变化"
+fi
+
+if [[ "$HISTORY_AFTER" != "$HISTORY_BEFORE" ]]; then
+  if [[ "$APP_RUNNING" == "yes" ]]; then
+    HISTORY_NOTE="数量变化，但生产 App 当时正在运行（归属 App）"
+  else
+    PROBLEMS+=("history file count changed: $HISTORY_BEFORE -> $HISTORY_AFTER")
+    HISTORY_NOTE="changed"
+  fi
+else
+  HISTORY_NOTE="未变化"
+fi
+
+[[ "$RUN_EXIT" -eq 0 ]] || PROBLEMS+=("harness exit code $RUN_EXIT")
+
+FILE_COUNT="$(find "$RUN_DIR" -type f | wc -l | tr -d ' ')"
+DIR_COUNT="$(find "$RUN_DIR" -type d | wc -l | tr -d ' ')"
+
+VERDICT="PASS"
+if [[ ${#PROBLEMS[@]} -gt 0 ]]; then VERDICT="FAIL"; fi
+
+# ---------------------------------------------------------------- append evidence to report.md
+REPORT="$RUN_DIR/report.md"
+[[ -f "$REPORT" ]] || fail "harness did not write report.md (exit $RUN_EXIT); the partial run directory was left in place"
+NOW_CLOCK="$(TZ=Australia/Sydney date '+%H:%M')"
+python3 - "$REPORT" "$NOW_CLOCK" "$VERDICT" "$RUN_DIR" "$FILE_COUNT" "$DIR_COUNT" \
+  "$LOG_BEFORE" "$LOG_AFTER" "$LOG_NOTE" "$APP_RUNNING" \
+  "$HISTORY_BEFORE" "$HISTORY_AFTER" "$HISTORY_NOTE" \
+  "$RUN_EXIT" "${PROBLEMS[*]:-none}" "$NET_HITS" "$SUGGESTER_HITS" "$INSTANTIATIONS" <<'PYEOF'
+import pathlib
+import sys
+
+(report, clock, verdict, run_dir, files, dirs, log_before, log_after, log_note,
+ app_running, hist_before, hist_after, hist_note, run_exit, problems,
+ net_hits, suggester_hits, instantiations) = sys.argv[1:20]
+
+path = pathlib.Path(report)
+lines = path.read_text(encoding="utf-8").splitlines()
+while lines and not lines[-1].strip():
+    lines.pop()
+# Replace the harness's own final clock line; this section ends with a fresh one.
+if lines and lines[-1].startswith("完成时间："):
+    lines.pop()
+
+section = [
+    "",
+    "## 11. 运行前后隔离核对（scripts/run_phase0_offline_harness.sh）",
+    "",
+    "| 检查 | 结果 |",
+    "| --- | --- |",
+    "| 沙箱策略 | `(deny network*)` + 拒绝写入仓库、`~/Library/Logs/Stealth`、`~/Library/Application Support/InterviewAssist`、`~/Library/Keychains` |",
+    f"| harness 退出码 | {run_exit} |",
+    f"| 运行目录权限 | {dirs} 个目录全部 0700（不符即失败） |",
+    f"| 文件权限 | {files} 个文件全部 0600（不符即失败） |",
+    "| 文件白名单 | 仅 manifest.json／fixtures／requests／responses／ratings／report.md |",
+    "| symlink | 运行目录下无 symlink |",
+    f"| `stealth.log`（大小 mtime inode） | before=`{log_before}` after=`{log_after}` → {log_note} |",
+    f"| `history/` 文件数 | before={hist_before} after={hist_after} → {hist_note} |",
+    f"| App 当时是否在运行 | {app_running} |",
+    f"| 编译集合网络调用（harness 源码） | {net_hits} 处（`URLSession(`／`URLSession.shared`／`dataTask`／`session.data(`） |",
+    f"| `ReplySuggester.swift` 的 `URLSession(` | {suggester_hits} 处（`:16` stored property，仅实例化时创建） |",
+    f"| harness 中创建 `ReplySuggester` 实例 | {instantiations} 次 |",
+    f"| 核对结论 | **{verdict}** |",
+    "",
+    f"失败项：{problems}",
+    "",
+    f"- 运行目录：`{run_dir}`",
+    "",
+    f"完成时间：{clock}",
+]
+path.write_text("\n".join(lines + section) + "\n", encoding="utf-8")
+PYEOF
+chmod 600 "$REPORT"
+
+# ---------------------------------------------------------------- summary
+echo
+log "run directory: $RUN_DIR"
+log "files: $FILE_COUNT in $DIR_COUNT directories"
+log "isolation verdict: $VERDICT"
+if [[ ${#PROBLEMS[@]} -gt 0 ]]; then
+  printf 'problem: %s\n' "${PROBLEMS[@]}" >&2
+fi
+log "report: $REPORT"
+
+[[ "$VERDICT" == "PASS" && "$RUN_EXIT" -eq 0 ]]
+
