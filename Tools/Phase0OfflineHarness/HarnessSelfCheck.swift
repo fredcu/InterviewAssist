@@ -267,14 +267,19 @@ extension HarnessSelfCheck {
                          declaredChanges: ["caf\u{e9}.swift"],
                          actualChanges: ["cafe\u{301}.swift"]),
             // Round-4 finding 1: 0xff and 0xfe both decode to U+FFFD under `replace`, so distinct
-            // path bytes could compare equal; both must be refused instead.
+            // path bytes could compare equal; both must be refused instead. Every listing below is
+            // NUL-terminated and otherwise well formed (`XY<space>PATH` with in-set status bytes), and
+            // `parseStatusEntries` checks the trailing NUL first — so the refusal proves the strict
+            // UTF-8 decode at `RunContextProbe.swift:204` fired, not an earlier gate. Drop the NUL and
+            // these inputs would still be refused, but by the truncation gate, and a replacing decode
+            // would then slip through unnoticed.
             "git_status_z_parser_refuses_non_utf8_path":
                 RunContextProbe.parseStatusEntries(
-                    Data([0x20, 0x4D, 0x20, 0xFF, 0x2E, 0x73, 0x77])) == nil
+                    Data([0x20, 0x4D, 0x20, 0xFF, 0x2E, 0x73, 0x77, 0x00])) == nil
                 && RunContextProbe.parseStatusEntries(
-                    Data([0x20, 0x4D, 0x20, 0xFE, 0x2E, 0x73, 0x77])) == nil
+                    Data([0x20, 0x4D, 0x20, 0xFE, 0x2E, 0x73, 0x77, 0x00])) == nil
                 && RunContextProbe.parseStatusEntries(
-                    Data([0x20, 0x4D, 0x20, 0x61, 0xFF, 0x2E, 0x73, 0x77])) == nil,
+                    Data([0x20, 0x4D, 0x20, 0x61, 0xFF, 0x2E, 0x73, 0x77, 0x00])) == nil,
         ]
     }
 
