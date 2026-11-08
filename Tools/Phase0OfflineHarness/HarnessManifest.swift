@@ -23,6 +23,13 @@ struct ManifestBuilder {
         out["finished_at_sydney"] = SydneyTime.stamp(finishedAt)
         out["timezone"] = "Australia/Sydney"
         out["git"] = ["branch": identity.gitBranch, "head": identity.gitHead]
+        out["run_context"] = [
+            "git_head_at_run": identity.gitHead,
+            "git_branch_at_run": identity.gitBranch,
+            "worktree_clean_at_run": identity.worktreeClean,
+            "worktree_changes_at_run": identity.worktreeChanges,
+            "note": "git head is the commit checked out when the run started; the wrapper hash binds the script that produced this directory (review finding 4).",
+        ]
         out["environment"] = [
             "swift": identity.swiftVersion,
             "macOS": identity.macOSVersion,
@@ -128,6 +135,7 @@ extension ManifestBuilder {
         let harnessFiles = (try? FileManager.default.contentsOfDirectory(atPath: harnessDir.path))?
             .filter { $0.hasSuffix(".swift") }.sorted() ?? []
         return [
+            "wrapper": ["path": identity.wrapperPath, "sha256": identity.wrapperSha256],
             "compiled_production_files": HarnessRunner.compiledSources.map(record),
             "referenced_only_files": HarnessRunner.referencedSources.map(record),
             "harness_files": harnessFiles.map { record("Tools/Phase0OfflineHarness/\($0)") },

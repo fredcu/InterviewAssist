@@ -13,7 +13,11 @@ struct Metrics {
     let shortLineMissing: [CaseResult]
     let wrongSkips: [CaseResult]
     let modelSkips: [CaseResult]
-    let actionSatisfied: Int
+    let actionVerifiedSatisfied: Int
+    let actionVerifiedMissed: Int
+    let actionUnassessable: Int
+    let actionNotSatisfied: Int
+    let replyTextCount: Int
     let lengthSamples: Int
     let lifecycleAssertionsPassed: Int
     let lifecycleAssertionsTotal: Int
@@ -48,10 +52,20 @@ struct Metrics {
             "S": 0,
             "fact_unjudgeable": factUnjudgeable,
             "style_unjudgeable": styleUnjudgeable,
-            "action_completion": [
-                "numerator": actionSatisfied,
+            // Review finding 3: no simulated reply may be counted as action completion. Only
+            // mechanically decidable units reach a verified verdict; the rest stay unassessable.
+            "action_verification": [
+                "verified_satisfied": actionVerifiedSatisfied,
+                "verified_missed": actionVerifiedMissed,
+                "unassessable_without_adjudication": actionUnassessable,
+                "not_satisfied_no_usable_output": actionNotSatisfied,
                 "denominator": n,
-                "note": "Simulated stand-in only: the numerator counts that a reply text exists, not that it answers correctly.",
+                "note": "分母始终为 N；只有可机械核验的单位进入 verified_*。预期 answer／clarify 且产生了 reply 文本的单位需内容裁定，列入 unassessable_without_adjudication，不计入完成分子。",
+            ],
+            "reply_presence": [
+                "numerator": replyTextCount,
+                "denominator": n,
+                "note": "仅描述存在 reply 文本，不是动作完成、也不代表回答正确。",
             ],
             "short_line_filter_miss": [
                 "numerator": shortLineMisses.count,

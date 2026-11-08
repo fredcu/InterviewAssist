@@ -52,6 +52,7 @@ RUN_ID="${1:-Phase0-$(TZ=Australia/Sydney date '+%Y%m%d-%H%M%S')}"
 
 log "repo        : $REPO_ROOT"
 log "branch/head : $GIT_BRANCH / $GIT_HEAD"
+log "wrapper     : $WRAPPER_PATH sha256=$WRAPPER_SHA256 worktree_clean=$WORKTREE_CLEAN"
 log "run id      : $RUN_ID"
 log "data root   : $APPROVED_ROOT/$RUN_ID"
 
@@ -111,7 +112,11 @@ sandbox-exec -f "$PROFILE" "$BIN" \
   --repo-root "$REPO_ROOT" \
   --git-head "$GIT_HEAD" \
   --git-branch "$GIT_BRANCH" \
-  --swift-version "$SWIFT_VERSION"
+  --swift-version "$SWIFT_VERSION" \
+  --wrapper-path "$WRAPPER_PATH" \
+  --wrapper-sha256 "$WRAPPER_SHA256" \
+  --worktree-clean "$WORKTREE_CLEAN" \
+  --worktree-changes "$WORKTREE_CHANGES"
 RUN_EXIT=$?
 set -e
 log "harness exit: $RUN_EXIT"
@@ -182,13 +187,15 @@ NOW_CLOCK="$(TZ=Australia/Sydney date '+%H:%M')"
 python3 - "$REPORT" "$NOW_CLOCK" "$VERDICT" "$RUN_DIR" "$FILE_COUNT" "$DIR_COUNT" \
   "$LOG_BEFORE" "$LOG_AFTER" "$LOG_NOTE" "$APP_RUNNING" \
   "$HISTORY_BEFORE" "$HISTORY_AFTER" "$HISTORY_NOTE" \
-  "$RUN_EXIT" "${PROBLEMS[*]:-none}" "$NET_HITS" "$SUGGESTER_HITS" "$INSTANTIATIONS" <<'PYEOF'
+  "$RUN_EXIT" "${PROBLEMS[*]:-none}" "$NET_HITS" "$SUGGESTER_HITS" "$INSTANTIATIONS" \
+  "$WRAPPER_SHA256" "$WORKTREE_CLEAN" "$WORKTREE_CHANGES" <<'PYEOF'
 import pathlib
 import sys
 
 (report, clock, verdict, run_dir, files, dirs, log_before, log_after, log_note,
  app_running, hist_before, hist_after, hist_note, run_exit, problems,
- net_hits, suggester_hits, instantiations) = sys.argv[1:20]
+ net_hits, suggester_hits, instantiations,
+ wrapper_sha, worktree_clean, worktree_changes) = sys.argv[1:23]
 
 path = pathlib.Path(report)
 lines = path.read_text(encoding="utf-8").splitlines()
@@ -213,6 +220,8 @@ section = [
     f"| `stealth.log`（大小 mtime inode） | before=`{log_before}` after=`{log_after}` → {log_note} |",
     f"| `history/` 文件数 | before={hist_before} after={hist_after} → {hist_note} |",
     f"| App 当时是否在运行 | {app_running} |",
+    f"| 运行 wrapper | `scripts/run_phase0_offline_harness.sh` sha256 `{wrapper_sha}` |",
+    f"| 运行时 worktree | clean={worktree_clean}，变更={worktree_changes} |",
     f"| 编译集合网络调用（harness 源码） | {net_hits} 处（`URLSession(`／`URLSession.shared`／`dataTask`／`session.data(`） |",
     f"| `ReplySuggester.swift` 的 `URLSession(` | {suggester_hits} 处（`:16` stored property，仅实例化时创建） |",
     f"| harness 中创建 `ReplySuggester` 实例 | {instantiations} 次 |",

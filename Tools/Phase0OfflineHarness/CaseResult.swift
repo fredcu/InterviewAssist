@@ -43,32 +43,58 @@ struct CaseResult {
         }
     }
 
-    /// Frozen action expectation against the observed terminal state. Every "satisfied" here rests
-    /// on a canned response authored with the labels, so it is a harness self-check only.
-    var actionStatus: String {
-        let expected = fixture.labels.expectedAction
+    /// Frozen action expectation against the observed terminal state.
+    ///
+    /// Review finding 3: a canned reply existing is **not** evidence that the last question was
+    /// answered or that the required points were covered. Only mechanically decidable cases get a
+    /// `verified-` verdict; a reply under an `answer`/`clarify` expectation is unassessable until a
+    /// reviewer adjudicates the content, so it can never count as action completion.
+    var actionVerdict: String {
+        Self.verdict(
+            expected: fixture.labels.expectedAction,
+            terminal: terminal,
+            cardsPreserved: cardsAfter == cardsBefore)
+    }
+
+    /// The rule itself, as a pure function so the self-check can prove that a simulated reply is
+    /// never reported as action completion (review finding 3).
+    static func verdict(expected: String, terminal: TerminalState, cardsPreserved: Bool) -> String {
         switch expected {
         case "answer", "clarify":
             switch terminal {
-            case .reply: return "satisfied (simulated stand-in)"
-            case .filtered: return "missed (short-line filter)"
-            case .skip: return "missed (wrong skip)"
-            default: return "not-satisfied"
+            case .reply:
+                return "unassessable-without-adjudication (reply text exists; correctness and required points need review)"
+            case .filtered:
+                return "verified-missed (short-line filter removed the answer)"
+            case .skip:
+                return "verified-missed (wrong skip)"
+            default:
+                return "not-satisfied (no usable output: \(terminal.rawValue))"
             }
         case "skip":
             switch terminal {
-            case .skip: return "satisfied"
-            case .filtered: return cardsAfter == cardsBefore ? "satisfied (filtered, previous card kept)" : "missed (previous card not kept)"
-            case .reply: return "missed (answered a line that needed no answer)"
-            default: return "not-satisfied"
+            case .skip:
+                return "verified-satisfied (model SKIP)"
+            case .filtered:
+                return cardsPreserved
+                    ? "verified-satisfied (filtered, previous card kept)"
+                    : "verified-missed (previous card not kept)"
+            case .reply:
+                return "verified-missed (answered a line that needed no answer)"
+            default:
+                return "not-satisfied (no usable output: \(terminal.rawValue))"
             }
         default:
-            return "unknown expectation"
+            return "unknown-expectation"
         }
     }
 
-    var actionSatisfied: Bool { actionStatus.hasPrefix("satisfied") }
-    var actionMissed: Bool { actionStatus.hasPrefix("missed") }
+    var actionVerifiable: Bool { actionVerdict.hasPrefix("verified-") }
+    var actionVerifiedSatisfied: Bool { actionVerdict.hasPrefix("verified-satisfied") }
+    var actionVerifiedMissed: Bool { actionVerdict.hasPrefix("verified-missed") }
+    var actionUnassessable: Bool { actionVerdict.hasPrefix("unassessable") }
+    /// Descriptive only: a reply text was produced. Says nothing about answering the question.
+    var hasReplyText: Bool { terminal == .reply && replyText != nil }
 
     var cardsPreserved: Bool { cardsAfter == cardsBefore }
     var requestsLockedOnce: Bool {
@@ -89,7 +115,8 @@ struct CaseResult {
             "terminal_detail": terminalDetail ?? "",
             "observed_action": observedAction,
             "expected_action": fixture.labels.expectedAction,
-            "action_status": actionStatus,
+            "action_verdict": actionVerdict,
+            "action_verifiable": actionVerifiable,
             "below_threshold": belowThreshold,
             "cards_before": cardsBefore,
             "cards_after": cardsAfter,

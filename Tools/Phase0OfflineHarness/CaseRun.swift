@@ -274,17 +274,30 @@ final class CaseRun {
                 subReason = trace.subReason
                 settle(.failed, request: trace, detail: "ReplySuggester.parse -> failed (empty model output)")
             case .skip:
+                // The raw body is scanned before it is persisted, because a SKIP response would
+                // otherwise write text that never passed a privacy check (review finding 2).
+                let gate = PersistGate.check([raw, body], forbiddenTerms: fixture.privacy.forbiddenTerms)
+                guard gate.allowedToPersist else {
+                    privacyFindings = gate.findings
+                    trace.subReason = "privacy_" + gate.findings.joined(separator: "_")
+                    subReason = trace.subReason
+                    settle(.redacted, request: trace,
+                           detail: "skip response body failed the privacy check (\(gate.findings.joined(separator: ","))); nothing from this response is persisted")
+                    return
+                }
                 settle(.skip, request: trace,
                        detail: "ReplySuggester.parse -> skip; the previously displayed card is kept (ReplyStore untouched)")
                 try writeResponse(trace, status: status, body: body, accepted: "skip", content: nil)
             case .reply(let text):
-                let findings = PrivacyScanner.scan(text, forbiddenTerms: fixture.privacy.forbiddenTerms)
-                guard findings.isEmpty else {
-                    privacyFindings = findings
-                    trace.subReason = "privacy_" + findings.joined(separator: "_")
+                // Content *and* the raw body are scanned before the card is added, the terminal state
+                // is locked or any file is written, so a finding can never leave text on disk.
+                let gate = PersistGate.check([text, raw, body], forbiddenTerms: fixture.privacy.forbiddenTerms)
+                guard gate.allowedToPersist else {
+                    privacyFindings = gate.findings
+                    trace.subReason = "privacy_" + gate.findings.joined(separator: "_")
                     subReason = trace.subReason
                     settle(.redacted, request: trace,
-                           detail: "reply text failed the privacy check (\(findings.joined(separator: ","))); the original text is not persisted and stays out of R")
+                           detail: "reply text or its response body failed the privacy check (\(gate.findings.joined(separator: ","))); the original text is not persisted and stays out of R")
                     return
                 }
                 replyText = text
@@ -295,7 +308,7 @@ final class CaseRun {
                 cardRefs[cardID] = "RC\(replyCardsAdded)"
                 trace.contentPersisted = true
                 settle(.reply, request: trace,
-                       detail: "ReplySuggester.parse -> reply; card added, text passes the privacy check and counts in R")
+                       detail: "ReplySuggester.parse -> reply; card added, text and body pass the privacy check, text counts in R")
                 try writeResponse(trace, status: status, body: body, accepted: "reply", content: text)
             }
         }

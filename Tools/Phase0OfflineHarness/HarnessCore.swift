@@ -339,6 +339,31 @@ enum PrivacyScanner {
     }
 }
 
+// MARK: - Persistence gate
+
+/// Fail-closed gate for text that is about to be written (review finding 2).
+///
+/// Any material that may land on disk — the frozen fixture JSON, the assembled request, a response
+/// body (including the body behind a SKIP, which was previously written unchecked) — is scanned
+/// first. A finding blocks the write; nothing containing the offending text is persisted.
+enum PersistGate {
+    struct Decision {
+        let findings: [String]
+        var allowedToPersist: Bool { findings.isEmpty }
+    }
+
+    static func check(_ texts: [String], forbiddenTerms: [String]) -> Decision {
+        var findings: [String] = []
+        for text in texts {
+            for finding in PrivacyScanner.scan(text, forbiddenTerms: forbiddenTerms)
+            where !findings.contains(finding) {
+                findings.append(finding)
+            }
+        }
+        return Decision(findings: findings)
+    }
+}
+
 // MARK: - Hashing
 
 enum Hash {
@@ -367,6 +392,50 @@ enum HarnessError: Error, CustomStringConvertible {
 }
 
 
+// MARK: - Path safety
+
+/// Pure, filesystem-free path validation for every path the harness writes.
+///
+/// Review finding 1: `SecureStore.write` only checked the first path segment and built file names
+/// from fixture strings, so a `../` component could leave both the allow-list and the run directory.
+/// Everything written now goes through this validator *and* a resolved-prefix check.
+enum PathSafety {
+    private static let allowedScalars = CharacterSet(
+        charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+
+    /// Run ids become directory names, so they are restricted to a safe character set and may not be
+    /// a traversal token.
+    static func isValidRunId(_ runId: String) -> Bool {
+        guard !runId.isEmpty, runId.count <= 64, !runId.hasPrefix(".") else { return false }
+        guard runId != ".", runId != ".." else { return false }
+        return runId.unicodeScalars.allSatisfy { allowedScalars.contains($0) }
+    }
+
+    /// One path component: no separators, no `.`/`..`, printable safe characters only.
+    static func isValidComponent(_ component: some StringProtocol) -> Bool {
+        guard !component.isEmpty, component != ".", component != ".." else { return false }
+        return component.unicodeScalars.allSatisfy { allowedScalars.contains($0) }
+    }
+
+    /// A relative path inside the run directory: 1…3 components, no absolute path, no backslash, no
+    /// empty component, no `.`/`..`, and an allow-listed top level.
+    static func isValidRelativePath(_ path: String) -> Bool {
+        guard !path.isEmpty, !path.hasPrefix("/"), !path.contains("\\") else { return false }
+        let components = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard (1...3).contains(components.count) else { return false }
+        guard components.allSatisfy({ isValidComponent($0) }) else { return false }
+        return SecureStore.allowedTopLevel.contains(String(components[0]))
+    }
+
+    /// Resolved-prefix check: the candidate must stay strictly inside `base`.
+    static func isInside(base: URL, candidate: URL) -> Bool {
+        let basePath = base.standardizedFileURL.path
+        let candidatePath = candidate.standardizedFileURL.path
+        guard basePath != candidatePath else { return false }
+        return candidatePath.hasPrefix(basePath.hasSuffix("/") ? basePath : basePath + "/")
+    }
+}
+
 // MARK: - Approved storage root
 
 /// Writes only inside the owner-approved root
@@ -385,7 +454,7 @@ struct SecureStore {
         guard rootPath == approvedRoot else {
             throw HarnessError.fatal("--root must be exactly \(approvedRoot), got \(rootPath)")
         }
-        guard !runId.isEmpty, !runId.contains("/"), !runId.hasPrefix(".") else {
+        guard !runId.isEmpty, PathSafety.isValidRunId(runId) else {
             throw HarnessError.fatal("invalid run id: \(runId)")
         }
         let rootURL = URL(fileURLWithPath: rootPath, isDirectory: true)
@@ -423,12 +492,16 @@ struct SecureStore {
     }
 
     func write(_ relativePath: String, data: Data) throws {
-        let url = runDir.appendingPathComponent(relativePath)
-        let top = String(relativePath.split(separator: "/").first ?? "")
-        guard Self.allowedTopLevel.contains(top) else {
-            throw HarnessError.fatal("refusing to write outside the approved file list: \(relativePath)")
+        // Fail closed: validate every component, the allow-listed top level, and the resolved
+        // location before anything touches the filesystem.
+        guard PathSafety.isValidRelativePath(relativePath) else {
+            throw HarnessError.fatal("refusing to write a path outside the approved file list: \(relativePath)")
         }
-        try Self.requireNoSymlinkComponents(url.deletingLastPathComponent())
+        let url = runDir.appendingPathComponent(relativePath)
+        guard PathSafety.isInside(base: runDir, candidate: url) else {
+            throw HarnessError.fatal("refusing to write outside the run directory: \(relativePath)")
+        }
+        try Self.requireNoSymlinkComponents(url)
         if FileManager.default.fileExists(atPath: url.path) {
             throw HarnessError.fatal("refusing to overwrite an existing file: \(relativePath)")
         }
@@ -473,24 +546,22 @@ enum Freeze {
         return Hash.sha256(parts.joined(separator: "\u{1F}"))
     }
 
-    /// Everything the pre-write human/privacy check has to cover: profile, context, previously
-    /// displayed suggestions, labels and notes.
-    static func materialText(_ fixture: Fixture) -> String {
-        var parts: [String] = [
-            fixture.profile.text,
-            fixture.labels.currentQuestion,
-            fixture.labels.requiredPoints.joined(separator: "\n"),
-            fixture.labels.forbiddenInference.joined(separator: "\n"),
-        ]
-        for line in fixture.lines { parts.append(line.text) }
-        for card in fixture.priorCards {
-            parts.append(card.question)
-            parts.append(card.english)
-        }
-        for step in fixture.script where step.note != nil {
-            parts.append(step.note ?? "")
-        }
-        return parts.joined(separator: "\n")
+    /// Material that will land on disk (review finding 2): the **whole** frozen fixture JSON, minus
+    /// the `privacy` block that intentionally contains the scan terms themselves.
+    ///
+    /// Derived from the bytes on disk rather than from a hand-maintained field list, so a field the
+    /// decoder ignores is still scanned. Returns nil — which the caller treats as a hard stop —
+    /// when the fixture cannot be parsed.
+    static func materialText(fixtureJSON data: Data) -> String? {
+        guard let object = try? JSONSerialization.jsonObject(with: data),
+              var dictionary = object as? [String: Any]
+        else { return nil }
+        dictionary.removeValue(forKey: "privacy")
+        guard let stripped = try? JSONSerialization.data(
+            withJSONObject: dictionary, options: [.sortedKeys, .withoutEscapingSlashes]),
+              let text = String(data: stripped, encoding: .utf8)
+        else { return nil }
+        return text
     }
 }
 

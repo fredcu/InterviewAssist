@@ -47,6 +47,8 @@ private extension ReportBuilder {
         out.append("| 分支 / 提交 | `\(identity.gitBranch)` / `\(identity.gitHead)` |")
         out.append("| 环境 | macOS \(identity.macOSVersion)，\(identity.swiftVersion) |")
         out.append("| 主机 | \(identity.hostName) |")
+        out.append("| 运行 wrapper | `\(identity.wrapperPath)` sha256 `\(identity.wrapperSha256)` |")
+        out.append("| 运行时 worktree | clean=\(identity.worktreeClean)，变更 \(identity.worktreeChanges.isEmpty ? "无" : identity.worktreeChanges.joined(separator: "、")) |")
         out.append("| 数据根目录 | `\(store.runDir.path)` |")
         out.append("| 目录 / 文件权限 | 0700 / 0600 |")
         out.append("| 白名单文件 | `manifest.json`、`fixtures/`、`requests/`、`responses/`、`ratings/`、`report.md` |")
@@ -175,14 +177,16 @@ private extension ReportBuilder {
 
 private extension ReportBuilder {
     func actionSection() -> [String] {
-        var out: [String] = ["## 7. 动作完成率与短句过滤漏答", ""]
+        var out: [String] = ["## 7. 动作可核验状态、reply 存在性与短句过滤漏答", ""]
         out.append("| case_id | 冻结预期动作 | 观察到的状态 | 判定 |")
         out.append("| --- | --- | --- | --- |")
         for result in quality {
-            out.append("| `\(result.fixture.caseId)` | \(result.fixture.labels.expectedAction) | \(result.observedAction) | \(result.actionStatus) |")
+            out.append("| `\(result.fixture.caseId)` | \(result.fixture.labels.expectedAction) | \(result.observedAction) | \(result.actionVerdict) |")
         }
         out.append("")
-        out.append("- 动作完成率：**\(metrics.actionSatisfied)/\(metrics.n)**。分子只表示“存在 reply 文本”，不代表回答正确；模拟响应的结论不外推。")
+        out.append("- **动作核验（分母始终为 N=\(metrics.n)）**：verified-satisfied **\(metrics.actionVerifiedSatisfied)/\(metrics.n)**、verified-missed **\(metrics.actionVerifiedMissed)/\(metrics.n)**、unassessable-without-adjudication **\(metrics.actionUnassessable)/\(metrics.n)**、无可用输出 **\(metrics.actionNotSatisfied)/\(metrics.n)**。")
+        out.append("- **不把模拟文本计作动作完成**：预期为 answer／clarify 且只产生 reply 文本的单位一律列为 unassessable，因为“答对最后问题并覆盖必需点”只能由内容裁定；本报告不给出动作完成率分子含这些单位的结果。")
+        out.append("- reply 存在性（纯描述，不是动作完成）：**\(metrics.replyTextCount)/\(metrics.n)**。")
         out.append("- 短句过滤漏答率（只衡量长度过滤造成的已观察漏答）：**\(metrics.shortLineMisses.count)/\(metrics.shortLineMisses.count + (metrics.shortLineDenominator.count - metrics.shortLineMisses.count))**；冻结分母 \(metrics.shortLineDenominator.map { "`\($0.fixture.caseId)`" }.joined(separator: "、"))；其中 missing=\(metrics.shortLineMissing.filter { $0.terminal == .missing }.count)、not-run=\(metrics.shortLineMissing.filter { $0.terminal == .notRun }.count)。该漏答数 / N = \(metrics.shortLineMisses.count)/\(metrics.n)。")
         out.append("- 错误跳过（预期 answer／clarify 却 SKIP）：**\(metrics.wrongSkips.count)/\(metrics.expectedAnswerUnits.count)**；模型 SKIP 总数 \(metrics.modelSkips.count)/\(metrics.n)。")
         out.append("- 本指标不称为“总体短问漏答率”；通过过滤后的错误 SKIP、故障、取消或无响应按各自终态报告，不计入该分子。")
@@ -254,7 +258,7 @@ private extension ReportBuilder {
         out.append("### 10.2 工程自检")
         out.append("")
         out.append("- 固定参数核对：\(pinnedChecks.allSatisfy { $0.value } ? "全部通过" : "**存在不符**")（\(pinnedChecks.keys.sorted().joined(separator: "、"))）。")
-        out.append("- 隐私扫描器自检（字面量，不构成 fixture／评分单位）：\(selfChecks.allSatisfy { $0.value } ? "全部通过" : "**存在不符**")（\(selfChecks.keys.sorted().joined(separator: "、"))）。")
+        out.append("- harness 自检（路径穿越、隐私材料覆盖、响应落盘门、动作判定；字面量，不构成 fixture／评分单位）：\(selfChecks.allSatisfy { $0.value } ? "全部通过" : "**存在不符**")，共 \(selfChecks.count) 项（\(selfChecks.keys.sorted().joined(separator: "、"))）。")
         out.append("- 案例级检查：\(metrics.allChecksPass ? "全部通过" : "失败项 \(metrics.failedChecks.joined(separator: "、"))")。")
         out.append("")
         out.append("### 10.3 本报告不支持")

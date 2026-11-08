@@ -10,6 +10,12 @@ struct RunIdentity {
     let macOSVersion: String
     let hostName: String
     let repoRoot: String
+    /// Review finding 4: a run must record which wrapper script produced it and whether the worktree
+    /// was clean, so the evidence can be tied to committed sources instead of an earlier head.
+    let wrapperPath: String
+    let wrapperSha256: String
+    let worktreeClean: String
+    let worktreeChanges: [String]
 }
 
 @MainActor
@@ -21,6 +27,9 @@ final class HarnessRunner {
     private let clock = VirtualClock()
 
     private var fixtures: [Fixture] = []
+    /// Raw bytes of each fixture file, so the privacy check scans exactly what gets copied.
+    private var fixtureData: [String: Data] = [:]
+
     private var results: [CaseResult] = []
     private var fixtureRecords: [[String: Any]] = []
 
@@ -62,7 +71,7 @@ final class HarnessRunner {
 
         let metrics = buildMetrics()
         let pinned = pinnedConstantChecks()
-        let selfChecks = privacySelfChecks()
+        let selfChecks = HarnessSelfCheck.all()
         let manifest = ManifestBuilder(
             identity: identity, store: store, startedAt: startedAt, finishedAt: Date(),
             fixtures: fixtures, fixtureRecords: fixtureRecords, results: results,
@@ -96,7 +105,11 @@ final class HarnessRunner {
             },
             wrongSkips: expected.filter { $0.terminal == .skip },
             modelSkips: quality.filter { $0.terminal == .skip },
-            actionSatisfied: quality.filter(\.actionSatisfied).count,
+            actionVerifiedSatisfied: quality.filter(\.actionVerifiedSatisfied).count,
+            actionVerifiedMissed: quality.filter(\.actionVerifiedMissed).count,
+            actionUnassessable: quality.filter(\.actionUnassessable).count,
+            actionNotSatisfied: quality.filter { !$0.actionVerifiable && !$0.actionUnassessable }.count,
+            replyTextCount: quality.filter(\.hasReplyText).count,
             lengthSamples: quality.filter { $0.inR && $0.replyLength != nil }.count,
             lifecycleAssertionsPassed: lifecycle.flatMap(\.assertions).filter(\.passed).count,
             lifecycleAssertionsTotal: lifecycle.flatMap(\.assertions).count,
@@ -116,11 +129,18 @@ final class HarnessRunner {
         fixtures = try names.map { name in
             let url = fixturesDir.appendingPathComponent(name)
             let data = try Data(contentsOf: url)
+            let fixture: Fixture
             do {
-                return try decoder.decode(Fixture.self, from: data)
+                fixture = try decoder.decode(Fixture.self, from: data)
             } catch {
                 throw HarnessError.fatal("could not decode fixture \(name): \(error)")
             }
+            // The case id becomes a file name, so it must be a safe single path component.
+            guard PathSafety.isValidComponent(fixture.caseId) else {
+                throw HarnessError.fatal("fixture \(name) has an unsafe case id: \(fixture.caseId)")
+            }
+            fixtureData[fixture.caseId] = data
+            return fixture
         }
         let quality = fixtures.filter(\.isQuality).count
         let lifecycle = fixtures.count - quality
@@ -131,20 +151,29 @@ final class HarnessRunner {
 
     /// Phase 0 plan: the manual/local sensitive-field check covers the profile, all context, the
     /// previously displayed suggestions, the labels and the notes *before* any write or call.
+    ///
+    /// Review finding 2: the old check walked a hand-written field list and missed most labels,
+    /// `source` and every `script[].body_json`. It now scans the complete fixture JSON as it sits on
+    /// disk, and an unparseable fixture stops the run instead of silently skipping the check.
     private func preWritePrivacyCheck() throws {
         for fixture in fixtures {
-            let findings = PrivacyScanner.scan(
-                Freeze.materialText(fixture), forbiddenTerms: fixture.privacy.forbiddenTerms)
-            guard findings.isEmpty else {
-                throw HarnessError.fatal("fixture \(fixture.caseId) failed the pre-write privacy check: \(findings.joined(separator: ","))")
+            guard let data = fixtureData[fixture.caseId],
+                  let material = Freeze.materialText(fixtureJSON: data)
+            else {
+                throw HarnessError.fatal("fixture \(fixture.caseId) could not be parsed for the pre-write privacy check; stopping instead of writing unchecked material")
+            }
+            let gate = PersistGate.check([material], forbiddenTerms: fixture.privacy.forbiddenTerms)
+            guard gate.allowedToPersist else {
+                throw HarnessError.fatal("fixture \(fixture.caseId) failed the pre-write privacy check: \(gate.findings.joined(separator: ",")); nothing was written")
             }
         }
     }
 
     private func writeFixtureCopies() throws {
         for fixture in fixtures {
-            let source = fixturesDir.appendingPathComponent("\(fixture.caseId).json")
-            let data = try Data(contentsOf: source)
+            guard let data = fixtureData[fixture.caseId] else {
+                throw HarnessError.fatal("fixture \(fixture.caseId) bytes are missing")
+            }
             try store.write("fixtures/\(fixture.caseId).json", data: data)
             fixtureRecords.append([
                 "case_id": fixture.caseId,
@@ -208,8 +237,11 @@ final class HarnessRunner {
         for (name, value) in pinnedConstantChecks() where !value {
             failures.append("pinned_constant:\(name)")
         }
-        for (name, value) in privacySelfChecks() where !value {
-            failures.append("privacy_self_check:\(name)")
+        for (name, value) in HarnessSelfCheck.all() where !value {
+            failures.append("self_check:\(name)")
+        }
+        for (name, value) in runContextChecks() where !value {
+            failures.append("run_context:\(name)")
         }
         for result in results {
             for (name, value) in result.checks where !value {
@@ -227,22 +259,12 @@ final class HarnessRunner {
         return failures
     }
 
-    /// Executed self-checks for the privacy gate: without them, "the privacy check passed" could
-    /// just mean the scanner never matches anything. These strings are literals inside the harness,
-    /// not fixtures — they create no case, unit, attempt or scoring sample.
-    private func privacySelfChecks() -> [String: Bool] {
-        let terms = ["Prysmian"]
-        let apiKey = PrivacyScanner.scan("sk-abcdefghijklmnop1234", forbiddenTerms: terms)
-        let email = PrivacyScanner.scan("contact sam@example.com today", forbiddenTerms: terms)
-        let mobile = PrivacyScanner.scan("call +61 412 345 678 now", forbiddenTerms: terms)
-        let banned = PrivacyScanner.scan("we rolled it out at Prysmian", forbiddenTerms: terms)
-        let clean = PrivacyScanner.scan("The weekly stock report was built in Power BI.", forbiddenTerms: terms)
-        return [
-            "detects_api_key_like": apiKey.contains("openai_api_key_like"),
-            "detects_email_address": email.contains("email_address"),
-            "detects_au_mobile_like": mobile.contains("au_mobile_like"),
-            "detects_forbidden_term": banned.contains("forbidden_term"),
-            "clean_synthetic_text_has_no_findings": clean.isEmpty,
+    /// Evidence binding (review finding 4).
+    private func runContextChecks() -> [String: Bool] {
+        [
+            "git_head_recorded": identity.gitHead != "unknown" && identity.gitHead.count == 40,
+            "wrapper_hash_recorded": identity.wrapperSha256.count == 64,
+            "worktree_state_recorded": identity.worktreeClean == "yes" || identity.worktreeClean == "no",
         ]
     }
 

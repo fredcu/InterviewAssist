@@ -7,6 +7,10 @@ import Foundation
 ///                  --fixtures <repo>/Tools/Phase0OfflineHarness/fixtures
 ///                  --repo-root <repo> [--run-id Phase0-...]
 ///                  [--git-head <sha>] [--git-branch <name>] [--swift-version <text>]
+///                  [--wrapper-path <rel>] [--wrapper-sha256 <sha>]
+///                  [--worktree-clean yes|no] [--worktree-changes <a,b>]
+///
+///   phase0-harness --self-check      # in-memory checks only: writes nothing, creates no run dir
 ///
 /// The root is validated against the owner-approved path, so a mistyped argument stops the run
 /// instead of writing somewhere else.
@@ -27,6 +31,19 @@ struct Phase0HarnessMain {
     @MainActor
     static func run() throws -> Int32 {
         let options = try Options(arguments: Array(CommandLine.arguments.dropFirst()))
+
+        // In-memory checks only. No run directory, no file, no case, no unit, no attempt.
+        if options.selfCheck {
+            let checks = HarnessSelfCheck.all()
+            for name in checks.keys.sorted() {
+                print("SELF_CHECK \(checks[name] == true ? "PASS" : "FAIL") \(name)")
+            }
+            let failed = checks.filter { !$0.value }.keys.sorted()
+            print("PHASE0_SELF_CHECK=\(failed.isEmpty ? "PASS" : "FAIL \(failed.joined(separator: ","))")")
+            print("PHASE0_SELF_CHECK_WROTE_NOTHING=true")
+            return failed.isEmpty ? 0 : 1
+        }
+
         let identity = RunIdentity(
             runId: options.runId,
             gitHead: options.gitHead,
@@ -34,7 +51,11 @@ struct Phase0HarnessMain {
             swiftVersion: options.swiftVersion,
             macOSVersion: ProcessInfo.processInfo.operatingSystemVersionString,
             hostName: ProcessInfo.processInfo.hostName,
-            repoRoot: options.repoRoot)
+            repoRoot: options.repoRoot,
+            wrapperPath: options.wrapperPath,
+            wrapperSha256: options.wrapperSha256,
+            worktreeClean: options.worktreeClean,
+            worktreeChanges: options.worktreeChanges)
 
         let store = try SecureStore.prepare(rootPath: options.root, runId: options.runId)
         let runner = HarnessRunner(identity: identity, store: store, fixturesDir: options.fixtures)
@@ -58,18 +79,45 @@ private struct Options {
     let gitHead: String
     let gitBranch: String
     let swiftVersion: String
+    let wrapperPath: String
+    let wrapperSha256: String
+    let worktreeClean: String
+    let worktreeChanges: [String]
+    let selfCheck: Bool
 
     init(arguments: [String]) throws {
         var values: [String: String] = [:]
         var index = 0
         while index < arguments.count {
             let key = arguments[index]
-            guard key.hasPrefix("--"), index + 1 < arguments.count else {
+            guard key.hasPrefix("--") else {
                 throw HarnessError.fatal("unexpected argument '\(key)'")
             }
-            values[key] = arguments[index + 1]
-            index += 2
+            // A bare flag (`--self-check`) means "true"; anything else takes the next token as value.
+            if index + 1 < arguments.count, !arguments[index + 1].hasPrefix("--") {
+                values[key] = arguments[index + 1]
+                index += 2
+            } else {
+                values[key] = "true"
+                index += 1
+            }
         }
+        if values["--self-check"] == "true" {
+            selfCheck = true
+            root = SecureStore.approvedRoot
+            fixtures = URL(fileURLWithPath: values["--fixtures"] ?? ".")
+            repoRoot = values["--repo-root"] ?? "."
+            runId = "self-check"
+            gitHead = "unknown"
+            gitBranch = "unknown"
+            swiftVersion = values["--swift-version"] ?? "unknown"
+            wrapperPath = "unknown"
+            wrapperSha256 = ""
+            worktreeClean = "unknown"
+            worktreeChanges = []
+            return
+        }
+        selfCheck = false
         guard let root = values["--root"] else {
             throw HarnessError.fatal("--root is required (must be \(SecureStore.approvedRoot))")
         }
@@ -86,5 +134,10 @@ private struct Options {
         gitHead = values["--git-head"] ?? "unknown"
         gitBranch = values["--git-branch"] ?? "unknown"
         swiftVersion = values["--swift-version"] ?? "unknown"
+        wrapperPath = values["--wrapper-path"] ?? ""
+        wrapperSha256 = values["--wrapper-sha256"] ?? ""
+        worktreeClean = values["--worktree-clean"] ?? "unknown"
+        worktreeChanges = (values["--worktree-changes"] ?? "")!
+            .split(separator: ",").map(String.init).filter { !$0.isEmpty && $0 != "none" }
     }
 }

@@ -12,6 +12,18 @@ bash scripts/run_phase0_offline_harness.sh            # new run id from Australi
 bash scripts/run_phase0_offline_harness.sh Phase0-x   # explicit run id
 ```
 
+In-memory checks only — creates no run directory and writes no file:
+
+```bash
+swiftc -swift-version 5 -O -o /tmp/phase0-harness \
+  StealthApp/Sources/Stealth/Support/Config.swift \
+  StealthApp/Sources/Stealth/Translation/ReplySuggester.swift \
+  StealthApp/Sources/Stealth/Stores/TranscriptStore.swift \
+  StealthApp/Sources/Stealth/Stores/ReplyStore.swift \
+  Tools/Phase0OfflineHarness/*.swift
+/tmp/phase0-harness --self-check     # path traversal, privacy gate, action verdicts
+```
+
 The script compiles with `swiftc` (no Xcode project needed), runs the binary under
 `sandbox-exec`, then verifies permissions, the file allow-list and the app log/history, and appends
 that evidence to `report.md`.
@@ -24,6 +36,14 @@ Data root (owner-approved, never in Git):
 ```
 
 Directories are `0700`, files `0600`, no symlink component, no overwrite.
+
+Every write goes through `PathSafety`: the run id must be one safe component, a relative path must
+have 1–3 components with no `.`/`..`/empty part and an allow-listed top level, and the resolved path
+must stay inside the run directory. A rejection is fatal; nothing is written.
+
+Each run also records the wrapper script's SHA-256 and the worktree state at run time
+(`run_context`, `sources.wrapper`), so the evidence is bound to the script and commit that produced
+it rather than to an earlier head.
 
 ## What is reused from production
 
@@ -60,3 +80,13 @@ fixtures, and an unknown lifecycle assertion id is a hard error rather than a si
 short-line-filter miss rate and the lifecycle event order. Because every reply is a canned fixture
 string, none of it is evidence about model quality, style, latency or cost; fact (`F`/`C`) and
 style (`S`) stay unadjudicated and are reported as `N/A` with explicit unjudgeable counts.
+
+Action is reported as `action_verification`, never as a completion rate over simulated text:
+only mechanically decidable units get a `verified-` verdict (wrong skip, short-line-filter miss,
+SKIP expectation with the previous card kept or lost). An `answer`/`clarify` expectation with a
+reply text is `unassessable-without-adjudication`, because "answered the last question and covered
+the required points" needs a reviewer. `reply_presence` is reported separately and describes only
+that a reply text exists.
+
+Every fixture JSON and every response body (including the body behind a SKIP) is scanned before it
+is written; a finding blocks the write and the unit becomes `redacted` with no text persisted.
