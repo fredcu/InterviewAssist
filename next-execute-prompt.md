@@ -1,41 +1,59 @@
-# Phase 0 离线基线阶段：已完成并关闭
+# Task：`2001c21` UTF-8 自检修复的正式复审（更正此前由执行会话签署的 PASS）
 
-## 状态与依据
+## 更正：此前那条 PASS 不构成复审
 
-- 状态：**关闭**。负责人于 `2026-11-09 10:00 AEDT` 决定**不进入真实 API／模型基线**，本阶段不再准备或发出任何调用；
-  决定记录写在 `docs/CONVERSATION_FIRST_PHASE0_PLAN.md`「负责人决定记录（2026-11-09 10:00 AEDT）」。
-- 收尾时基线：`main = origin/main = 797e355`（此前 `aba8225` 已记录 Round 8 复审 **PASS 10/10**），工作区干净。
-- 最后一次离线运行：`Phase0-20261109-092512`，运行时刻 `main@70a635e`；产物只在本机
-  `/Users/fredcu/InterviewAssist-Evaluation/phase0/Phase0-20261109-092512/`，不入 Git、不同步、不备份。
+- `2026-11-09 08:41` 的提交 `c4349b1` 曾把 `2001c21` 记为「Round 7 复审 PASS」。该结论由**执行会话**签署，
+  不是审核模型出具的；按本项目分工（执行模型只执行、不做审核），它只算**执行会话的只读复核**，
+  **不构成独立复审**。因此该修复的复审门**重新打开**。
+- 历史不改写（不 force-push、不改旧提交）：以本文件为唯一现行记录，`c4349b1` 及 `7285b97` 里的「复审 PASS」措辞作废。
+- 不受影响：Phase 0 离线基线阶段已按负责人在 `2026-11-09 10:00 AEDT` 的决定关闭（`af52333`）；
+  那次运行的 Round 8 PASS 是审核模型出具的（`aba8225`），与本更正无关。
 
-## 本阶段产出（已完成、已独立复审）
+## 复审对象
 
-- 离线回放 harness（`Tools/Phase0OfflineHarness/` + `scripts/run_phase0_offline_harness.sh`）：5 个质量案例 + 2 个生命周期案例，
-  每例 1 次、固定模拟响应、`(deny network*)` 沙箱、无 App 启动、无 Keychain／日志访问。
-- 该次运行：wrapper 退出 0、隔离结论 PASS；`N=5`（`filtered=2`、`reply=3`），恒等式 `5 = 2+0+0+0+0+0+0+3` 对账一致，
-  `R=3`，生命周期断言 `12/12`；5 目录 0700／25 文件 0600／无 symlink／仅白名单；`stealth.log` 与 `history/` 前后未变；
-  运行目录外无写入；更早的运行 `Phase0-20261108-231622` 未被改动。
-- Round 8 独立复审（非执行会话）逐条确认 10 项断言全部 PASS，未重跑完整 harness；记录见提交 `aba8225`。
-- 报告明确不支持模型质量、事实准确性、风格、延迟或费用结论；事实与风格仍为未裁定。
+- `2001c214efd6bef4a5500ab2967bb016fc3b266a`
+  （`fix(phase0): NUL-terminate the non-UTF-8 status self-check inputs`），
+  只改 `Tools/Phase0OfflineHarness/HarnessSelfCheck.swift`（+9/−4）。
+- 执行会话当时的观察（**仅供参考，不是证据，不得直接引用为结论**）：三条输入补了尾 NUL；
+  仓库源自检 `70 PASS / 0 FAIL`；有损解码变异 `69/1` 且唯一失败项是该检查；去掉 NUL 时两版仍拒绝。
+  这些都需要复审自行重跑确认。
 
-## 本阶段明确的覆盖空缺（不得读作"已通过"）
+## 角色与约束
 
-超过 8 行的窗口淘汰、超过 5 张的卡片裁剪、同一 line ID 多卡首张胜出、Phone 模式、中文分支与中文长度门槛、
-`skip`／`redacted`／`missing`／`not-run` 终态、`empty_content` 子原因、真实评审、真实延迟与 usage／费用，
-以及"短行不取消在途请求"的竞态（只做了代码顺序核对，fixture 未直接覆盖）。
+- 角色：**只读复审，由审核模型在全新会话中执行**。执行会话不得参与复审、不得代签结论或改写判定。
+- 只读：不改代码／fixture／文档／运行数据；不运行完整 harness（不创建运行目录）；不联网、不调用 API 或模型；
+  不启动 App；不读个人 History／日志内容或 Keychain。变异验证只在 `/tmp` 副本内进行。
 
-## 负责人的决定与不授权范围
+## 需独立确认的 4 条断言
 
-- 不批准真实 API／模型基线：fixture 哈希、模型、项目／凭据来源、次数／费用上限、存储与保留全部保持未批准。
-- 因此：不准备调用任务、不改生产回答代码与提示词、不新增 fixture、不改审批范围、不建新的运行目录。
-- 真机／实时验收（Phase 3）与本决定无关，仍须单独批准。
+1. 三条无效 UTF-8 `Data` 都满足尾 NUL、`XY<space>` 前缀、两个状态字节在 porcelain v1 集合内、路径非空，
+   因此 `parseStatusEntries` 只可能在 `RunContextProbe.swift:204` 的严格 `String(data:encoding:.utf8)` 处返回 nil。
+2. 该自检有真实区分力：把 204 行换成有损 `String(decoding:as:)` 后，`git_status_z_parser_refuses_non_utf8_path`
+   必须失败，且应当只有它失败。
+3. 注释与代码行为一致——要在 `/tmp` 副本里实测，不能只读注释。
+4. 范围未扩散：除该自检文件外，`RunContextProbe.swift`、wrapper、`fixtures/`、harness `README.md` 在该提交内均未改动。
 
-## 待办与停止条件
+## 复现命令（只读，产物只落 `/tmp`）
 
-- 唯一未结动作：运行目录 `Phase0-20261109-092512` 与 `Phase0-20261108-231622` 的删除由负责人在
-  "创建后 30 天或决策完成时（取较早者）"执行；那是负责人本人的责任，不由本流程的代执行会话代替。
-- 若未来重启本方向：必须重新取得负责人批准（范围二选一：真实 API／模型基线，或 Phase 1 Shadow 评估设计），
-  再由全新会话起草、另一全新独立会话复审；**不得**沿用本阶段的批准或结论。
-- 在此期间没有授权的工作；任何"顺手"的调用、改 prompt、改实时回答或清理运行数据都属于越界。
+```bash
+swiftc -swift-version 5 -O -o /tmp/round7-review \
+  StealthApp/Sources/Stealth/Support/Config.swift \
+  StealthApp/Sources/Stealth/Translation/ReplySuggester.swift \
+  StealthApp/Sources/Stealth/Stores/TranscriptStore.swift \
+  StealthApp/Sources/Stealth/Stores/ReplyStore.swift \
+  Tools/Phase0OfflineHarness/*.swift
+/tmp/round7-review --self-check                          # 期望 70 PASS / 0 FAIL
+bash scripts/run_phase0_offline_harness.sh --self-check   # 期望 15 PASS
+bash -n scripts/run_phase0_offline_harness.sh             # 期望 exit 0
+git diff --check                                          # 期望无输出
+```
 
-下一步：在负责人于记录中批准新范围（真实 API／模型基线或 Phase 1 Shadow 评估设计，二者之一）之前，本项目无待办工作并停在此处；一旦获批，由全新会话起草对应任务与设计，完成后交另一全新独立会话只读复审，执行会话不得自审。
+## 完成标准与停止条件
+
+- 逐条给出 4 条断言的 PASS／FAIL 及对应证据；把结论写入本 handoff，提交并推送 `main`。
+  执行会话只做机械提交推送，**不得**改动或润色结论。
+- PASS → `2001c21` 才算正式关闭（这是本方向唯一的未结门）。FAIL → 写明缺口证据并路由回修复，由新的执行会话处理。
+- 若 `main` 已前进到本记录之后（其后仅文档提交除外），或工作区存在非本文档改动，停止并报告，不自行修复。
+- 所有最终报告最后可见行必须为 `完成时间：HH:MM`；发送前即时读取 `Australia/Sydney` 时间。
+
+下一步：由审核模型在全新会话中执行 `2001c21` 的只读复审并把结论写入本 handoff；执行会话在此只做提交推送、不参与判定，待该结论出具后才可宣布该修复关闭。
