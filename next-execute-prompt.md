@@ -1,27 +1,37 @@
-# `2001c21` UTF-8 自检修复：正式独立复审 PASS
+# 下一任务提案：Phase 1 Shadow 设计方案
 
-## 角色、状态与依据
+## 状态与起点
 
-- 状态：**PASS**。由全新独立复审会话判定；未采信 `c4349b1` 中执行会话签署的旧 PASS，该旧记录仍作废。
-- 结论已写入本 handoff；后续执行会话只负责机械提交推送，不得润色或改写判定。
-- 对象：`2001c214efd6bef4a5500ab2967bb016fc3b266a`，`Tools/Phase0OfflineHarness/HarnessSelfCheck.swift`（+9/−4）。
-- 复审起始：`main@1793f6e95fcbc790b5f24c5c5cd0d28dceb76a1a`，工作区干净；本地 `origin/main` 跟踪引用相同。按本任务约束未查询 live remote。
-- Phase 0 离线基线阶段仍按 `af52333` 关闭；真实 API／模型调用未获批准。
+- `2001c21` UTF-8 自检修复：**正式独立复审 PASS**，结论记录于 `bdb46a1`；该复审门已关闭。
+- Phase 0 离线基线仍按负责人 `2026-11-09 10:00 AEDT` 的决定关闭（`af52333`）。真实 API／模型基线及 Phase 1 工作均未获批准。
+- 起点：`main@bdb46a1d490670b47bb707b3523def3ba437f786`；被复审的源码提交为 `2001c214efd6bef4a5500ab2967bb016fc3b266a`。
+- 本 handoff 只提出一项**文档规划任务**，不代表批准启动该任务或任何 Phase 1 工作。
 
-## 四项断言
+## 提议任务（待负责人批准）
 
-1. **PASS — 严格 UTF-8 门是唯一拒绝点。** 三条输入均以 `20 4d 20` 开始、以 NUL 结束，状态列有效，路径非空。它们通过 `RunContextProbe.swift:193-202` 的 NUL、长度、分隔符、状态检查；在 `:204` 严格 UTF-8 解码处被拒绝。逐条探针确认每条都调用解码一次。
-2. **PASS — 自检能识别有损解码。** 原版构建的 `--self-check` 为 `70 PASS / 0 FAIL`。仅在 `/tmp` 副本把严格解码换成 `String(decoding:as:)` 后，结果为 `69 PASS / 1 FAIL`、退出码 1，唯一失败项是 `git_status_z_parser_refuses_non_utf8_path`。
-3. **PASS — 注释与行为相符。** 三条输入去掉尾 NUL 后，严格版和有损版均在解码前拒绝；保留 NUL 后，两版都到达解码门，严格版返回 nil，有损版分别解析出 `�.sw`、`�.sw`、`a�.sw`。将非法字节换成 `a` 后，三条均通过前置格式门并解析为 `a.sw` 或 `aa.sw`。由于自检使用 `&&`，有损变异在首项失败后会短路；逐条探针已覆盖三项，所以这不构成缺口。
-4. **PASS — 改动范围受限。** `2001c21^..2001c21` 只改 `HarnessSelfCheck.swift`（+9/−4）；`RunContextProbe.swift`、wrapper、fixtures 和 harness README 均未改。
+基于 `docs/CONVERSATION_FIRST_ROADMAP.md` 和 `docs/CONVERSATION_FIRST_PHASE0_PLAN.md`，拟定可供独立复审的 Phase 1 Shadow 方案。Shadow 评估不得改变展示给用户的答案。
 
-## 复核证据与边界
+获批后，改动限于新建 `docs/CONVERSATION_FIRST_PHASE1_SHADOW_PLAN.md` 和更新 `docs/README.md` 索引。方案需说明：
 
-- `swiftc -swift-version 5 -O` 临时构建成功；`--self-check` 70 项全通过，`PHASE0_SELF_CHECK_WROTE_NOTHING=true`。
-- `bash scripts/run_phase0_offline_harness.sh --self-check` 为 15 项全通过；`bash -n scripts/run_phase0_offline_harness.sh` 和 `git diff --check` 均退出 0。
-- 有损变异与逐条探针都只在 `/tmp` 副本执行，临时产物已清理。未运行完整 harness、未改源码／fixture／运行目录、未启动 App、未联网、未调用 API／模型、未访问个人 History／日志或 Keychain。
-- PASS 只正式关闭 `2001c21` 这道复审门；不恢复 `c4349b1`／`7285b97` 的执行会话 PASS，也不重新打开已关闭的离线基线阶段。
+1. Shadow 数据流，以及如何与展示答案隔离。
+2. 必需的最少标签和计时数据；不保留原始转录日志。
+3. 风格估计是否需要额外 API／模型请求；任何请求所需的成本、延迟证据和单独批准。
+4. 合成输入或另行批准且已脱敏的评估输入；不得沿用 Phase 0 的批准。
+5. 对混合风格、低置信度、无效输出和失败的处理及停止条件。
+6. 隐私与存储控制、待负责人决定事项和验收指标；证据不足或未获批准时不臆定阈值。
 
-所有最终工作报告最后可见行必须为 `完成时间：HH:MM`；发送前即时读取 `Australia/Sydney` 时间。
+## 范围限制
 
-下一步：执行会话在确认工作区只有本 handoff 文档改动后机械提交并推送，不得改写结论；完成后 Phase 0 暂无授权工作，负责人批准新范围时再由全新执行会话起草并交另一全新独立会话复审。
+- 仅限文档；不改源码、提示词、fixture、自检、runner 或运行时行为。
+- 不发起 API／模型／网络请求，不读取凭据、真实转录或 Profile，不收集数据，不建运行目录，不启动 App，不访问 History、日志或 Keychain，不执行 Phase 1。
+- 不代负责人决定成本、保留期限、凭据、阈值或数据权限。遇到这些待决门槛时如实记录并停止。
+
+## 完成标准与停止条件
+
+- 方案与上述两份文档一致，清楚区分设计、审批和后续执行。
+- 仅为纠正 Phase 0 状态并收录新方案，更新 `docs/README.md`。
+- 只做文档校验（`git diff --check`），完成后交全新独立会话复审。该复审本身不授权实现或评估。
+- 若方案依赖未批准的 API／模型请求、个人数据、存储控制或负责人决定，明确列为未解决项并停止。
+- 最终工作报告最后可见行必须为 `完成时间：HH:MM`；发送前即时读取 `Australia/Sydney` 实际时间。
+
+下一步：负责人先明确批准或拒绝上述文档规划范围；只有获批后，才由全新执行会话起草方案并交另一全新会话独立复审，未获批时不启动项目工作。
