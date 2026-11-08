@@ -26,7 +26,14 @@ struct RunContextEvidence {
             actualGitHead: actualGitHead,
             declaredWorktreeClean: declaredWorktreeClean,
             actualWorktreeClean: actualWorktreeClean,
+            declaredWorktreeChanges: declaredWorktreeChanges,
+            actualWorktreeChanges: actualWorktreeChanges,
             gitProbeError: gitProbeError)
+    }
+
+    /// True only when the two change lists hold exactly the same paths.
+    var worktreeChangesMatch: Bool {
+        RunContextValidation.samePaths(declaredWorktreeChanges, actualWorktreeChanges)
     }
 
     var dictionary: [String: Any] {
@@ -50,6 +57,10 @@ struct RunContextEvidence {
 
 enum RunContextValidation {
     /// Pure comparison, so the rule itself can be checked without a repository or a filesystem.
+    ///
+    /// Review finding (round 3): the wrapper hash, HEAD and clean flag were compared but the change
+    /// lists were not, so a dirty worktree with a fabricated or stale path list still matched. The
+    /// lists are now part of the comparison.
     static func matches(
         declaredWrapperSha256: String,
         actualWrapperSha256: String?,
@@ -57,6 +68,8 @@ enum RunContextValidation {
         actualGitHead: String?,
         declaredWorktreeClean: String,
         actualWorktreeClean: String?,
+        declaredWorktreeChanges: [String],
+        actualWorktreeChanges: [String],
         gitProbeError: String? = nil
     ) -> Bool {
         guard gitProbeError == nil,
@@ -65,8 +78,16 @@ enum RunContextValidation {
         return declaredWrapperSha256 == actualWrapperSha256
             && declaredGitHead == actualGitHead
             && declaredWorktreeClean == actualWorktreeClean
+            && samePaths(declaredWorktreeChanges, actualWorktreeChanges)
             && !declaredWrapperSha256.isEmpty
             && !declaredGitHead.isEmpty
+    }
+
+    /// Exact multiset comparison. Order is not part of the evidence, so both sides are sorted, but
+    /// no path may be added, dropped, truncated or altered — including spaces and commas inside a
+    /// path, which the transport keeps verbatim by using a JSON array instead of a joined string.
+    static func samePaths(_ lhs: [String], _ rhs: [String]) -> Bool {
+        lhs.sorted() == rhs.sorted()
     }
 }
 
@@ -98,14 +119,16 @@ enum RunContextProbe {
 
         var actualClean: String?
         var actualChanges: [String] = []
-        switch git(["status", "--porcelain=v1"], repoRoot: repoRoot) {
+        // `-z --no-renames` keeps the listing unambiguous: no quoting, no abbreviated rename form,
+        // one path per NUL-terminated entry, so a path may contain spaces or commas verbatim.
+        switch git(["status", "--porcelain=v1", "-z", "--no-renames"], repoRoot: repoRoot) {
         case .success(let output):
-            let lines = output.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
-            actualClean = lines.isEmpty ? "yes" : "no"
-            actualChanges = lines.map { line in
-                let trimmed = line.count > 3 ? String(line.dropFirst(3)) : line
-                return trimmed.trimmingCharacters(in: .whitespaces)
-            }.filter { !$0.isEmpty }
+            if let parsed = Self.parseStatusEntries(output) {
+                actualChanges = parsed
+                actualClean = parsed.isEmpty ? "yes" : "no"
+            } else {
+                probeError = join(probeError, "git status returned a rename/copy entry that cannot be parsed losslessly")
+            }
         case .failure(let message):
             probeError = join(probeError, "git status failed: \(message)")
         }
@@ -125,6 +148,25 @@ enum RunContextProbe {
 
     private static func join(_ existing: String?, _ addition: String) -> String {
         existing.map { $0 + "; " + addition } ?? addition
+    }
+
+    /// Parses `git status --porcelain=v1 -z --no-renames` output.
+    ///
+    /// Each entry is `XY<space>PATH` terminated by NUL; with `-z` there is no quoting and, with
+    /// `--no-renames`, no second path, so the remainder after the three status bytes is the path
+    /// exactly as stored — spaces and commas included.
+    /// Returns nil when the listing cannot be read losslessly. A rename or copy entry carries a
+    /// second path in the same NUL block; the probe always passes `--no-renames`, so seeing one
+    /// means the assumption broke and the run must stop instead of comparing a wrong list.
+    static func parseStatusEntries(_ output: String) -> [String]? {
+        var paths: [String] = []
+        for entry in output.split(separator: "\0", omittingEmptySubsequences: true) {
+            let text = String(entry)
+            if let first = text.first, first == "R" || first == "C" { return nil }
+            let path = text.count > 3 ? String(text.dropFirst(3)) : text
+            if !path.isEmpty { paths.append(path) }
+        }
+        return paths.sorted()
     }
 
     private enum ProbeResult {

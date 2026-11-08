@@ -283,6 +283,7 @@ final class HarnessRunner {
                 identity.runContext.declaredGitHead == identity.runContext.actualGitHead,
             "worktree_state_matches_repository":
                 identity.runContext.declaredWorktreeClean == identity.runContext.actualWorktreeClean,
+            "worktree_changes_match_repository": identity.runContext.worktreeChangesMatch,
             "git_probe_succeeded": identity.runContext.gitProbeError == nil,
         ]
     }

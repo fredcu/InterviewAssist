@@ -8,7 +8,7 @@ import Foundation
 ///                  --repo-root <repo> [--run-id Phase0-...]
 ///                  [--git-head <sha>] [--git-branch <name>] [--swift-version <text>]
 ///                  [--wrapper-path <rel>] [--wrapper-sha256 <sha>]
-///                  [--worktree-clean yes|no] [--worktree-changes <a,b>]
+///                  [--worktree-clean yes|no] [--worktree-changes-json '["a b.swift","c,d.swift"]']
 ///
 ///   phase0-harness --self-check      # in-memory checks only: writes nothing, creates no run dir
 ///
@@ -61,7 +61,9 @@ struct Phase0HarnessMain {
             print("PROBE actual_git_head=\(evidence.actualGitHead ?? "unavailable")")
             print("PROBE declared_worktree_clean=\(evidence.declaredWorktreeClean)")
             print("PROBE actual_worktree_clean=\(evidence.actualWorktreeClean ?? "unavailable")")
-            print("PROBE actual_worktree_changes=\(evidence.actualWorktreeChanges.joined(separator: ","))")
+            print("PROBE declared_worktree_changes=\(Options.render(evidence.declaredWorktreeChanges))")
+            print("PROBE actual_worktree_changes=\(Options.render(evidence.actualWorktreeChanges))")
+            print("PROBE_WORKTREE_CHANGES_MATCH=\(evidence.worktreeChangesMatch)")
             if let error = evidence.gitProbeError { print("PROBE git_error=\(error)") }
             print("PROBE_MATCH=\(evidence.matches)")
             print("PHASE0_PROBE_WROTE_NOTHING=true")
@@ -114,7 +116,7 @@ struct Phase0HarnessMain {
     }
 }
 
-private struct Options {
+struct Options {
     let root: String
     let runId: String
     let fixtures: URL
@@ -128,6 +130,29 @@ private struct Options {
     let worktreeChanges: [String]
     let selfCheck: Bool
     let probeContext: Bool
+
+    /// Entry point for the in-memory self-check: exercises the same parser the CLI uses.
+    static func parseChangeListForSelfCheck(_ json: String) -> [String]? {
+        try? parseChangeList(json)
+    }
+
+    /// Renders a list the same way it is transported, so probe output can be compared byte for byte.
+    static func render(_ paths: [String]) -> String {
+        (try? JSONSerialization.data(withJSONObject: paths, options: [.sortedKeys]))
+            .map { String(decoding: $0, as: UTF8.self) } ?? "[]"
+    }
+
+    /// The change list travels as a JSON array so a path keeps its spaces and commas verbatim: a
+    /// comma-joined string could not represent them losslessly.
+    static func parseChangeList(_ json: String?) throws -> [String] {
+        guard let json, !json.isEmpty else { return [] }
+        guard let data = json.data(using: .utf8),
+              let array = try? JSONSerialization.jsonObject(with: data) as? [String]
+        else {
+            throw HarnessError.fatal("--worktree-changes-json must be a JSON array of strings, got: \(json)")
+        }
+        return array
+    }
 
     init(arguments: [String]) throws {
         var values: [String: String] = [:]
@@ -177,7 +202,7 @@ private struct Options {
             wrapperPath = values["--wrapper-path"] ?? ""
             wrapperSha256 = values["--wrapper-sha256"] ?? ""
             worktreeClean = values["--worktree-clean"] ?? ""
-            worktreeChanges = []
+            worktreeChanges = try Options.parseChangeList(values["--worktree-changes-json"])
             return
         }
         selfCheck = false
@@ -201,7 +226,6 @@ private struct Options {
         wrapperPath = values["--wrapper-path"] ?? ""
         wrapperSha256 = values["--wrapper-sha256"] ?? ""
         worktreeClean = values["--worktree-clean"] ?? "unknown"
-        worktreeChanges = (values["--worktree-changes"] ?? "")!
-            .split(separator: ",").map(String.init).filter { !$0.isEmpty && $0 != "none" }
+        worktreeChanges = try Options.parseChangeList(values["--worktree-changes-json"])
     }
 }

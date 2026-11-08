@@ -164,7 +164,8 @@ extension HarnessSelfCheck {
         func matches(
             declaredWrapper: String, actualWrapper: String?,
             declaredHead: String = head, actualHead: String? = head,
-            declaredClean: String = "yes", actualClean: String? = "yes",
+            declaredClean: String = "no", actualClean: String? = "no",
+            declaredChanges: [String] = ["a.swift"], actualChanges: [String] = ["a.swift"],
             probeError: String? = nil
         ) -> Bool {
             RunContextValidation.matches(
@@ -174,6 +175,8 @@ extension HarnessSelfCheck {
                 actualGitHead: actualHead,
                 declaredWorktreeClean: declaredClean,
                 actualWorktreeClean: actualClean,
+                declaredWorktreeChanges: declaredChanges,
+                actualWorktreeChanges: actualChanges,
                 gitProbeError: probeError)
         }
         return [
@@ -186,11 +189,50 @@ extension HarnessSelfCheck {
                 !matches(declaredWrapper: hash, actualWrapper: hash,
                          actualHead: String(repeating: "d", count: 40)),
             "rejects_faked_worktree_flag":
-                !matches(declaredWrapper: hash, actualWrapper: hash, actualClean: "no"),
+                !matches(declaredWrapper: hash, actualWrapper: hash,
+                         declaredClean: "yes", actualClean: "no"),
             "rejects_failed_git_probe":
                 !matches(declaredWrapper: hash, actualWrapper: hash, probeError: "git missing"),
             "rejects_empty_declarations": !matches(declaredWrapper: "", actualWrapper: ""),
+            // Round-3 finding: the change list is part of the comparison, not just the clean flag.
+            "rejects_fabricated_change_list": !matches(
+                declaredWrapper: hash, actualWrapper: hash,
+                declaredChanges: ["only/claimed.swift"], actualChanges: ["really/changed.swift"]),
+            "rejects_truncated_change_list": !matches(
+                declaredWrapper: hash, actualWrapper: hash,
+                declaredChanges: ["a.swift"], actualChanges: ["a.swift", "b.swift"]),
+            "accepts_matching_change_list": matches(
+                declaredWrapper: hash, actualWrapper: hash,
+                declaredChanges: ["a.swift", "b.swift"], actualChanges: ["a.swift", "b.swift"]),
+            "accepts_change_list_in_any_order": matches(
+                declaredWrapper: hash, actualWrapper: hash,
+                declaredChanges: ["b.swift", "a.swift"], actualChanges: ["a.swift", "b.swift"]),
+            "paths_with_space_and_comma_round_trip":
+                matches(declaredWrapper: hash, actualWrapper: hash,
+                        declaredChanges: ["dir name with space/file, comma.swift"],
+                        actualChanges: ["dir name with space/file, comma.swift"])
+                && !matches(declaredWrapper: hash, actualWrapper: hash,
+                            declaredChanges: ["dir"],
+                            actualChanges: ["dir name with space/file, comma.swift"]),
+            "change_list_transport_is_lossless": transportsLosslessly(
+                ["dir name with space/file, comma.swift", "plain.swift"]),
+            "git_status_z_parser_keeps_spaces_and_commas":
+                RunContextProbe.parseStatusEntries(
+                    " M dir name with space/file, comma.swift\0?? plain.swift\0")
+                == ["dir name with space/file, comma.swift", "plain.swift"].sorted(),
+            "git_status_z_parser_refuses_rename_entries":
+                RunContextProbe.parseStatusEntries("R  new.swift\0old.swift\0") == nil
+                && RunContextProbe.parseStatusEntries("")?.isEmpty == true,
         ]
+    }
+
+    /// Round-trip check for the change-list transport: JSON array in, identical array out.
+    static func transportsLosslessly(_ paths: [String]) -> Bool {
+        guard let data = try? JSONSerialization.data(withJSONObject: paths),
+              let text = String(data: data, encoding: .utf8),
+              let roundTripped = Options.parseChangeListForSelfCheck(text)
+        else { return false }
+        return roundTripped == paths
     }
 
     /// Review finding 3: only answer/clarify/skip are valid frozen labels.

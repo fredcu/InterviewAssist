@@ -31,7 +31,8 @@ a wrapper declared. Writes nothing and creates no run directory:
 /tmp/phase0-harness --probe-context --repo-root "$PWD" \
   --wrapper-path scripts/run_phase0_offline_harness.sh \
   --wrapper-sha256 "$(shasum -a 256 scripts/run_phase0_offline_harness.sh | awk '{print $1}')" \
-  --git-head "$(git rev-parse HEAD)" --worktree-clean "$(test -z "$(git status --porcelain=v1)" && echo yes || echo no)"
+  --git-head "$(git rev-parse HEAD)" --worktree-clean "$(test -z "$(git status --porcelain=v1)" && echo yes || echo no)" \
+  --worktree-changes-json '[ "path with space/a, b.swift" ]'
 ```
 
 The script compiles with `swiftc` (no Xcode project needed), runs the binary under
@@ -53,8 +54,15 @@ must stay inside the run directory. A rejection is fatal; nothing is written.
 
 Each run records the wrapper script's SHA-256 and the worktree state at run time (`run_context`,
 `sources.wrapper`). The harness does not trust the declared values: it re-hashes the wrapper file and
-runs `git rev-parse HEAD` / `git status --porcelain=v1` (with `--no-optional-locks`, so nothing is
-written) and stops before creating a run directory if any declared value differs or the probe fails.
+runs `git rev-parse HEAD` / `git status --porcelain=v1 -z --no-renames` (with `--no-optional-locks`,
+so nothing is written) and stops before creating a run directory if **any** declared value differs —
+the wrapper hash, the HEAD, the clean flag *and* the change list itself.
+
+The change list travels as a JSON array (`--worktree-changes-json`), because a comma-joined string
+cannot represent a path containing a comma and `awk '{print $NF}'` truncates a path containing a
+space. `-z --no-renames` gives one unambiguous path per NUL-terminated entry; if Git ever reports a
+rename or copy entry the probe treats the listing as unparseable and stops instead of comparing a
+wrong list.
 
 ## What is reused from production
 

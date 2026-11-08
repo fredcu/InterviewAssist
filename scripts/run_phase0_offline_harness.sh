@@ -55,24 +55,36 @@ SWIFT_VERSION="$(swiftc --version 2>&1 | head -2 | tr '\n' ' ')"
 # unless its own measurement matches.
 WRAPPER_PATH="scripts/run_phase0_offline_harness.sh"
 WRAPPER_SHA256="$(shasum -a 256 "$REPO_ROOT/$WRAPPER_PATH" | awk '{print $1}')"
-WORKTREE_PORCELAIN="$(git -C "$REPO_ROOT" status --porcelain=v1)"
-if [[ -z "$WORKTREE_PORCELAIN" ]]; then
+
+# Change-list transport is a JSON array, so a path keeps its spaces and commas verbatim; the old
+# `awk '{print $NF}' | paste -sd,` form truncated paths with spaces and made commas ambiguous.
+# `-z --no-renames` gives one unambiguous path per NUL-terminated entry with no quoting.
+WORKTREE_CHANGES_JSON="$(git -C "$REPO_ROOT" status --porcelain=v1 -z --no-renames | python3 -c '
+import json, sys
+paths = []
+for entry in sys.stdin.buffer.read().split(b"\0"):
+    if not entry:
+        continue
+    path = entry[3:] if len(entry) > 3 else b""
+    if path:
+        paths.append(path.decode("utf-8", "replace"))
+sys.stdout.write(json.dumps(sorted(paths)))
+')"
+if [[ "$WORKTREE_CHANGES_JSON" == "[]" ]]; then
   WORKTREE_CLEAN="yes"
-  WORKTREE_CHANGES="none"
 else
   WORKTREE_CLEAN="no"
-  WORKTREE_CHANGES="$(printf '%s\n' "$WORKTREE_PORCELAIN" | awk '{print $NF}' | paste -sd, -)"
 fi
 
 [[ -n "$GIT_HEAD" ]] || fail "could not read HEAD from $REPO_ROOT"
 [[ -n "$WRAPPER_SHA256" ]] || fail "could not hash the wrapper script"
-[[ -n "$WORKTREE_CLEAN" ]] || fail "could not read the worktree state"
+[[ -n "$WORKTREE_CHANGES_JSON" ]] || fail "could not read the worktree change list"
 
 RUN_ID="${1:-Phase0-$(TZ=Australia/Sydney date '+%Y%m%d-%H%M%S')}"
 
 log "repo        : $REPO_ROOT"
 log "branch/head : $GIT_BRANCH / $GIT_HEAD"
-log "wrapper     : $WRAPPER_PATH sha256=$WRAPPER_SHA256 worktree_clean=$WORKTREE_CLEAN"
+log "wrapper     : $WRAPPER_PATH sha256=$WRAPPER_SHA256 worktree_clean=$WORKTREE_CLEAN changes=$WORKTREE_CHANGES_JSON"
 log "run id      : $RUN_ID"
 log "data root   : $APPROVED_ROOT/$RUN_ID"
 
@@ -136,7 +148,7 @@ sandbox-exec -f "$PROFILE" "$BIN" \
   --wrapper-path "$WRAPPER_PATH" \
   --wrapper-sha256 "$WRAPPER_SHA256" \
   --worktree-clean "$WORKTREE_CLEAN" \
-  --worktree-changes "$WORKTREE_CHANGES"
+  --worktree-changes-json "$WORKTREE_CHANGES_JSON"
 RUN_EXIT=$?
 set -e
 log "harness exit: $RUN_EXIT"
@@ -208,7 +220,7 @@ python3 - "$REPORT" "$NOW_CLOCK" "$VERDICT" "$RUN_DIR" "$FILE_COUNT" "$DIR_COUNT
   "$LOG_BEFORE" "$LOG_AFTER" "$LOG_NOTE" "$APP_RUNNING" \
   "$HISTORY_BEFORE" "$HISTORY_AFTER" "$HISTORY_NOTE" \
   "$RUN_EXIT" "${PROBLEMS[*]:-none}" "$NET_HITS" "$SUGGESTER_HITS" "$INSTANTIATIONS" \
-  "$WRAPPER_SHA256" "$WORKTREE_CLEAN" "$WORKTREE_CHANGES" <<'PYEOF'
+  "$WRAPPER_SHA256" "$WORKTREE_CLEAN" "$WORKTREE_CHANGES_JSON" <<'PYEOF'
 import pathlib
 import sys
 
