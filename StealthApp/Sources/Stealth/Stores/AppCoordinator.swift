@@ -44,6 +44,9 @@ final class AppCoordinator: ObservableObject {
     private var preparation: Task<Bool, Never>?
     /// True once the API key is loaded and both translation paths are warm.
     private var servicesReady = false
+    /// Bumped whenever the stored key may have changed, so a preparation that read the old key can
+    /// never mark the services ready.
+    private var keyGeneration = 0
 
     @Published var isRunning = false
     /// Starts as `.checking` — never `.missing` — because the real answer isn't known yet until
@@ -419,6 +422,7 @@ final class AppCoordinator: ObservableObject {
     private func prepareServices() async -> Bool {
         if servicesReady { return true }
         if let preparation { return await preparation.value }
+        let generation = keyGeneration
         let task = Task { [weak self] () -> Bool in
             guard let self else { return false }
             if let servicePreparer = self.servicePreparer {
@@ -432,8 +436,19 @@ final class AppCoordinator: ObservableObject {
         preparation = task
         let ready = await task.value
         preparation = nil
-        servicesReady = ready
+        // A key written while this ran leaves the services holding the previous key: keep the cache
+        // cold so the next Paste prepares them again instead of reusing it.
+        servicesReady = ready && generation == keyGeneration
         return ready
+    }
+
+    /// Call after the stored API key changed (Settings > **Save Key** on success, or **Clear**).
+    /// `Translator`/`ReplySuggester` cache the key they loaded in `prepareServices()`, so without
+    /// this a replacement key would only take effect at the next Start. The next Paste re-prepares
+    /// both services — still without starting audio or touching the listening lifecycle.
+    func invalidatePreparedServices() {
+        keyGeneration += 1
+        servicesReady = false
     }
 
     /// One-time interactive re-authorization for an existing stored key whose ACL the current

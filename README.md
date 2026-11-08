@@ -7,7 +7,7 @@ A native Swift/SwiftUI menu-bar app. It listens to a call (system audio, optiona
 - **Modes:** Standard (system audio, mic on/off) and Phone (mic only, for speakerphone calls).
 - **Paste:** paste or type a question and press **Send** (⌘Return) to get the translation and a suggested reply without listening at all — from a cold launch too. It needs no Screen Recording or Microphone permission, and the text is treated as a line from the other side.
 - **Hotkey:** ⌥H shows or hides the overlay.
-- **Privacy:** no backend; audio and text go straight to OpenAI with your own key, stored in the macOS Keychain. Everything shown is also written to local history files — one JSONL per session in `~/Library/Application Support/InterviewAssist/history/` — including pasted text and the translations and replies generated from it. Nothing else is uploaded. This is a personal build — don't distribute it.
+- **Privacy:** no backend; audio and text go straight to OpenAI with your own key, stored in the macOS Keychain. Completed transcript lines and the events generated from them — translation, suggested reply, and their Chinese — are also written to local history files, one JSONL per session in `~/Library/Application Support/InterviewAssist/history/`, including pasted text. Text that is still being transcribed (the dim, in-progress partial) is never recorded. Nothing else is uploaded. This is a personal build — don't distribute it.
 
 ## Requirements
 

@@ -110,6 +110,26 @@ final class AppCoordinatorPasteTests: XCTestCase {
         XCTAssertFalse(coordinator.isRunning)
     }
 
+    func testKeyChangeInvalidatesPreparedServicesSoTheNextPastePreparesAgain() async throws {
+        let directory = tempDir()
+        let preparations = Counter()
+        let coordinator = makeCoordinator(directory: directory, preparations: preparations)
+
+        _ = await coordinator.submitText(question)
+        XCTAssertEqual(preparations.count, 1)
+
+        // What Settings > Save Key does after a successful Keychain write (Clear does the same).
+        coordinator.invalidatePreparedServices()
+
+        _ = await coordinator.submitText(followUp)
+
+        XCTAssertEqual(preparations.count, 2, "a replacement key must be loaded by the next Paste")
+        XCTAssertEqual(coordinator.transcript.lines.map(\.content), [question, followUp])
+        XCTAssertFalse(coordinator.isRunning, "re-preparing must not start audio capture")
+        XCTAssertFalse(coordinator.systemAudio.isCapturing)
+        XCTAssertFalse(coordinator.mic.isCapturing)
+    }
+
     func testPasteOnlyHistoryKeepsItsLinesAndLateResultsInOnePasteSession() async throws {
         let directory = tempDir()
         let coordinator = makeCoordinator(directory: directory)

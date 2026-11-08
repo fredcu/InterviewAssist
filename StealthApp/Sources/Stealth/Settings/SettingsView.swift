@@ -40,8 +40,11 @@ struct SettingsView: View {
                             apiKeyField = ""
                             saveError = nil
                             savedFlash = true
+                            // The services cached the key they loaded; the next Paste must load this one.
+                            coordinator.invalidatePreparedServices()
                         case .failure(let status):
-                            // Preserve the entered key so Fred doesn't have to retype it.
+                            // Preserve the entered key so Fred doesn't have to retype it. A failed
+                            // write leaves the old key usable, so the prepared services stay as they are.
                             saveError = "Couldn't save the key (Keychain error \(status)). Try again."
                             savedFlash = false
                         }
@@ -52,6 +55,9 @@ struct SettingsView: View {
                     if coordinator.hasAPIKey {
                         Button("Clear") {
                             KeychainStore.clear()
+                            // `clear()` is best-effort and reports no status; re-preparing only
+                            // re-reads the key, so invalidating unconditionally is safe.
+                            coordinator.invalidatePreparedServices()
                             coordinator.refreshKeyState()
                         }
                     }
