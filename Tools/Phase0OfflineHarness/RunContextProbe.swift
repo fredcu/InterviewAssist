@@ -48,7 +48,7 @@ struct RunContextEvidence {
             "declared_worktree_changes": declaredWorktreeChanges,
             "actual_worktree_changes": actualWorktreeChanges,
             "declared_matches_actual": matches,
-            "collection": "the harness hashes the wrapper file and runs `git rev-parse HEAD` / `git status --porcelain=v1 -z --no-renames` itself; a mismatch or a failed probe stops the run before anything is written, and a path that is not valid UTF-8 or a rename/copy entry is refused instead of being compared through a replacing decode",
+            "collection": "the harness hashes the wrapper file and runs `git rev-parse HEAD` / `git status --porcelain=v1 -z --no-renames` itself; a mismatch or a failed probe stops the run before anything is written, a path that is not valid UTF-8 or a rename/copy entry is refused instead of being compared through a replacing decode, and the two change lists are compared byte for byte so paths that are only canonically equivalent never match",
         ]
         if let gitProbeError { out["git_probe_error"] = gitProbeError }
         return out
@@ -86,8 +86,17 @@ enum RunContextValidation {
     /// Exact multiset comparison. Order is not part of the evidence, so both sides are sorted, but
     /// no path may be added, dropped, truncated or altered — including spaces and commas inside a
     /// path, which the transport keeps verbatim by using a JSON array instead of a joined string.
+    ///
+    /// The comparison runs on UTF-8 bytes on purpose. `String ==` is Unicode *canonical equivalence*,
+    /// so NFC `é` (`C3 A9`) and NFD `e` + U+0301 (`65 CC 81`) compare equal as strings although Git
+    /// holds them as different byte sequences. Comparing the bytes keeps every spelling of a path
+    /// distinct, so a path rewritten between the wrapper's capture and the probe cannot pass as
+    /// unchanged.
     static func samePaths(_ lhs: [String], _ rhs: [String]) -> Bool {
-        lhs.sorted() == rhs.sorted()
+        func bytewise(_ paths: [String]) -> [[UInt8]] {
+            paths.map { Array($0.utf8) }.sorted { $0.lexicographicallyPrecedes($1) }
+        }
+        return bytewise(lhs) == bytewise(rhs)
     }
 }
 
@@ -133,9 +142,9 @@ enum RunContextProbe {
                 actualClean = parsed.isEmpty ? "yes" : "no"
             } else {
                 probeError = join(probeError, """
-                    git status listing cannot be read losslessly: a rename/copy entry in either \
-                    status column, a malformed entry, an unknown status byte, or a path that is not \
-                    valid UTF-8
+                    git status listing cannot be read losslessly: a non-NUL-terminated listing, a \
+                    rename/copy entry in either status column, a malformed entry, an unknown status \
+                    byte, or a path that is not valid UTF-8
                     """)
             }
         case .failure(let message):
@@ -171,6 +180,7 @@ enum RunContextProbe {
     /// error and the run stop before anything is written. That happens when
     ///
     ///   * a path is not valid UTF-8;
+    ///   * a non-empty listing does not end with NUL, so its last entry may be truncated;
     ///   * an entry is not exactly `XY<space>PATH` — truncated, missing the separator, or the second
     ///     path of a rename/copy record (whose bytes would otherwise be read as a status prefix);
     ///   * either status column is `R` or `C`, because a rename or copy carries a second path in the
@@ -178,6 +188,9 @@ enum RunContextProbe {
     ///     broke; or
     ///   * a status byte is outside the porcelain v1 set.
     static func parseStatusEntries(_ output: Data) -> [String]? {
+        // `git status -z` terminates every entry with NUL, so a non-empty listing has to end with
+        // one; without this check a truncated listing would be read as a complete list.
+        if !output.isEmpty, output.last != 0 { return nil }
         var paths: [String] = []
         for entry in output.split(separator: 0, omittingEmptySubsequences: true) {
             // `XY<space>` is three bytes and at least one path byte has to follow.

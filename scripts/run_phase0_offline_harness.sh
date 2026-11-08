@@ -45,6 +45,7 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 #   * a path that is not valid UTF-8 — decoding with `replace` folds every invalid sequence onto
 #     U+FFFD, so path bytes 0xff and 0xfe would become the same string and a path edited during the
 #     run could still compare equal;
+#   * a non-empty listing that does not end with NUL, so its last entry may be truncated;
 #   * an entry that is not exactly `XY<space>PATH` — truncated, missing the separator, or the second
 #     path of a rename/copy record, which would otherwise be read as a status prefix;
 #   * a rename or copy in *either* status column, because such a record carries two paths in one NUL
@@ -61,8 +62,15 @@ import json, sys
 # ? for untracked and ! for ignored entries.
 STATUS = b" MADRCUT?!"
 
+raw = sys.stdin.buffer.read()
+# `-z` terminates every entry with NUL, so a non-empty listing that does not end with one is
+# truncated and must not be read as a complete list.
+if raw and not raw.endswith(b"\x00"):
+    sys.stderr.write("worktree listing is not NUL-terminated, so its last entry may be truncated: %r\n" % raw[-80:])
+    raise SystemExit(2)
+
 paths = []
-for entry in sys.stdin.buffer.read().split(b"\x00"):
+for entry in raw.split(b"\x00"):
     if not entry:
         continue
     if len(entry) < 4 or entry[2:3] != b" ":
@@ -133,6 +141,8 @@ wrapper_self_check() {
   self_check_refuse refuses_entry_without_separator ' Mxpath.swift\0' || failures=$((failures + 1))
   self_check_refuse refuses_bare_second_path ' M a.swift\0old.swift\0' || failures=$((failures + 1))
   self_check_refuse refuses_unknown_status_byte 'ZZ path.swift\0' || failures=$((failures + 1))
+  self_check_refuse refuses_listing_without_trailing_nul ' M file.swift' || failures=$((failures + 1))
+  self_check_refuse refuses_last_entry_without_trailing_nul ' M a.swift\0 M b.swift' || failures=$((failures + 1))
   # 0xff and 0xfe are the bytes the review paired: both become U+FFFD under `replace`.
   self_check_refuse refuses_non_utf8_path_ff ' M .\0377.swift\0' || failures=$((failures + 1))
   self_check_refuse refuses_non_utf8_path_fe ' M .\0376.swift\0' || failures=$((failures + 1))

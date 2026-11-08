@@ -159,8 +159,10 @@ extension HarnessSelfCheck {
     /// Review finding 1: the declared run context must equal what the harness measured, so a
     /// fabricated 64-character hash or a faked worktree flag can never pass.
     ///
-    /// Round-4 findings are covered at the end of the table: the change-list parser must refuse a
-    /// rename/copy in either status column and any path whose bytes are not valid UTF-8.
+    /// Round-4 and round-5 findings are covered at the end of the table: the change-list parser must
+    /// refuse a rename/copy in either status column, a truncated (non-NUL-terminated) listing and any
+    /// path whose bytes are not valid UTF-8, and the two lists are compared byte for byte so
+    /// canonically equivalent spellings of a path never match.
     static func runContext() -> [String: Bool] {
         let hash = String(repeating: "a", count: 64)
         let head = String(repeating: "b", count: 40)
@@ -248,6 +250,22 @@ extension HarnessSelfCheck {
             "git_status_z_parser_refuses_unknown_status_byte":
                 RunContextProbe.parseStatusEntries("ZZ path.swift\0") == nil
                 && RunContextProbe.parseStatusEntries("m  path.swift\0") == nil,
+            // Round-5 finding 2: `-z` terminates every entry with NUL, so a listing that does not end
+            // with one may be truncated; it must not be read as a complete list.
+            "git_status_z_parser_refuses_listing_without_trailing_nul":
+                RunContextProbe.parseStatusEntries(" M file.swift") == nil
+                && RunContextProbe.parseStatusEntries(" M a.swift\0 M b.swift") == nil,
+            // Round-5 finding 1: `String ==` is Unicode canonical equivalence, so NFC "é" (C3 A9) and
+            // NFD "e" + U+0301 (65 CC 81) are equal as strings although the path bytes differ.
+            "same_paths_compares_utf8_bytes_not_unicode_equivalence":
+                "\u{e9}" == "e\u{301}"
+                && Array("\u{e9}".utf8) != Array("e\u{301}".utf8)
+                && !RunContextValidation.samePaths(["\u{e9}"], ["e\u{301}"])
+                && RunContextValidation.samePaths(["\u{e9}"], ["\u{e9}"]),
+            "rejects_canonically_equivalent_path_list":
+                !matches(declaredWrapper: hash, actualWrapper: hash,
+                         declaredChanges: ["caf\u{e9}.swift"],
+                         actualChanges: ["cafe\u{301}.swift"]),
             // Round-4 finding 1: 0xff and 0xfe both decode to U+FFFD under `replace`, so distinct
             // path bytes could compare equal; both must be refused instead.
             "git_status_z_parser_refuses_non_utf8_path":

@@ -72,6 +72,7 @@ space. `-z --no-renames` gives one unambiguous path per NUL-terminated entry.
 Both sides read that listing as bytes and **fail closed** instead of guessing, before any directory or
 file exists. The run stops when
 
+- a non-empty listing does not end with NUL, so its last entry may be truncated;
 - any entry is not exactly `XY<space>PATH` — truncated, missing the separator, or the bare second path
   of a rename/copy record, which would otherwise be read as a status prefix;
 - either status column is `R` or `C`, because such a record carries two paths in one NUL field, so the
@@ -81,10 +82,14 @@ file exists. The run stops when
 
 A replacing decode (`String(decoding:as:)`, Python's `decode("utf-8", "replace")`) is never used: it
 maps every invalid sequence onto `�`, so path bytes `0xff` and `0xfe` would become the same string and
-a path edited during the run could still compare equal. The wrapper and the probe make the same
-decision; `scripts/run_phase0_offline_harness.sh --self-check` and `--self-check` cover the same
-accept/refuse spellings (`R `, ` R`, `C `, ` C`, truncated, missing separator, unknown status, `0xff`
-and `0xfe` paths, plus spaces, commas and multibyte UTF-8 that must still be accepted).
+a path edited during the run could still compare equal. The two lists are then compared **byte for
+byte**, not with `String ==`: that operator is Unicode canonical equivalence, so NFC `é` (`C3 A9`) and
+NFD `e` + U+0301 (`65 CC 81`) are "equal" as strings although Git holds different byte sequences.
+
+The wrapper and the probe make the same decision; `scripts/run_phase0_offline_harness.sh --self-check`
+and `--self-check` cover the same accept/refuse spellings (`R `, ` R`, `C `, ` C`, a listing with no
+trailing NUL, a truncated entry, a missing separator, an unknown status byte, `0xff` and `0xfe` paths,
+NFC vs NFD path bytes, plus spaces, commas and multibyte UTF-8 that must still be accepted).
 
 ## What is reused from production
 
