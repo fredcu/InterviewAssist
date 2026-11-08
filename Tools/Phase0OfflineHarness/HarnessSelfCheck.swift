@@ -158,6 +158,9 @@ extension HarnessSelfCheck {
 
     /// Review finding 1: the declared run context must equal what the harness measured, so a
     /// fabricated 64-character hash or a faked worktree flag can never pass.
+    ///
+    /// Round-4 findings are covered at the end of the table: the change-list parser must refuse a
+    /// rename/copy in either status column and any path whose bytes are not valid UTF-8.
     static func runContext() -> [String: Bool] {
         let hash = String(repeating: "a", count: 64)
         let head = String(repeating: "b", count: 40)
@@ -220,9 +223,40 @@ extension HarnessSelfCheck {
                 RunContextProbe.parseStatusEntries(
                     " M dir name with space/file, comma.swift\0?? plain.swift\0")
                 == ["dir name with space/file, comma.swift", "plain.swift"].sorted(),
-            "git_status_z_parser_refuses_rename_entries":
-                RunContextProbe.parseStatusEntries("R  new.swift\0old.swift\0") == nil
-                && RunContextProbe.parseStatusEntries("")?.isEmpty == true,
+            "git_status_z_parser_keeps_multibyte_paths":
+                RunContextProbe.parseStatusEntries(" M 路径/文件.swift\0") == ["路径/文件.swift"],
+            "git_status_z_parser_accepts_empty_listing":
+                RunContextProbe.parseStatusEntries("")?.isEmpty == true,
+            // Round-4 finding 2: either status column can hold R/C, and such a record carries a
+            // second path in the same NUL block; all four spellings must stop the parse.
+            "git_status_z_parser_refuses_rename_in_first_column":
+                RunContextProbe.parseStatusEntries("R  new.swift\0old.swift\0") == nil,
+            "git_status_z_parser_refuses_rename_in_second_column":
+                RunContextProbe.parseStatusEntries(" R new.swift\0old.swift\0") == nil,
+            "git_status_z_parser_refuses_copy_in_first_column":
+                RunContextProbe.parseStatusEntries("C  new.swift\0old.swift\0") == nil,
+            "git_status_z_parser_refuses_copy_in_second_column":
+                RunContextProbe.parseStatusEntries(" C new.swift\0old.swift\0") == nil,
+            "git_status_z_parser_refuses_truncated_entry":
+                RunContextProbe.parseStatusEntries(" M\0") == nil
+                && RunContextProbe.parseStatusEntries(" M\0 M a.swift\0") == nil,
+            // A missing `XY<space>` separator, or a bare old-path field, would otherwise be read as
+            // a status prefix and become a pseudo path.
+            "git_status_z_parser_refuses_entry_without_separator":
+                RunContextProbe.parseStatusEntries(" Mxpath.swift\0") == nil
+                && RunContextProbe.parseStatusEntries(" M a.swift\0old.swift\0") == nil,
+            "git_status_z_parser_refuses_unknown_status_byte":
+                RunContextProbe.parseStatusEntries("ZZ path.swift\0") == nil
+                && RunContextProbe.parseStatusEntries("m  path.swift\0") == nil,
+            // Round-4 finding 1: 0xff and 0xfe both decode to U+FFFD under `replace`, so distinct
+            // path bytes could compare equal; both must be refused instead.
+            "git_status_z_parser_refuses_non_utf8_path":
+                RunContextProbe.parseStatusEntries(
+                    Data([0x20, 0x4D, 0x20, 0xFF, 0x2E, 0x73, 0x77])) == nil
+                && RunContextProbe.parseStatusEntries(
+                    Data([0x20, 0x4D, 0x20, 0xFE, 0x2E, 0x73, 0x77])) == nil
+                && RunContextProbe.parseStatusEntries(
+                    Data([0x20, 0x4D, 0x20, 0x61, 0xFF, 0x2E, 0x73, 0x77])) == nil,
         ]
     }
 

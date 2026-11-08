@@ -48,7 +48,7 @@ struct RunContextEvidence {
             "declared_worktree_changes": declaredWorktreeChanges,
             "actual_worktree_changes": actualWorktreeChanges,
             "declared_matches_actual": matches,
-            "collection": "the harness hashes the wrapper file and runs `git rev-parse HEAD` / `git status --porcelain=v1` itself; a mismatch or a failed probe stops the run before anything is written",
+            "collection": "the harness hashes the wrapper file and runs `git rev-parse HEAD` / `git status --porcelain=v1 -z --no-renames` itself; a mismatch or a failed probe stops the run before anything is written, and a path that is not valid UTF-8 or a rename/copy entry is refused instead of being compared through a replacing decode",
         ]
         if let gitProbeError { out["git_probe_error"] = gitProbeError }
         return out
@@ -111,8 +111,13 @@ enum RunContextProbe {
 
         var actualHead: String?
         switch git(["rev-parse", "HEAD"], repoRoot: repoRoot) {
-        case .success(let output):
-            actualHead = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        case .success(let data):
+            // Strict decode: a replacing decode would hide output the probe cannot read.
+            if let output = String(data: data, encoding: .utf8) {
+                actualHead = output.trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+                probeError = join(probeError, "git rev-parse HEAD returned bytes that are not valid UTF-8")
+            }
         case .failure(let message):
             probeError = join(probeError, "git rev-parse HEAD failed: \(message)")
         }
@@ -122,12 +127,16 @@ enum RunContextProbe {
         // `-z --no-renames` keeps the listing unambiguous: no quoting, no abbreviated rename form,
         // one path per NUL-terminated entry, so a path may contain spaces or commas verbatim.
         switch git(["status", "--porcelain=v1", "-z", "--no-renames"], repoRoot: repoRoot) {
-        case .success(let output):
-            if let parsed = Self.parseStatusEntries(output) {
+        case .success(let data):
+            if let parsed = Self.parseStatusEntries(data) {
                 actualChanges = parsed
                 actualClean = parsed.isEmpty ? "yes" : "no"
             } else {
-                probeError = join(probeError, "git status returned a rename/copy entry that cannot be parsed losslessly")
+                probeError = join(probeError, """
+                    git status listing cannot be read losslessly: a rename/copy entry in either \
+                    status column, a malformed entry, an unknown status byte, or a path that is not \
+                    valid UTF-8
+                    """)
             }
         case .failure(let message):
             probeError = join(probeError, "git status failed: \(message)")
@@ -153,24 +162,59 @@ enum RunContextProbe {
     /// Parses `git status --porcelain=v1 -z --no-renames` output.
     ///
     /// Each entry is `XY<space>PATH` terminated by NUL; with `-z` there is no quoting and, with
-    /// `--no-renames`, no second path, so the remainder after the three status bytes is the path
-    /// exactly as stored — spaces and commas included.
-    /// Returns nil when the listing cannot be read losslessly. A rename or copy entry carries a
-    /// second path in the same NUL block; the probe always passes `--no-renames`, so seeing one
-    /// means the assumption broke and the run must stop instead of comparing a wrong list.
-    static func parseStatusEntries(_ output: String) -> [String]? {
+    /// `--no-renames`, no second path, so the bytes after `XY<space>` are the path exactly as
+    /// stored — spaces and commas included.
+    ///
+    /// The listing is read as bytes and never through a replacing decode: `String(decoding:as:)`
+    /// folds every invalid sequence onto U+FFFD, so two different paths could compare equal and a
+    /// path edited during the run would silently match. Returning nil makes the probe report an
+    /// error and the run stop before anything is written. That happens when
+    ///
+    ///   * a path is not valid UTF-8;
+    ///   * an entry is not exactly `XY<space>PATH` — truncated, missing the separator, or the second
+    ///     path of a rename/copy record (whose bytes would otherwise be read as a status prefix);
+    ///   * either status column is `R` or `C`, because a rename or copy carries a second path in the
+    ///     same NUL block and the probe passes `--no-renames`, so seeing one means the assumption
+    ///     broke; or
+    ///   * a status byte is outside the porcelain v1 set.
+    static func parseStatusEntries(_ output: Data) -> [String]? {
         var paths: [String] = []
-        for entry in output.split(separator: "\0", omittingEmptySubsequences: true) {
-            let text = String(entry)
-            if let first = text.first, first == "R" || first == "C" { return nil }
-            let path = text.count > 3 ? String(text.dropFirst(3)) : text
-            if !path.isEmpty { paths.append(path) }
+        for entry in output.split(separator: 0, omittingEmptySubsequences: true) {
+            // `XY<space>` is three bytes and at least one path byte has to follow.
+            guard entry.count > 3 else { return nil }
+            let first = entry[entry.startIndex]
+            let second = entry[entry.startIndex + 1]
+            guard entry[entry.startIndex + 2] == statusSeparator else { return nil }
+            guard !isRenameOrCopy(first), !isRenameOrCopy(second) else { return nil }
+            guard isStatusByte(first), isStatusByte(second) else { return nil }
+            let pathBytes = Data(entry[(entry.startIndex + 3)...])
+            guard let path = String(data: pathBytes, encoding: .utf8) else { return nil }
+            paths.append(path)
         }
         return paths.sorted()
     }
 
+    /// Convenience for the self-check, which writes its listings as readable strings.
+    static func parseStatusEntries(_ output: String) -> [String]? {
+        guard let data = output.data(using: .utf8) else { return nil }
+        return parseStatusEntries(data)
+    }
+
+    private static let statusSeparator = UInt8(ascii: " ")
+
+    private static func isRenameOrCopy(_ byte: UInt8) -> Bool {
+        byte == UInt8(ascii: "R") || byte == UInt8(ascii: "C")
+    }
+
+    /// Every status byte porcelain v1 can emit: the `X` column is one of `M A D R C T U`, the `Y`
+    /// column one of `M A D T U`, an unmodified column is a space, and `??` / `!!` mark untracked and
+    /// ignored entries. Anything else means the listing is not the form this parser assumes.
+    private static func isStatusByte(_ byte: UInt8) -> Bool {
+        " MADRCUT?!".utf8.contains(byte)
+    }
+
     private enum ProbeResult {
-        case success(String)
+        case success(Data)
         case failure(String)
     }
 
@@ -191,11 +235,12 @@ enum RunContextProbe {
         }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        let output = String(decoding: data, as: UTF8.self)
         guard process.terminationStatus == 0 else {
-            return .failure("exit \(process.terminationStatus): \(output.trimmingCharacters(in: .whitespacesAndNewlines))")
+            let message = String(decoding: data, as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return .failure("exit \(process.terminationStatus): \(message)")
         }
-        return .success(output)
+        return .success(data)
     }
 }
 

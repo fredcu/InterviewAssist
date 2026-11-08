@@ -24,6 +24,13 @@ swiftc -swift-version 5 -O -o /tmp/phase0-harness \
 /tmp/phase0-harness --self-check     # path traversal, privacy gate, action verdicts
 ```
 
+The wrapper's change-list parser has its own self-check — no git call, no build, no sandbox, no run
+directory, no file:
+
+```bash
+bash scripts/run_phase0_offline_harness.sh --self-check   # accept/refuse cases for the listing parser
+```
+
 Run-context probe — collects the real wrapper hash and worktree state and checks them against what
 a wrapper declared. Writes nothing and creates no run directory:
 
@@ -60,9 +67,24 @@ the wrapper hash, the HEAD, the clean flag *and* the change list itself.
 
 The change list travels as a JSON array (`--worktree-changes-json`), because a comma-joined string
 cannot represent a path containing a comma and `awk '{print $NF}'` truncates a path containing a
-space. `-z --no-renames` gives one unambiguous path per NUL-terminated entry; if Git ever reports a
-rename or copy entry the probe treats the listing as unparseable and stops instead of comparing a
-wrong list.
+space. `-z --no-renames` gives one unambiguous path per NUL-terminated entry.
+
+Both sides read that listing as bytes and **fail closed** instead of guessing, before any directory or
+file exists. The run stops when
+
+- any entry is not exactly `XY<space>PATH` — truncated, missing the separator, or the bare second path
+  of a rename/copy record, which would otherwise be read as a status prefix;
+- either status column is `R` or `C`, because such a record carries two paths in one NUL field, so the
+  listing is not one path per entry;
+- a status byte is outside the porcelain v1 set;
+- the path bytes are not valid UTF-8.
+
+A replacing decode (`String(decoding:as:)`, Python's `decode("utf-8", "replace")`) is never used: it
+maps every invalid sequence onto `�`, so path bytes `0xff` and `0xfe` would become the same string and
+a path edited during the run could still compare equal. The wrapper and the probe make the same
+decision; `scripts/run_phase0_offline_harness.sh --self-check` and `--self-check` cover the same
+accept/refuse spellings (`R `, ` R`, `C `, ` C`, truncated, missing separator, unknown status, `0xff`
+and `0xfe` paths, plus spaces, commas and multibyte UTF-8 that must still be accepted).
 
 ## What is reused from production
 

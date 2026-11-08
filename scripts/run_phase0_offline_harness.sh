@@ -11,6 +11,9 @@
 #   * writes only into /Users/fredcu/InterviewAssist-Evaluation/phase0/<run-id>/;
 #   * verifies 0700/0600 permissions and the file allow-list, checks that the app log / history did
 #     not change, then appends that evidence to the run's report.md.
+#   * refuses to start if the worktree change list cannot be carried losslessly (rename/copy entry in
+#     either status column, malformed entry, unknown status byte, or a path that is not valid UTF-8);
+#     `--self-check` exercises that parser without touching git or the filesystem.
 #
 # Build artefacts live in a mktemp directory outside the repo and are removed on exit. Run data is
 # never deleted here.
@@ -35,6 +38,118 @@ COMPILED_SOURCES=(
 log() { printf '[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
+# ---------------------------------------------------------------- change-list parser
+# `git status --porcelain=v1 -z --no-renames` on stdin -> a JSON array of paths on stdout.
+#
+# The listing is parsed as bytes. It fails closed (message on stderr, exit 2) instead of guessing:
+#   * a path that is not valid UTF-8 — decoding with `replace` folds every invalid sequence onto
+#     U+FFFD, so path bytes 0xff and 0xfe would become the same string and a path edited during the
+#     run could still compare equal;
+#   * an entry that is not exactly `XY<space>PATH` — truncated, missing the separator, or the second
+#     path of a rename/copy record, which would otherwise be read as a status prefix;
+#   * a rename or copy in *either* status column, because such a record carries two paths in one NUL
+#     field and cannot be read as one path per entry; or
+#   * a status byte outside the porcelain v1 set.
+#
+# A JSON array is used because a comma-joined string cannot carry a path containing a comma, and
+# `-z` is used because the non-`-z` form quotes and escapes unusual path bytes.
+worktree_change_paths() {
+  python3 -c '
+import json, sys
+
+# porcelain v1: X in M A D R C T U, Y in M A D T U, space for an unmodified column,
+# ? for untracked and ! for ignored entries.
+STATUS = b" MADRCUT?!"
+
+paths = []
+for entry in sys.stdin.buffer.read().split(b"\x00"):
+    if not entry:
+        continue
+    if len(entry) < 4 or entry[2:3] != b" ":
+        sys.stderr.write("worktree listing has an entry that is not `XY<space>PATH`: %r\n" % entry)
+        raise SystemExit(2)
+    first, second = entry[0], entry[1]
+    if first in b"RC" or second in b"RC":
+        sys.stderr.write("worktree listing has a rename/copy entry, which carries a second path in the same NUL field: %r\n" % entry)
+        raise SystemExit(2)
+    if first not in STATUS or second not in STATUS:
+        sys.stderr.write("worktree listing has an unknown status byte: %r\n" % entry[:3])
+        raise SystemExit(2)
+    try:
+        path = entry[3:].decode("utf-8")
+    except UnicodeDecodeError:
+        sys.stderr.write("worktree path is not valid UTF-8 and cannot be carried losslessly: %r\n" % entry[3:])
+        raise SystemExit(2)
+    paths.append(path)
+sys.stdout.buffer.write(json.dumps(sorted(paths), ensure_ascii=False).encode("utf-8"))
+'
+}
+
+# ---------------------------------------------------------------- parser self-check
+# `bash scripts/run_phase0_offline_harness.sh --self-check` runs only these checks: no git call, no
+# build, no sandbox, no run directory, no file. The accept/refuse inputs are the same spellings the
+# harness self-check uses, so both sides are shown to fail closed on the same bytes.
+self_check_accept() { # name expected_json printf_listing
+  local name="$1" expected="$2" got status
+  set +e
+  got="$(printf '%b' "$3" | worktree_change_paths 2>/dev/null)"
+  status=$?
+  set -e
+  if [[ $status -eq 0 && "$got" == "$expected" ]]; then
+    printf 'SELF_CHECK PASS %s\n' "$name"
+    return 0
+  fi
+  printf 'SELF_CHECK FAIL %s (exit=%s got=%s)\n' "$name" "$status" "$got"
+  return 1
+}
+
+self_check_refuse() { # name printf_listing
+  local name="$1" status
+  set +e
+  printf '%b' "$2" | worktree_change_paths >/dev/null 2>&1
+  status=$?
+  set -e
+  if [[ $status -ne 0 ]]; then
+    printf 'SELF_CHECK PASS %s\n' "$name"
+    return 0
+  fi
+  printf 'SELF_CHECK FAIL %s (the parser accepted a listing it must refuse)\n' "$name"
+  return 1
+}
+
+wrapper_self_check() {
+  local failures=0
+  self_check_accept accepts_modified_with_spaces_and_commas \
+    '["dir name with space/file, comma.swift", "plain.swift"]' \
+    ' M dir name with space/file, comma.swift\0?? plain.swift\0' || failures=$((failures + 1))
+  self_check_accept accepts_multibyte_utf8_path '["路径/文件.swift"]' \
+    ' M 路径/文件.swift\0' || failures=$((failures + 1))
+  self_check_accept accepts_empty_listing '[]' '' || failures=$((failures + 1))
+  self_check_refuse refuses_rename_in_first_column 'R  new.swift\0old.swift\0' || failures=$((failures + 1))
+  self_check_refuse refuses_rename_in_second_column ' R new.swift\0old.swift\0' || failures=$((failures + 1))
+  self_check_refuse refuses_copy_in_first_column 'C  new.swift\0old.swift\0' || failures=$((failures + 1))
+  self_check_refuse refuses_copy_in_second_column ' C new.swift\0old.swift\0' || failures=$((failures + 1))
+  self_check_refuse refuses_truncated_entry ' M\0' || failures=$((failures + 1))
+  self_check_refuse refuses_entry_without_separator ' Mxpath.swift\0' || failures=$((failures + 1))
+  self_check_refuse refuses_bare_second_path ' M a.swift\0old.swift\0' || failures=$((failures + 1))
+  self_check_refuse refuses_unknown_status_byte 'ZZ path.swift\0' || failures=$((failures + 1))
+  # 0xff and 0xfe are the bytes the review paired: both become U+FFFD under `replace`.
+  self_check_refuse refuses_non_utf8_path_ff ' M .\0377.swift\0' || failures=$((failures + 1))
+  self_check_refuse refuses_non_utf8_path_fe ' M .\0376.swift\0' || failures=$((failures + 1))
+  if [[ $failures -eq 0 ]]; then
+    printf 'WRAPPER_SELF_CHECK=PASS\n'
+    printf 'WRAPPER_SELF_CHECK_WROTE_NOTHING=true\n'
+    return 0
+  fi
+  printf 'WRAPPER_SELF_CHECK=FAIL %s\n' "$failures"
+  return 1
+}
+
+if [[ "${1:-}" == "--self-check" ]]; then
+  if wrapper_self_check; then exit 0; fi
+  exit 1
+fi
+
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/phase0-harness.XXXXXX")"
 cleanup() { rm -rf "$WORK_DIR"; }
 trap cleanup EXIT
@@ -56,20 +171,11 @@ SWIFT_VERSION="$(swiftc --version 2>&1 | head -2 | tr '\n' ' ')"
 WRAPPER_PATH="scripts/run_phase0_offline_harness.sh"
 WRAPPER_SHA256="$(shasum -a 256 "$REPO_ROOT/$WRAPPER_PATH" | awk '{print $1}')"
 
-# Change-list transport is a JSON array, so a path keeps its spaces and commas verbatim; the old
-# `awk '{print $NF}' | paste -sd,` form truncated paths with spaces and made commas ambiguous.
-# `-z --no-renames` gives one unambiguous path per NUL-terminated entry with no quoting.
-WORKTREE_CHANGES_JSON="$(git -C "$REPO_ROOT" status --porcelain=v1 -z --no-renames | python3 -c '
-import json, sys
-paths = []
-for entry in sys.stdin.buffer.read().split(b"\0"):
-    if not entry:
-        continue
-    path = entry[3:] if len(entry) > 3 else b""
-    if path:
-        paths.append(path.decode("utf-8", "replace"))
-sys.stdout.write(json.dumps(sorted(paths)))
-')"
+# Change-list transport is a JSON array (see `worktree_change_paths` above): a path keeps its spaces
+# and commas verbatim, and a rename/copy entry, a malformed entry or a non-UTF-8 path stops the run
+# here instead of being folded into a comparable string.
+WORKTREE_CHANGES_JSON="$(git -C "$REPO_ROOT" status --porcelain=v1 -z --no-renames | worktree_change_paths)" \
+  || fail "could not read the worktree change list losslessly (rename/copy entry, malformed entry, unknown status byte or non-UTF-8 path); refusing to run"
 if [[ "$WORKTREE_CHANGES_JSON" == "[]" ]]; then
   WORKTREE_CLEAN="yes"
 else
