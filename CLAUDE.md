@@ -4,6 +4,8 @@ Native macOS **live transcript + Chinese translation + suggested spoken replies*
 
 **Status:** transcript + translation verified live (2026-10-19). Suggested replies, profile editor, session history, overlay snapshot added and verified against spoken test questions on 2026-10-20. English → Simplified Chinese only. Chinese lines (2026-11-02) are not translated and get a spoken Mandarin answer (`ReplySuggester.isChinese`). Overlay verified absent from Chrome screen share (entire screen and window) on macOS 27.2, 2026-11-02; menu-bar icons cannot be hidden from capture the same way (the system draws them), so the icon can be hidden instead. Interview Pack and Knowledge/Matrix were removed on 2026-10-19 and are not coming back in that form (the profile is one editable Markdown file now); the old code is on branch `backup/pre-transcript-only-wip`, including the original `Resources/Knowledge/Matrix.md` evidence matrix.
 
+**Paste (2026-11-08, awaiting independent review):** the overlay's **Paste** tab submits typed text as a line from the other side and gets the normal translation + suggested reply **without Start** — no Screen Recording or Microphone prompt, no audio capture, no change to the listening lifecycle, and it works from a cold launch. Pasted text is written to `history/*.jsonl` like any other line (`Paste` session when nothing is listening). Covered by unit tests (`AppCoordinatorPasteTests`); a physical-device check of cold-start Paste is still outstanding — the 2026-11-06 device smoke covered Paste *after* Start only.
+
 ## Run / build
 
 ```bash
@@ -25,6 +27,11 @@ No tool in this setup can click the menu bar or read the overlay through Accessi
 - Play questions into the system audio: `say -v Karen "Which ERP systems have you used?"` (the app listens to system audio; mic is off by default). Wait ~6 s between questions.
 - Read results from the session file `history/*.jsonl` (below) or the `REPLY` lines in `stealth.log`.
 - See the overlay: `kill -USR1 $(pgrep -f "MacOS/InterviewAssist$")` writes a PNG to `~/Library/Application Support/InterviewAssist/snapshots/` (path logged as `SNAPSHOT saved …`); read the PNG. Same as menu **Save Overlay Snapshot**. Materials render as flat dark in it.
+- Paste can be driven only from the overlay itself: UI automation cannot click the `sharingType = .none` panel and Accessibility is not granted to the shell, so a human does the Paste checks below and the result is read from `history/*.jsonl`.
+
+**Manual check — cold-start Paste (no Start):** launch the app, do **not** press Start, switch the header to **Paste**, type `Tell me about your UAT experience`, press **Send** (⌘Return). Expect: the tab returns to **Live** with the line as **Them**, a Chinese translation under it, and a suggested reply on the right within ~2 s; status stays `Stopped`/`Idle` (never `Listening`); no Screen Recording or Microphone prompt appears (check System Settings > Privacy & Security — no new request); `history/` gains a `yyyyMMdd-HHmmss.jsonl` whose first event is `{"type":"session","mode":"Paste"}` followed by `line`, `zh`, `reply`/`reply_failed`; sending a second line adds it to the same file.
+
+**Manual check — Paste during an active audio session:** press **Start**, wait for `Listening`, then Send a pasted line. Expect: the pasted line appears as **Them** mixed into the live transcript, the audio session is untouched (it keeps listening), and the paste's `line`/`zh`/`reply` events land in the current audio session file (mode `Standard`/`Phone`), not in a new `Paste` file. Press **Stop**: the file ends with `stop`; a translation still in flight is dropped rather than written after it.
 
 ## Architecture
 
@@ -34,15 +41,19 @@ Microphone   (AVAudioEngine)      → RealtimeClient(.you)  ─┤→ Transcript
                                                            │         ▲
                           each finished line ──→ Translator ─────────┘  draft (on-device) → final (cloud)
 
+Paste tab (text, ⌘Return) ──→ AppCoordinator.submitText ──→ same commitLine path, as "Them"
+   no Start, no capture, no permission; prepares Translator + ReplySuggester once (deduped)
+
 each finished Them line (any line in Phone mode)
    + last 8 lines + earlier suggested answers + ProfileStore text
    ──→ ReplySuggester (gpt-4.1) ──→ ReplyStore ─→ OverlayView right (newest first)
           SKIP / failure: no card                    english → Translator → chinese
-every step above also appends to HistoryLog (one JSONL per Start→Stop)
+every step above also appends to HistoryLog (one JSONL per session: Start→Stop, or a Paste run)
 ```
 
 - `AppCoordinator` (`Stores/`) wires everything; the single source of truth for app state.
-- `Translator` (`Translation/`): per finished line, an Apple `TranslationSession` (`.lowLatency`, ~70 ms) shows a grey **draft**; a `gpt-4.1-mini` HTTP call (~0.8–1.1 s, 5 s timeout) **replaces** it. Cloud failure keeps the draft, or shows "翻译失败" if there is none. A late draft never overwrites a final. Both paths are warmed at Start. Reply English goes through the same `Translator`.
+- **Paste** (`OverlayView` header switch → `AppCoordinator.submitText`): typed/pasted text is treated as one line from the other side and goes through the normal translate + reply path, so it needs no listening session at all. It refuses blank text before doing anything, and refuses the send when no usable API key is stored (the box keeps its text and the header shows the existing key message instead of a fake success). `prepareServices()` loads the key and warms both translation paths — the same preparation Start uses, deduplicated through one in-flight task, never starting capture or changing the listening lifecycle — so it works from a cold launch and a second Send does not repeat the warm-up. Paste history lives in a `Paste` session when no audio session is open.
+- `Translator` (`Translation/`): per finished line, an Apple `TranslationSession` (`.lowLatency`, ~70 ms) shows a grey **draft**; a `gpt-4.1-mini` HTTP call (~0.8–1.1 s, 5 s timeout) **replaces** it. Cloud failure keeps the draft, or shows "翻译失败" if there is none. A late draft never overwrites a final. Both paths are warmed at Start and by the first Paste. Reply English goes through the same `Translator`.
 - `ReplySuggester` (`Translation/`): one non-streaming chat call per trigger (~0.7–1.5 s). The newest request cancels the previous one; Fred speaking (Standard mode, mic on) cancels a pending one. Lines under 3 words never trigger. The model outputs `SKIP` when nothing needs answering; the previous card stays on screen.
 - `OpenAIChat.complete` (`Support/`) is the one chat-completions call used by both Translator and ReplySuggester.
 - **Modes:** Standard (system audio + optional mic, mute toggle) and Phone (mic only, for iPhone speakerphone interviews; every line is labelled "Phone" and counts as the other side).
@@ -61,10 +72,10 @@ every step above also appends to HistoryLog (one JSONL per Start→Stop)
 - `Stores/TranscriptStore.swift` — `[TranscriptLine{speaker,at,content,translation,translationState}]`, partials, `newestFirst`.
 - `Stores/ReplyStore.swift` — `[ReplyCard{lineID,question,english,chinese,chineseState}]` newest first (5 kept), `isThinking`.
 - `Stores/ProfileStore.swift` — Fred's profile Markdown in memory, autosaved 0.5 s after typing; starts from a template (Answer preferences + empty sections) when no file exists; flushed at quit.
-- `Stores/HistoryLog.swift` — `history/yyyyMMdd-HHmmss.jsonl`, one event per line (`session, line, zh, reply, reply_zh, skip, reply_failed, stop`); file created at the first event.
-- `Stores/AppCoordinator.swift` — pipeline wiring + lifecycle + reply triggering + Keychain state.
+- `Stores/HistoryLog.swift` — `history/yyyyMMdd-HHmmss.jsonl`, one event per line (`session, line, zh, reply, reply_zh, skip, reply_failed, stop`); file created at the first event. Modes: `Standard`/`Phone` for a Start → Stop run, `Paste` for text sent while nothing is listening. Each session has a token so an async result is written only into the session that produced it.
+- `Stores/AppCoordinator.swift` — pipeline wiring + lifecycle + reply triggering + Keychain state + `submitText` (Paste) with its deduplicated `prepareServices()`.
 - `Translation/Translator.swift` — draft + cloud translation. `Translation/ReplySuggester.swift` — prompt building + `SKIP` parsing.
-- `Overlay/OverlayWindow.swift`, `OverlayView.swift` — the stealth panel and its SwiftUI content. `Overlay/WindowHandles.swift` — edge/corner resize handles and the header move handle.
+- `Overlay/OverlayWindow.swift`, `OverlayView.swift` — the stealth panel and its SwiftUI content (header switch: **Live** transcript + replies, or **Paste** box with ⌘Return Send). `Overlay/WindowHandles.swift` — edge/corner resize handles and the header move handle.
 - `Hotkeys/HotkeyManager.swift` — ⌥H, ⌥⇧H.
 - `Settings/SettingsView.swift` — API key entry + Keychain authorize. `Settings/ProfileEditorView.swift` — Markdown editor window (`NSTextView` with regex colouring).
 - `StealthApp.swift` — `@main`, MenuBarExtra + AppDelegate (profile window, history folder, snapshot + `SIGUSR1`).
@@ -76,6 +87,8 @@ every step above also appends to HistoryLog (one JSONL per Start→Stop)
 - **OpenAI Realtime API (GA)** over WebSocket for transcription (`gpt-realtime-2.1` session, `gpt-transcribe`).
 - **Two-step translation** (local draft, then cloud) because local-only translation got idioms and jargon wrong in testing: `deck`→甲板, `breaking up`→分手, `ticket`→票. Apple's on-device LLM fixed idioms but flipped who-asks-whom ("what did you do" → "what did I do") and tripped a safety filter, so it is not used. `.highFidelity` Apple strategy may use Apple servers — not used.
 - **Two-sided transcript**: mic (You, blue) + system (Them, green), each timestamped (HH:mm). Phone mode labels the mic side "Phone".
+- **Paste is always one `.them` line** — a design decision, not a shortcut. Pasted text is what the other side asked, so it must never be attributed to "You"; that holds in Standard mode with the mic enabled too, and it means pasted input cannot inject a `.you` line. The blank-text rule stays in `TranscriptStore.commit()`. Sending clears the box and returns to Live (a further paste needs selecting Paste again) — the UI is deliberately not expanded further.
+- **History is written to local JSONL** (one file per session under `~/Library/Application Support/InterviewAssist/history/`): the committed line, its translation, and the suggested reply with its Chinese. Pasted text is included. Nothing leaves the machine except the OpenAI requests themselves.
 - **Replies use `gpt-4.1`, not `-mini`**: mini invented headcounts ("three or four people") and benefits the profile did not state; 4.1 stayed within the profile at the same ~1 s latency. Non-streaming; add streaming only if `REPLY … ms` gets slow.
 - **One profile file, edited in the app** (menu **Edit Profile…**), stored in the app's own data folder, sent as the tail of the system prompt on every reply request (instructions first so OpenAI can cache the prefix). No file picker, no bundled copy: the profile holds personal facts and stays out of git. Keep phone/email out of it — it goes to OpenAI with every request.
 - **Reply style rules live in `Config.replyInstructions`**: spoken English, contractions, short; simple questions 1–2 sentences; behavioural and hypothetical questions follow STAR order as one smooth paragraph **with no S/T/A/R labels**; ONE story, never merged; a hypothetical with no matching story says "I'd…" and is not presented as past. Facts only from the profile; a Limit applies only to the role it is written under; no invented results, benefits, headcounts or traits; a weakness must be a real listed Limit. The profile's own "Answer preferences" section can override.
@@ -94,6 +107,9 @@ every step above also appends to HistoryLog (one JSONL per Start→Stop)
 10. **A profile Limit is scoped.** "No formal line management" is under Culligan only; the model once told Fred he had never managed people (he managed 2 at Phonix, 3 at UFIDA). Keep Limits next to the role they belong to and state positive facts too (`People management` line).
 11. **`isMovableByWindowBackground` does not work through the SwiftUI content** of the overlay. Moving uses `WindowMoveHandle` (header) and resizing uses `ResizeHandles`; both measure drags from `NSEvent.mouseLocation`, not the view, because the view moves with the window.
 12. **`ProfileStore` holds the text in memory and writes at quit.** Editing `profile.md` on disk while the app runs is overwritten at the next save/quit. Edit through the app, or quit first.
+13. **`HistoryLog.record()` is not a global auto-session writer.** It writes only into an already-open session and is a no-op outside one (`HistoryLogTests.testNothingIsWrittenOutsideASession` pins that; other callers rely on it). The `Paste` session is opened at the coordinator boundary (`beginPasteSessionIfNeeded`), which is also what keeps blank input from creating a file. `Start` closes the open session first, so a `Paste` run and an audio run never share a file.
+14. **Async translation/reply results carry their session token.** `commitLine`/`updateReply` capture `history.session` and record with it, so a result that arrives after Stop (or after Start replaced a Paste session) is dropped instead of being written into the next session's file, where its `id` would resolve to nothing. Keep the token on any new async history write.
+15. **Don't prepare services by faking a Start.** `prepareServices()` (Paste and cold Start) is the only warm-up path: it loads the key into `Translator`/`ReplySuggester` and never touches capture, permissions, the transcript, or `isRunning`. Calling `start()` from the Paste path would request Screen Recording/Microphone and switch the app into listening.
 
 ## Signing (why permissions used to keep resetting)
 

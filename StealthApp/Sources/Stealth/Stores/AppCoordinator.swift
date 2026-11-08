@@ -30,9 +30,20 @@ final class AppCoordinator: ObservableObject {
     let suggester = ReplySuggester()
     let profile = ProfileStore()
     let replies = ReplyStore()
-    let history = HistoryLog()
+    let history: HistoryLog
     /// The in-flight suggestion request; a newer finished line replaces it.
     private var replyTask: Task<Void, Never>?
+
+    /// How the Keychain state is probed. Injectable so a coordinator path can be driven without
+    /// touching the user's real Keychain; production uses `KeychainStore.checkAvailability()`.
+    typealias KeyStateProvider = () async -> KeychainAvailability
+    private let keyStateProvider: KeyStateProvider
+    /// Stands in for `translator.prepare()` + `suggester.prepare()` in tests (`nil` = the real ones).
+    private let servicePreparer: (() async -> Void)?
+    /// The one service preparation in flight, shared by Start and Paste so neither races the other.
+    private var preparation: Task<Bool, Never>?
+    /// True once the API key is loaded and both translation paths are warm.
+    private var servicesReady = false
 
     @Published var isRunning = false
     /// Starts as `.checking` — never `.missing` — because the real answer isn't known yet until
@@ -72,7 +83,15 @@ final class AppCoordinator: ObservableObject {
     private var isStarting = false
     private var isStopping = false
 
-    init() {
+    init(
+        history: HistoryLog? = nil,
+        keyStateProvider: KeyStateProvider? = nil,
+        servicePreparer: (() async -> Void)? = nil
+    ) {
+        self.history = history ?? HistoryLog()
+        self.keyStateProvider = keyStateProvider
+            ?? { await Task.detached { KeychainStore.checkAvailability() }.value }
+        self.servicePreparer = servicePreparer
         wire()
         // Deliberately no Keychain check here: the real launch-time check is owned solely by
         // `AppDelegate.applicationDidFinishLaunching`, which awaits it via `refreshKeyStateAsync()`
@@ -104,19 +123,7 @@ final class AppCoordinator: ObservableObject {
                 // (committing the partial too would duplicate the line).
                 guard let self else { return }
                 self.transcript.clearPartial(speaker)
-                guard let committed = self.transcript.commit(line, speaker: speaker) else { return }
-                let lineID = committed.id.uuidString
-                self.history.record(["type": "line", "id": lineID, "speaker": speaker.rawValue, "text": committed.content])
-                // A Chinese line needs no translation (and the cloud model answered it instead of translating).
-                if ReplySuggester.isChinese(committed.content) {
-                    self.transcript.setTranslation(nil, state: .final, for: committed.id)
-                } else {
-                    self.translator.translate(committed.content) { [weak self] text, state in
-                        self?.transcript.setTranslation(text, state: state, for: committed.id)
-                        self?.history.record(["type": "zh", "id": lineID, "state": "\(state)", "text": text ?? ""])
-                    }
-                }
-                self.updateReply(after: committed, from: speaker)
+                self.commitLine(line, speaker: speaker)
             }
             client.onError = { [weak self] message in
                 self?.statusMessage = "Error: \(message)"
@@ -137,12 +144,67 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
+    /// Commit a finished line, then translate it and ask for a reply. Used by speech and pasted text.
+    private func commitLine(_ text: String, speaker: Speaker) {
+        guard let committed = transcript.commit(text, speaker: speaker) else { return }
+        let lineID = committed.id.uuidString
+        // The session that owns this line: translation and reply results arrive about a second
+        // later, and must be filed here — never into a session started after this one (Paste → Start).
+        let session = history.session
+        history.record(["type": "line", "id": lineID, "speaker": speaker.rawValue, "text": committed.content])
+        // A Chinese line needs no translation (and the cloud model answered it instead of translating).
+        if ReplySuggester.isChinese(committed.content) {
+            transcript.setTranslation(nil, state: .final, for: committed.id)
+        } else {
+            translator.translate(committed.content) { [weak self] text, state in
+                self?.transcript.setTranslation(text, state: state, for: committed.id)
+                self?.history.record(
+                    ["type": "zh", "id": lineID, "state": "\(state)", "text": text ?? ""], session: session)
+            }
+        }
+        updateReply(after: committed, from: speaker, session: session)
+    }
+
+    /// Pasted text counts as something the other side said: translated, answered, and written to
+    /// history. It works from a cold launch — no Start, no audio capture, no permission prompt —
+    /// and never clears the transcript or touches the listening lifecycle.
+    ///
+    /// Returns `false` when nothing was accepted: blank input, or no usable API key. The caller must
+    /// then keep the text on screen rather than report a success the app cannot deliver; submitting
+    /// it again once a key is stored does the full flow.
+    @discardableResult
+    func submitText(_ text: String) async -> Bool {
+        // Rejected before the Keychain probe, the warm-up and the history session, so blank input
+        // costs nothing and leaves no trace. `TranscriptStore.commit()` stays the one authority on
+        // what counts as blank text; this mirror only decides those cheap preconditions.
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        await refreshKeyStateAsync()
+        guard hasAPIKey else {
+            statusMessage = keychainAvailability.userMessage
+            return false
+        }
+        // Cold launch or after Stop: load the key into the services and warm both translation paths.
+        await prepareServices()
+        beginPasteSessionIfNeeded()
+        commitLine(text, speaker: .them)
+        return true
+    }
+
+    /// A pasted line outside an audio session gets a `Paste` session of its own, so the text is
+    /// always recoverable from `history/*.jsonl`. While audio is listening the paste joins that
+    /// session instead. The file itself is only created by the first event.
+    private func beginPasteSessionIfNeeded() {
+        guard !history.hasSession else { return }
+        history.beginSession(mode: "Paste")
+    }
+
     // MARK: - Reply suggestions
 
     /// A finished line from the other side asks for a suggestion; the newest request wins.
     /// In Phone mode one mic hears both sides, so every line counts as "theirs".
     /// Fred speaking (Standard mode) means he is already answering, so a pending suggestion is dropped.
-    private func updateReply(after line: TranscriptLine, from speaker: Speaker) {
+    /// `session` is the history session the line belongs to; its result is filed there or dropped.
+    private func updateReply(after line: TranscriptLine, from speaker: Speaker, session: Int) {
         let phone = audioMode == .phone
         guard phone || speaker == .them else {
             cancelReply()
@@ -165,20 +227,22 @@ final class AppCoordinator: ObservableObject {
             switch outcome {
             case .skip:
                 // Skip or failure keeps the previous card on screen.
-                self.history.record(["type": "skip", "q": line.content, "ms": ms])
+                self.history.record(["type": "skip", "q": line.content, "ms": ms], session: session)
             case .failed:
-                self.history.record(["type": "reply_failed", "q": line.content, "ms": ms])
+                self.history.record(["type": "reply_failed", "q": line.content, "ms": ms], session: session)
             case .reply(let english):
                 let id = self.replies.add(question: line.content, english: english, lineID: line.id)
                 let replyID = id.uuidString
-                self.history.record(["type": "reply", "id": replyID, "q": line.content, "text": english, "ms": ms])
+                self.history.record(
+                    ["type": "reply", "id": replyID, "q": line.content, "text": english, "ms": ms], session: session)
                 if ReplySuggester.isChinese(english) {
                     self.replies.setChinese(nil, state: .final, for: id)
                     return
                 }
                 self.translator.translate(english) { [weak self] text, state in
                     self?.replies.setChinese(text, state: state, for: id)
-                    self?.history.record(["type": "reply_zh", "id": replyID, "state": "\(state)", "text": text ?? ""])
+                    self?.history.record(
+                        ["type": "reply_zh", "id": replyID, "state": "\(state)", "text": text ?? ""], session: session)
                 }
             }
         }
@@ -236,10 +300,14 @@ final class AppCoordinator: ObservableObject {
         isRunning = true
         statusMessage = "Connecting…"
         clearTranscript()
+        // A `Paste` session (or the previous audio session) is closed first, so this session gets its
+        // own file and a late result from the earlier one can never be filed here.
+        history.endSession()
         history.beginSession(mode: audioMode.rawValue)
 
-        await translator.prepare()
-        await suggester.prepare()
+        // Start re-prepares every time, as before; a Paste moments earlier may already have done it.
+        servicesReady = false
+        await prepareServices()
         guard lifecycleGeneration == generation else { return }
 
         let useSystem = audioMode == .standard
@@ -337,9 +405,35 @@ final class AppCoordinator: ObservableObject {
 
     /// Awaitable form of `refreshKeyState()`. `AppDelegate` awaits this once at launch so it never
     /// acts on the `.checking` placeholder — e.g. never auto-opens Settings just because the
-    /// async preflight hasn't resolved yet.
+    /// async preflight hasn't resolved yet. Paste awaits it too, so sending text before Start
+    /// reports the real Keychain state instead of a guess.
     func refreshKeyStateAsync() async {
-        keychainAvailability = await Task.detached { KeychainStore.checkAvailability() }.value
+        keychainAvailability = await keyStateProvider()
+    }
+
+    /// Loads the API key into `translator`/`suggester` and warms both translation paths, without
+    /// starting audio capture, clearing the transcript, or touching the listening lifecycle.
+    /// Start and Paste share it, and a second caller awaits the one run in flight, so pasting
+    /// twice never races the preparation or repeats the warm-up.
+    @discardableResult
+    private func prepareServices() async -> Bool {
+        if servicesReady { return true }
+        if let preparation { return await preparation.value }
+        let task = Task { [weak self] () -> Bool in
+            guard let self else { return false }
+            if let servicePreparer = self.servicePreparer {
+                await servicePreparer()
+            } else {
+                await self.translator.prepare()
+                await self.suggester.prepare()
+            }
+            return true
+        }
+        preparation = task
+        let ready = await task.value
+        preparation = nil
+        servicesReady = ready
+        return ready
     }
 
     /// One-time interactive re-authorization for an existing stored key whose ACL the current

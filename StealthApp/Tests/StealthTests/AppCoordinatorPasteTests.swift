@@ -1,0 +1,164 @@
+import XCTest
+@testable import Stealth
+
+/// Paste must work from a cold launch — no Start, no audio capture, no permission prompt — and its
+/// history must stay recoverable. The coordinator's seams supply the Keychain answer, a stand-in for
+/// the service warm-up (never run for real here), and the history directory. Nothing here touches
+/// the user's Keychain, the network, or an audio device: with the warm-up stubbed out the real
+/// `Translator`/`ReplySuggester` hold no API key, so they fail locally instead of calling OpenAI.
+@MainActor
+final class AppCoordinatorPasteTests: XCTestCase {
+    /// Counts how often a seam was called, so "prepared once" is observable.
+    private final class Counter { var count = 0 }
+
+    private let question = "Tell me about your UAT work at Culligan."
+    private let followUp = "What was the result of that?"
+
+    private func tempDir() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("paste-history-\(UUID().uuidString)")
+    }
+
+    private func makeCoordinator(
+        directory: URL,
+        key: KeychainAvailability = .available,
+        keyChecks: Counter? = nil,
+        preparations: Counter? = nil
+    ) -> AppCoordinator {
+        AppCoordinator(
+            history: HistoryLog(directory: directory),
+            keyStateProvider: {
+                keyChecks?.count += 1
+                return key
+            },
+            servicePreparer: { preparations?.count += 1 }
+        )
+    }
+
+    private func historyFiles(in directory: URL) throws -> [URL] {
+        try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    private func events(in file: URL) throws -> [[String: Any]] {
+        try String(contentsOf: file, encoding: .utf8)
+            .split(separator: "\n")
+            .map { try XCTUnwrap(JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]) }
+    }
+
+    /// Translation and reply results land a moment after `submitText` returns.
+    private func waitFor(_ what: String, condition: () throws -> Bool) async throws {
+        for _ in 0..<150 {
+            if try condition() { return }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTFail("timed out waiting for \(what)")
+    }
+
+    func testPasteCommitsExactlyOneThemLineWithoutListening() async throws {
+        let coordinator = makeCoordinator(directory: tempDir())
+
+        let accepted = await coordinator.submitText(question)
+
+        XCTAssertTrue(accepted)
+        XCTAssertEqual(coordinator.transcript.lines.count, 1)
+        XCTAssertEqual(coordinator.transcript.lines.first?.speaker, .them)
+        XCTAssertEqual(coordinator.transcript.lines.first?.content, question)
+        XCTAssertFalse(coordinator.isRunning, "Paste must not change the listening lifecycle")
+        XCTAssertFalse(coordinator.systemAudio.isCapturing, "Paste must not start system-audio capture")
+        XCTAssertFalse(coordinator.mic.isCapturing, "Paste must not start the microphone")
+    }
+
+    func testBlankPasteCreatesNoLineNoHistoryAndNoKeychainProbe() async throws {
+        let directory = tempDir()
+        let keyChecks = Counter()
+        let preparations = Counter()
+        let coordinator = makeCoordinator(directory: directory, keyChecks: keyChecks, preparations: preparations)
+
+        let accepted = await coordinator.submitText("  \n\t ")
+
+        XCTAssertFalse(accepted)
+        XCTAssertTrue(coordinator.transcript.lines.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path), "no history session for blank input")
+        XCTAssertEqual(keyChecks.count, 0, "blank input must not even probe the Keychain")
+        XCTAssertEqual(preparations.count, 0)
+    }
+
+    func testPasteWithoutAKeyIsRefusedHonestlyAndLeavesNoLine() async throws {
+        let directory = tempDir()
+        let preparations = Counter()
+        let coordinator = makeCoordinator(directory: directory, key: .missing, preparations: preparations)
+
+        let accepted = await coordinator.submitText(question)
+
+        XCTAssertFalse(accepted, "the caller keeps the text when nothing was accepted")
+        XCTAssertTrue(coordinator.transcript.lines.isEmpty, "no half-processed line without a translation")
+        XCTAssertEqual(coordinator.statusMessage, KeychainAvailability.missing.userMessage)
+        XCTAssertEqual(preparations.count, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+    }
+
+    func testSecondPasteReusesThePreparedServices() async throws {
+        let directory = tempDir()
+        let preparations = Counter()
+        let coordinator = makeCoordinator(directory: directory, preparations: preparations)
+
+        _ = await coordinator.submitText(question)
+        _ = await coordinator.submitText(followUp)
+
+        XCTAssertEqual(preparations.count, 1, "a second Paste must reuse the warm-up, not repeat or race it")
+        XCTAssertEqual(coordinator.transcript.lines.map(\.content), [question, followUp])
+        XCTAssertFalse(coordinator.isRunning)
+    }
+
+    func testPasteOnlyHistoryKeepsItsLinesAndLateResultsInOnePasteSession() async throws {
+        let directory = tempDir()
+        let coordinator = makeCoordinator(directory: directory)
+
+        _ = await coordinator.submitText(question)
+        _ = await coordinator.submitText(followUp)
+        let lineIDs = coordinator.transcript.lines.map { $0.id.uuidString }
+
+        try await waitFor("both pasted lines to be translated") {
+            guard let file = try historyFiles(in: directory).first else { return false }
+            let events = try self.events(in: file)
+            return events.filter { $0["type"] as? String == "zh" }.count == lineIDs.count
+        }
+
+        let files = try historyFiles(in: directory)
+        XCTAssertEqual(files.count, 1, "one Paste session file for the run, not one file per submission")
+        let events = try events(in: files[0])
+        XCTAssertEqual(events.first?["type"] as? String, "session")
+        XCTAssertEqual(events.first?["mode"] as? String, "Paste")
+        let lines = events.filter { $0["type"] as? String == "line" }
+        XCTAssertEqual(lines.compactMap { $0["id"] as? String }, lineIDs)
+        XCTAssertEqual(lines.compactMap { $0["speaker"] as? String }, ["Them", "Them"])
+        XCTAssertEqual(lines.compactMap { $0["text"] as? String }, [question, followUp])
+        XCTAssertEqual(events.filter { $0["type"] as? String == "zh" }.compactMap { $0["id"] as? String }.sorted(),
+                       lineIDs.sorted(), "every result must carry the id of the line it belongs to")
+        // A reply either records its own outcome or is superseded by the newer pasted line; either
+        // way it must stay in this file and name one of the pasted lines.
+        for event in events where (event["type"] as? String)?.hasPrefix("reply") == true
+            || event["type"] as? String == "skip" {
+            XCTAssertTrue([question, followUp].contains(event["q"] as? String ?? ""), "\(event)")
+        }
+    }
+
+    func testPasteDuringAnOpenSessionJoinsThatSession() async throws {
+        let directory = tempDir()
+        let coordinator = makeCoordinator(directory: directory)
+        // Stands in for an open audio session: Start itself cannot run without an audio device.
+        coordinator.history.beginSession(mode: "Standard")
+
+        _ = await coordinator.submitText(question)
+
+        try await waitFor("the pasted line to be translated") {
+            guard let file = try historyFiles(in: directory).first else { return false }
+            return try self.events(in: file).contains { $0["type"] as? String == "zh" }
+        }
+        let files = try historyFiles(in: directory)
+        XCTAssertEqual(files.count, 1, "a paste while a session is open must not open a Paste session")
+        let events = try events(in: files[0])
+        XCTAssertEqual(events.first?["mode"] as? String, "Standard")
+        XCTAssertEqual(events.filter { $0["type"] as? String == "line" }.count, 1)
+    }
+}

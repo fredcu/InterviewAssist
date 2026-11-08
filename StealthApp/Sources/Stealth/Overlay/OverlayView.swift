@@ -7,6 +7,10 @@ struct OverlayView: View {
     @ObservedObject var transcript: TranscriptStore
     @ObservedObject var replies: ReplyStore
     @AppStorage(AppDelegate.showIconKey) private var showMenuBarIcon = true
+    @State private var pasted = ""
+    @State private var tab = Tab.live
+
+    private enum Tab: String, CaseIterable { case live = "Live", paste = "Paste" }
 
     init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
@@ -18,14 +22,18 @@ struct OverlayView: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             Divider().overlay(Color.white.opacity(0.12))
-            GeometryReader { geo in
-                HStack(alignment: .top, spacing: 0) {
-                    transcriptList
-                        .frame(width: geo.size.width * 0.42)
-                    Divider().overlay(Color.white.opacity(0.12))
-                    replyPane
-                        .padding(.leading, 12)
-                        .frame(maxWidth: .infinity)
+            if tab == .paste {
+                pasteBox
+            } else {
+                GeometryReader { geo in
+                    HStack(alignment: .top, spacing: 0) {
+                        transcriptList
+                            .frame(width: geo.size.width * 0.42)
+                        Divider().overlay(Color.white.opacity(0.12))
+                        replyPane
+                            .padding(.leading, 12)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
             }
         }
@@ -89,6 +97,13 @@ struct OverlayView: View {
             .disabled(coordinator.isRunning)
             .help("Standard: system audio + optional mic. Phone: mic only, for an iPhone on speakerphone.")
 
+            Picker("Tab", selection: $tab) {
+                ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 110)
+
             Spacer()
             Button {
                 showMenuBarIcon.toggle()
@@ -114,6 +129,32 @@ struct OverlayView: View {
                 .foregroundStyle(.tertiary)
         }
         .background { WindowMoveHandle() }
+    }
+
+    private func sendPasted() {
+        let text = pasted
+        // `submitText` refuses blank text and a missing API key. On refusal the box keeps its content,
+        // so nothing the user pasted is lost, and the header shows the real key/error state.
+        Task {
+            guard await coordinator.submitText(text) else { return }
+            pasted = ""
+            tab = .live // the translation and suggested reply appear there
+        }
+    }
+
+    /// Paste or type text, then Send (⌘Return): it is handled as a line from the other side.
+    private var pasteBox: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            TextEditor(text: $pasted)
+                .font(.system(size: 13))
+                .scrollContentBackground(.hidden)
+                .padding(6)
+                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            Button("Send", action: sendPasted)
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     /// Newest on top. In-progress speech (dim, English only) sits above the finished lines.
