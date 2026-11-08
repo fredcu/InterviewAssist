@@ -16,6 +16,8 @@ struct RunIdentity {
     let wrapperSha256: String
     let worktreeClean: String
     let worktreeChanges: [String]
+    /// Declared-versus-actual evidence collected from the real wrapper file and repository.
+    let runContext: RunContextEvidence
 }
 
 @MainActor
@@ -107,8 +109,10 @@ final class HarnessRunner {
             modelSkips: quality.filter { $0.terminal == .skip },
             actionVerifiedSatisfied: quality.filter(\.actionVerifiedSatisfied).count,
             actionVerifiedMissed: quality.filter(\.actionVerifiedMissed).count,
-            actionUnassessable: quality.filter(\.actionUnassessable).count,
-            actionNotSatisfied: quality.filter { !$0.actionVerifiable && !$0.actionUnassessable }.count,
+            actionUnassessableNeedsAdjudication: quality.filter(\.actionUnassessableNeedsAdjudication).count,
+            actionUnassessableRedacted: quality.filter(\.actionUnassessableRedacted).count,
+            actionUnknownExpectation: quality.filter(\.actionUnknownExpectation).count,
+            actionNotSatisfied: quality.filter(\.actionNotSatisfied).count,
             replyTextCount: quality.filter(\.hasReplyText).count,
             lengthSamples: quality.filter { $0.inR && $0.replyLength != nil }.count,
             lifecycleAssertionsPassed: lifecycle.flatMap(\.assertions).filter(\.passed).count,
@@ -142,6 +146,15 @@ final class HarnessRunner {
             fixtureData[fixture.caseId] = data
             return fixture
         }
+        // Finding 3: a frozen label outside answer/clarify/skip is a fixture defect, not an observed
+        // output. Stop before running instead of reporting it as "no usable output".
+        for fixture in fixtures {
+            let action = fixture.labels.expectedAction
+            guard FrozenLabels.isKnownExpectedAction(action) else {
+                throw HarnessError.fatal("fixture \(fixture.caseId) has an unknown frozen expected action '\(action)'; allowed values are \(FrozenLabels.knownExpectedActions.sorted().joined(separator: ", "))")
+            }
+        }
+
         let quality = fixtures.filter(\.isQuality).count
         let lifecycle = fixtures.count - quality
         guard quality == 5, lifecycle == 2 else {
@@ -262,9 +275,15 @@ final class HarnessRunner {
     /// Evidence binding (review finding 4).
     private func runContextChecks() -> [String: Bool] {
         [
-            "git_head_recorded": identity.gitHead != "unknown" && identity.gitHead.count == 40,
-            "wrapper_hash_recorded": identity.wrapperSha256.count == 64,
-            "worktree_state_recorded": identity.worktreeClean == "yes" || identity.worktreeClean == "no",
+            // Review finding 1: the values must match what the harness measured, not just look right.
+            "declared_matches_actual": identity.runContext.matches,
+            "wrapper_hash_matches_wrapper_file":
+                identity.runContext.declaredWrapperSha256 == identity.runContext.actualWrapperSha256,
+            "git_head_matches_repository":
+                identity.runContext.declaredGitHead == identity.runContext.actualGitHead,
+            "worktree_state_matches_repository":
+                identity.runContext.declaredWorktreeClean == identity.runContext.actualWorktreeClean,
+            "git_probe_succeeded": identity.runContext.gitProbeError == nil,
         ]
     }
 

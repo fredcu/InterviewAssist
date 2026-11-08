@@ -339,6 +339,21 @@ enum PrivacyScanner {
     }
 }
 
+// MARK: - Frozen label vocabulary
+
+/// The only action labels the plan defines (`answer` / `clarify` / `skip`).
+///
+/// Review finding 3: `expectedAction` used to be an unchecked string, so an unexpected value silently
+/// became "no usable output". It is now validated before the run, and the same vocabulary is used by
+/// the self-check.
+enum FrozenLabels {
+    static let knownExpectedActions: Set<String> = ["answer", "clarify", "skip"]
+
+    static func isKnownExpectedAction(_ action: String) -> Bool {
+        knownExpectedActions.contains(action)
+    }
+}
+
 // MARK: - Persistence gate
 
 /// Fail-closed gate for text that is about to be written (review finding 2).

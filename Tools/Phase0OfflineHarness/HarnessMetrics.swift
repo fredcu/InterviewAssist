@@ -15,7 +15,9 @@ struct Metrics {
     let modelSkips: [CaseResult]
     let actionVerifiedSatisfied: Int
     let actionVerifiedMissed: Int
-    let actionUnassessable: Int
+    let actionUnassessableNeedsAdjudication: Int
+    let actionUnassessableRedacted: Int
+    let actionUnknownExpectation: Int
     let actionNotSatisfied: Int
     let replyTextCount: Int
     let lengthSamples: Int
@@ -57,10 +59,12 @@ struct Metrics {
             "action_verification": [
                 "verified_satisfied": actionVerifiedSatisfied,
                 "verified_missed": actionVerifiedMissed,
-                "unassessable_without_adjudication": actionUnassessable,
+                "unassessable_without_adjudication": actionUnassessableNeedsAdjudication,
+                "unassessable_redacted": actionUnassessableRedacted,
+                "unknown_expected_action": actionUnknownExpectation,
                 "not_satisfied_no_usable_output": actionNotSatisfied,
                 "denominator": n,
-                "note": "分母始终为 N；只有可机械核验的单位进入 verified_*。预期 answer／clarify 且产生了 reply 文本的单位需内容裁定，列入 unassessable_without_adjudication，不计入完成分子。",
+                "note": "分母始终为 N；只有可机械核验的单位进入 verified_*。预期 answer／clarify 且产生了 reply 文本的单位需内容裁定（unassessable_without_adjudication）；需脱敏的输出动作未知（unassessable_redacted）；冻结标签不在 answer／clarify／skip 内的单列为 unknown_expected_action。三类都不计成功，也不并入已观察失败。",
             ],
             "reply_presence": [
                 "numerator": replyTextCount,

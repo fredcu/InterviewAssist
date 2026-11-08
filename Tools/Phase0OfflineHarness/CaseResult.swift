@@ -59,6 +59,12 @@ struct CaseResult {
     /// The rule itself, as a pure function so the self-check can prove that a simulated reply is
     /// never reported as action completion (review finding 3).
     static func verdict(expected: String, terminal: TerminalState, cardsPreserved: Bool) -> String {
+        // Plan line 74: an output that needs redaction has an *unknown* action verdict, is not a
+        // success and is not an observed failure either. It is therefore decided before the
+        // expectation, so neither branch can fold it into not-satisfied.
+        if terminal == .redacted {
+            return "unassessable-redacted (content withheld; action unknown, neither success nor observed failure)"
+        }
         switch expected {
         case "answer", "clarify":
             switch terminal {
@@ -85,14 +91,20 @@ struct CaseResult {
                 return "not-satisfied (no usable output: \(terminal.rawValue))"
             }
         default:
-            return "unknown-expectation"
+            return "unknown-expectation (frozen label is not answer/clarify/skip; reported separately, never as an observed output)"
         }
     }
 
     var actionVerifiable: Bool { actionVerdict.hasPrefix("verified-") }
     var actionVerifiedSatisfied: Bool { actionVerdict.hasPrefix("verified-satisfied") }
     var actionVerifiedMissed: Bool { actionVerdict.hasPrefix("verified-missed") }
-    var actionUnassessable: Bool { actionVerdict.hasPrefix("unassessable") }
+    /// `unassessable-without-adjudication` only; a redacted output is counted in its own bucket.
+    var actionUnassessableNeedsAdjudication: Bool { actionVerdict.hasPrefix("unassessable-without-adjudication") }
+    var actionUnassessableRedacted: Bool { actionVerdict.hasPrefix("unassessable-redacted") }
+    var actionUnknownExpectation: Bool { actionVerdict.hasPrefix("unknown-expectation") }
+    var actionNotSatisfied: Bool { actionVerdict.hasPrefix("not-satisfied") }
+    /// True for every bucket that is not a mechanically verified outcome.
+    var actionUnassessable: Bool { actionUnassessableNeedsAdjudication || actionUnassessableRedacted }
     /// Descriptive only: a reply text was produced. Says nothing about answering the question.
     var hasReplyText: Bool { terminal == .reply && replyText != nil }
 

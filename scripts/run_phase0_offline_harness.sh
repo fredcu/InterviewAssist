@@ -48,6 +48,26 @@ command -v sandbox-exec >/dev/null || fail "sandbox-exec not found"
 GIT_BRANCH="$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD)"
 GIT_HEAD="$(git -C "$REPO_ROOT" rev-parse HEAD)"
 SWIFT_VERSION="$(swiftc --version 2>&1 | head -2 | tr '\n' ' ')"
+
+# Run-context metadata (review finding 1). These were referenced but never assigned, so `set -u`
+# aborted a normal invocation at the first log line. They are now collected from the real wrapper
+# file and the real worktree, and the harness re-derives both values itself and refuses to run
+# unless its own measurement matches.
+WRAPPER_PATH="scripts/run_phase0_offline_harness.sh"
+WRAPPER_SHA256="$(shasum -a 256 "$REPO_ROOT/$WRAPPER_PATH" | awk '{print $1}')"
+WORKTREE_PORCELAIN="$(git -C "$REPO_ROOT" status --porcelain=v1)"
+if [[ -z "$WORKTREE_PORCELAIN" ]]; then
+  WORKTREE_CLEAN="yes"
+  WORKTREE_CHANGES="none"
+else
+  WORKTREE_CLEAN="no"
+  WORKTREE_CHANGES="$(printf '%s\n' "$WORKTREE_PORCELAIN" | awk '{print $NF}' | paste -sd, -)"
+fi
+
+[[ -n "$GIT_HEAD" ]] || fail "could not read HEAD from $REPO_ROOT"
+[[ -n "$WRAPPER_SHA256" ]] || fail "could not hash the wrapper script"
+[[ -n "$WORKTREE_CLEAN" ]] || fail "could not read the worktree state"
+
 RUN_ID="${1:-Phase0-$(TZ=Australia/Sydney date '+%Y%m%d-%H%M%S')}"
 
 log "repo        : $REPO_ROOT"

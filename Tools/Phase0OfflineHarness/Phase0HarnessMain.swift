@@ -44,18 +44,61 @@ struct Phase0HarnessMain {
             return failed.isEmpty ? 0 : 1
         }
 
+        // Evidence probe only: collects the run context and compares it with what the wrapper
+        // declared. Writes nothing and creates no run directory.
+        if options.probeContext {
+            let evidence = RunContextProbe.collect(
+                repoRoot: options.repoRoot,
+                wrapperPath: options.wrapperPath,
+                declared: RunContextProbe.Declared(
+                    wrapperSha256: options.wrapperSha256,
+                    gitHead: options.gitHead,
+                    worktreeClean: options.worktreeClean,
+                    worktreeChanges: options.worktreeChanges))
+            print("PROBE declared_wrapper_sha256=\(evidence.declaredWrapperSha256)")
+            print("PROBE actual_wrapper_sha256=\(evidence.actualWrapperSha256 ?? "unavailable")")
+            print("PROBE declared_git_head=\(evidence.declaredGitHead)")
+            print("PROBE actual_git_head=\(evidence.actualGitHead ?? "unavailable")")
+            print("PROBE declared_worktree_clean=\(evidence.declaredWorktreeClean)")
+            print("PROBE actual_worktree_clean=\(evidence.actualWorktreeClean ?? "unavailable")")
+            print("PROBE actual_worktree_changes=\(evidence.actualWorktreeChanges.joined(separator: ","))")
+            if let error = evidence.gitProbeError { print("PROBE git_error=\(error)") }
+            print("PROBE_MATCH=\(evidence.matches)")
+            print("PHASE0_PROBE_WROTE_NOTHING=true")
+            return evidence.matches ? 0 : 1
+        }
+
+        // Review finding 1: collect the wrapper hash and worktree state from the real file and the
+        // real repository, then require them to match what the wrapper declared. A mismatch, or a
+        // failed probe, stops the run before the run directory or any file is created.
+        let evidence = RunContextProbe.collect(
+            repoRoot: options.repoRoot,
+            wrapperPath: options.wrapperPath,
+            declared: RunContextProbe.Declared(
+                wrapperSha256: options.wrapperSha256,
+                gitHead: options.gitHead,
+                worktreeClean: options.worktreeClean,
+                worktreeChanges: options.worktreeChanges))
+        guard evidence.matches else {
+            throw HarnessError.fatal("""
+                run context does not match its declared values, so no run was started:
+                  wrapper  declared=\(evidence.declaredWrapperSha256) actual=\(evidence.actualWrapperSha256 ?? "unavailable")                  git head declared=\(evidence.declaredGitHead) actual=\(evidence.actualGitHead ?? "unavailable")                  worktree declared=\(evidence.declaredWorktreeClean) actual=\(evidence.actualWorktreeClean ?? "unavailable")                \(evidence.gitProbeError ?? "")
+                """)
+        }
+
         let identity = RunIdentity(
             runId: options.runId,
-            gitHead: options.gitHead,
+            gitHead: evidence.actualGitHead ?? options.gitHead,
             gitBranch: options.gitBranch,
             swiftVersion: options.swiftVersion,
             macOSVersion: ProcessInfo.processInfo.operatingSystemVersionString,
             hostName: ProcessInfo.processInfo.hostName,
             repoRoot: options.repoRoot,
             wrapperPath: options.wrapperPath,
-            wrapperSha256: options.wrapperSha256,
-            worktreeClean: options.worktreeClean,
-            worktreeChanges: options.worktreeChanges)
+            wrapperSha256: evidence.actualWrapperSha256 ?? "",
+            worktreeClean: evidence.actualWorktreeClean ?? "unknown",
+            worktreeChanges: evidence.actualWorktreeChanges,
+            runContext: evidence)
 
         let store = try SecureStore.prepare(rootPath: options.root, runId: options.runId)
         let runner = HarnessRunner(identity: identity, store: store, fixturesDir: options.fixtures)
@@ -84,6 +127,7 @@ private struct Options {
     let worktreeClean: String
     let worktreeChanges: [String]
     let selfCheck: Bool
+    let probeContext: Bool
 
     init(arguments: [String]) throws {
         var values: [String: String] = [:]
@@ -104,6 +148,7 @@ private struct Options {
         }
         if values["--self-check"] == "true" {
             selfCheck = true
+            probeContext = false
             root = SecureStore.approvedRoot
             fixtures = URL(fileURLWithPath: values["--fixtures"] ?? ".")
             repoRoot = values["--repo-root"] ?? "."
@@ -117,7 +162,26 @@ private struct Options {
             worktreeChanges = []
             return
         }
+
+        // Evidence probe: needs the same declarations as a real run, but writes nothing.
+        if values["--probe-context"] == "true" {
+            selfCheck = false
+            probeContext = true
+            root = SecureStore.approvedRoot
+            fixtures = URL(fileURLWithPath: values["--fixtures"] ?? ".")
+            repoRoot = values["--repo-root"] ?? "."
+            runId = "probe"
+            gitHead = values["--git-head"] ?? ""
+            gitBranch = values["--git-branch"] ?? ""
+            swiftVersion = values["--swift-version"] ?? "unknown"
+            wrapperPath = values["--wrapper-path"] ?? ""
+            wrapperSha256 = values["--wrapper-sha256"] ?? ""
+            worktreeClean = values["--worktree-clean"] ?? ""
+            worktreeChanges = []
+            return
+        }
         selfCheck = false
+        probeContext = false
         guard let root = values["--root"] else {
             throw HarnessError.fatal("--root is required (must be \(SecureStore.approvedRoot))")
         }

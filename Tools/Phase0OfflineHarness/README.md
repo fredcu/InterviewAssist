@@ -24,6 +24,16 @@ swiftc -swift-version 5 -O -o /tmp/phase0-harness \
 /tmp/phase0-harness --self-check     # path traversal, privacy gate, action verdicts
 ```
 
+Run-context probe — collects the real wrapper hash and worktree state and checks them against what
+a wrapper declared. Writes nothing and creates no run directory:
+
+```bash
+/tmp/phase0-harness --probe-context --repo-root "$PWD" \
+  --wrapper-path scripts/run_phase0_offline_harness.sh \
+  --wrapper-sha256 "$(shasum -a 256 scripts/run_phase0_offline_harness.sh | awk '{print $1}')" \
+  --git-head "$(git rev-parse HEAD)" --worktree-clean "$(test -z "$(git status --porcelain=v1)" && echo yes || echo no)"
+```
+
 The script compiles with `swiftc` (no Xcode project needed), runs the binary under
 `sandbox-exec`, then verifies permissions, the file allow-list and the app log/history, and appends
 that evidence to `report.md`.
@@ -41,9 +51,10 @@ Every write goes through `PathSafety`: the run id must be one safe component, a 
 have 1–3 components with no `.`/`..`/empty part and an allow-listed top level, and the resolved path
 must stay inside the run directory. A rejection is fatal; nothing is written.
 
-Each run also records the wrapper script's SHA-256 and the worktree state at run time
-(`run_context`, `sources.wrapper`), so the evidence is bound to the script and commit that produced
-it rather than to an earlier head.
+Each run records the wrapper script's SHA-256 and the worktree state at run time (`run_context`,
+`sources.wrapper`). The harness does not trust the declared values: it re-hashes the wrapper file and
+runs `git rev-parse HEAD` / `git status --porcelain=v1` (with `--no-optional-locks`, so nothing is
+written) and stops before creating a run directory if any declared value differs or the probe fails.
 
 ## What is reused from production
 
@@ -87,6 +98,13 @@ SKIP expectation with the previous card kept or lost). An `answer`/`clarify` exp
 reply text is `unassessable-without-adjudication`, because "answered the last question and covered
 the required points" needs a reviewer. `reply_presence` is reported separately and describes only
 that a reply text exists.
+
+Two more buckets stay out of every success or observed-failure count:
+
+- `unassessable-redacted` — the output needed redaction, so the action is *unknown* (plan line 74),
+  not a failure and not a success;
+- `unknown-expected-action` — the frozen label is not `answer`/`clarify`/`skip`; a real run refuses
+  to start on such a fixture instead of reporting it as "no usable output".
 
 Every fixture JSON and every response body (including the body behind a SKIP) is scanned before it
 is written; a finding blocks the write and the unit becomes `redacted` with no text persisted.

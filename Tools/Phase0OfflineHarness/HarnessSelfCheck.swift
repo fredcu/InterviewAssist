@@ -12,6 +12,9 @@ enum HarnessSelfCheck {
         for (name, value) in privacyMaterialCoverage() { results[name] = value }
         for (name, value) in responseGate() { results[name] = value }
         for (name, value) in actionVerdicts() { results[name] = value }
+        for (name, value) in actionBuckets() { results[name] = value }
+        for (name, value) in runContext() { results[name] = value }
+        for (name, value) in frozenLabels() { results[name] = value }
         return results
     }
 
@@ -129,6 +132,76 @@ extension HarnessSelfCheck {
                 verdict("skip", .reply).hasPrefix("verified-missed"),
             "no_verdict_starts_with_satisfied_without_verified_prefix":
                 !verdict("answer", .reply).hasPrefix("satisfied"),
+        ]
+    }
+
+    /// Review findings 2 and 3: a redacted output and an unknown frozen label must not be counted as
+    /// observed "no usable output", and the buckets must stay disjoint.
+    static func actionBuckets() -> [String: Bool] {
+        let redactedAnswer = CaseResult.verdict(expected: "answer", terminal: .redacted, cardsPreserved: true)
+        let redactedSkip = CaseResult.verdict(expected: "skip", terminal: .redacted, cardsPreserved: true)
+        let unknown = CaseResult.verdict(expected: "maybe", terminal: .reply, cardsPreserved: true)
+        let failed = CaseResult.verdict(expected: "answer", terminal: .failed, cardsPreserved: true)
+        return [
+            "redacted_answer_is_unassessable_redacted": redactedAnswer.hasPrefix("unassessable-redacted"),
+            "redacted_skip_is_unassessable_redacted": redactedSkip.hasPrefix("unassessable-redacted"),
+            "redacted_is_not_not_satisfied": !redactedAnswer.hasPrefix("not-satisfied"),
+            "redacted_is_not_a_verified_success": !redactedAnswer.hasPrefix("verified-"),
+            "unknown_expectation_is_its_own_bucket": unknown.hasPrefix("unknown-expectation"),
+            "unknown_expectation_is_not_not_satisfied": !unknown.hasPrefix("not-satisfied"),
+            "failure_stays_not_satisfied": failed.hasPrefix("not-satisfied"),
+            "buckets_are_disjoint": !(redactedAnswer.hasPrefix("not-satisfied")
+                || unknown.hasPrefix("not-satisfied")
+                || failed.hasPrefix("verified-")),
+        ]
+    }
+
+    /// Review finding 1: the declared run context must equal what the harness measured, so a
+    /// fabricated 64-character hash or a faked worktree flag can never pass.
+    static func runContext() -> [String: Bool] {
+        let hash = String(repeating: "a", count: 64)
+        let head = String(repeating: "b", count: 40)
+        func matches(
+            declaredWrapper: String, actualWrapper: String?,
+            declaredHead: String = head, actualHead: String? = head,
+            declaredClean: String = "yes", actualClean: String? = "yes",
+            probeError: String? = nil
+        ) -> Bool {
+            RunContextValidation.matches(
+                declaredWrapperSha256: declaredWrapper,
+                actualWrapperSha256: actualWrapper,
+                declaredGitHead: declaredHead,
+                actualGitHead: actualHead,
+                declaredWorktreeClean: declaredClean,
+                actualWorktreeClean: actualClean,
+                gitProbeError: probeError)
+        }
+        return [
+            "accepts_matching_context": matches(declaredWrapper: hash, actualWrapper: hash),
+            "rejects_fabricated_wrapper_hash":
+                !matches(declaredWrapper: hash, actualWrapper: String(repeating: "c", count: 64)),
+            "rejects_wrapper_hash_when_file_missing":
+                !matches(declaredWrapper: hash, actualWrapper: nil),
+            "rejects_stale_git_head":
+                !matches(declaredWrapper: hash, actualWrapper: hash,
+                         actualHead: String(repeating: "d", count: 40)),
+            "rejects_faked_worktree_flag":
+                !matches(declaredWrapper: hash, actualWrapper: hash, actualClean: "no"),
+            "rejects_failed_git_probe":
+                !matches(declaredWrapper: hash, actualWrapper: hash, probeError: "git missing"),
+            "rejects_empty_declarations": !matches(declaredWrapper: "", actualWrapper: ""),
+        ]
+    }
+
+    /// Review finding 3: only answer/clarify/skip are valid frozen labels.
+    static func frozenLabels() -> [String: Bool] {
+        [
+            "accepts_plan_labels": FrozenLabels.isKnownExpectedAction("answer")
+                && FrozenLabels.isKnownExpectedAction("clarify")
+                && FrozenLabels.isKnownExpectedAction("skip"),
+            "rejects_other_labels": !FrozenLabels.isKnownExpectedAction("maybe")
+                && !FrozenLabels.isKnownExpectedAction("")
+                && !FrozenLabels.isKnownExpectedAction("Answer"),
         ]
     }
 

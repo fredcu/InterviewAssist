@@ -23,13 +23,7 @@ struct ManifestBuilder {
         out["finished_at_sydney"] = SydneyTime.stamp(finishedAt)
         out["timezone"] = "Australia/Sydney"
         out["git"] = ["branch": identity.gitBranch, "head": identity.gitHead]
-        out["run_context"] = [
-            "git_head_at_run": identity.gitHead,
-            "git_branch_at_run": identity.gitBranch,
-            "worktree_clean_at_run": identity.worktreeClean,
-            "worktree_changes_at_run": identity.worktreeChanges,
-            "note": "git head is the commit checked out when the run started; the wrapper hash binds the script that produced this directory (review finding 4).",
-        ]
+        out["run_context"] = identity.runContext.dictionary
         out["environment"] = [
             "swift": identity.swiftVersion,
             "macOS": identity.macOSVersion,

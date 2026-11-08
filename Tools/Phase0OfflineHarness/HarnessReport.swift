@@ -123,6 +123,7 @@ private extension ReportBuilder {
         out.append("- **沙箱**：运行命令包在 `sandbox-exec` 里，策略同时 `(deny network*)` 与拒绝读写仓库、`~/Library/Logs/Stealth`、`~/Library/Application Support/InterviewAssist`、`~/Library/Keychains`；harness 仍完整跑完，说明它没有访问这些位置。")
         out.append("- **无 App**：不加载 App bundle，不实例化 `AppCoordinator`，不调用 `start` / `submitText` / `suggest` / `prepare`。")
         out.append("- **写入**：仅运行目录；已存在的目录或文件直接报错，不覆盖；每个路径组件都做 lstat 检查，出现 symlink 立即停止。")
+        out.append("- **证据绑定（复审发现 1）**：wrapper 哈希与 Git 工作区状态由 harness 自己重新采集后与声明值比对：wrapper 声明 `\(String(identity.runContext.declaredWrapperSha256.prefix(16)))`／实测 `\(String((identity.runContext.actualWrapperSha256 ?? "unavailable").prefix(16)))`；HEAD 声明 `\(identity.runContext.declaredGitHead)`／实测 `\(identity.runContext.actualGitHead ?? "unavailable")`；worktree 声明 `\(identity.runContext.declaredWorktreeClean)`／实测 `\(identity.runContext.actualWorktreeClean ?? "unavailable")`；结论 `\(identity.runContext.matches ? "一致" : "**不一致**")`。不一致会在写入任何文件前终止运行。")
         out.append("- **运行前后外部核对**：`scripts/run_phase0_offline_harness.sh` 在运行前后记录 `stealth.log` 的大小／mtime／inode、`history/` 文件数、以及运行目录权限与文件白名单，结果追加在本报告末尾。")
         out.append("")
         return out
@@ -184,8 +185,10 @@ private extension ReportBuilder {
             out.append("| `\(result.fixture.caseId)` | \(result.fixture.labels.expectedAction) | \(result.observedAction) | \(result.actionVerdict) |")
         }
         out.append("")
-        out.append("- **动作核验（分母始终为 N=\(metrics.n)）**：verified-satisfied **\(metrics.actionVerifiedSatisfied)/\(metrics.n)**、verified-missed **\(metrics.actionVerifiedMissed)/\(metrics.n)**、unassessable-without-adjudication **\(metrics.actionUnassessable)/\(metrics.n)**、无可用输出 **\(metrics.actionNotSatisfied)/\(metrics.n)**。")
+        out.append("- **动作核验（分母始终为 N=\(metrics.n)）**：verified-satisfied **\(metrics.actionVerifiedSatisfied)/\(metrics.n)**、verified-missed **\(metrics.actionVerifiedMissed)/\(metrics.n)**、unassessable-without-adjudication **\(metrics.actionUnassessableNeedsAdjudication)/\(metrics.n)**、unassessable-redacted **\(metrics.actionUnassessableRedacted)/\(metrics.n)**、unknown-expected-action **\(metrics.actionUnknownExpectation)/\(metrics.n)**、无可用输出 **\(metrics.actionNotSatisfied)/\(metrics.n)**。")
         out.append("- **不把模拟文本计作动作完成**：预期为 answer／clarify 且只产生 reply 文本的单位一律列为 unassessable，因为“答对最后问题并覆盖必需点”只能由内容裁定；本报告不给出动作完成率分子含这些单位的结果。")
+        out.append("- **需脱敏的输出记为动作未知**（规程第 74 行）：`unassessable-redacted` 单独计数，既不计成功，也不并入“无可用输出”或已观察失败。")
+        out.append("- **未知预期动作单列**：冻结标签不在 `answer`／`clarify`／`skip` 内的单位报告为 `unknown-expected-action`，且在运行前就会被拒绝（fixture 缺陷，不会进入运行结果）。")
         out.append("- reply 存在性（纯描述，不是动作完成）：**\(metrics.replyTextCount)/\(metrics.n)**。")
         out.append("- 短句过滤漏答率（只衡量长度过滤造成的已观察漏答）：**\(metrics.shortLineMisses.count)/\(metrics.shortLineMisses.count + (metrics.shortLineDenominator.count - metrics.shortLineMisses.count))**；冻结分母 \(metrics.shortLineDenominator.map { "`\($0.fixture.caseId)`" }.joined(separator: "、"))；其中 missing=\(metrics.shortLineMissing.filter { $0.terminal == .missing }.count)、not-run=\(metrics.shortLineMissing.filter { $0.terminal == .notRun }.count)。该漏答数 / N = \(metrics.shortLineMisses.count)/\(metrics.n)。")
         out.append("- 错误跳过（预期 answer／clarify 却 SKIP）：**\(metrics.wrongSkips.count)/\(metrics.expectedAnswerUnits.count)**；模型 SKIP 总数 \(metrics.modelSkips.count)/\(metrics.n)。")
