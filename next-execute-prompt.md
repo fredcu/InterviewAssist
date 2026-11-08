@@ -1,26 +1,42 @@
-# Task：实施经批准的 Phase 0 离线回放 runner
+# Task：独立只读复审 Phase 0 离线回放 runner
 
 ## 角色、状态与依据
 
-- 角色：外部实现模型；状态：负责人已批准本 Handoff 中的范围。本地 Codex 会话只维护 Handoff 与后续独立复审，不实现代码。
-- 分支：`main`；起始提交：`0e7d1260256fed2bf1fdbc3fa93c2fc14493ada2`；方案 `docs/CONVERSATION_FIRST_PHASE0_PLAN.md` 已独立复审 PASS。
-- 本次明确批准：仅合成资料的离线 runner；存储根目录 `/Users/fredcu/InterviewAssist-Evaluation/phase0/<run-id>/`，仅负责人本地访问、不云同步，目录／文件权限 0700／0600，30 天或负责人结束决策／取消时较早删除，由负责人负责删除。
-- fixture 批次：5 个质量案例（资料支持的事实回答、假设题、短句预期回答、短句预期 SKIP、资料不足时的桥接）加 2 个生命周期案例（取消后的迟到响应、失败／不可解析响应）；每例一次，输出使用固定模拟响应。
+- 角色：全新独立审阅会话；状态：实现已提交并完成一次本地自检，等待只读复审。实现与复审必须分开，作者不得自审。
+- 分支 `main`；实现提交 `09264f64901bddb0555f6ce9cbc2ea28c81dcf72`（父提交 `97caa10`）；规程 `docs/CONVERSATION_FIRST_PHASE0_PLAN.md` 已独立复审 PASS 且负责人已批准本轮范围。
+- **复审 PASS 之前不得进入真实 API／模型基线**；具体调用仍需负责人单独批准。
 
-## 允许范围
+## 实现范围（仅本提交）
 
-- 先读 `AGENTS.md`、本 Handoff、Phase 0 规程和真实调用路径；核对 `main`、HEAD、远端及工作区。
-- 实现最小本地 runner，复用合适的无副作用过滤／上下文整理／解析逻辑；严格维持质量单位 `N=5`、生命周期集合 `L=2` 和方案已定义的互斥终态、分母及报告字段。
-- 创建批准目录和 run-id 子目录；只写合成 manifest／fixture／模拟请求响应／评分／报告。创建前检查路径组件不是 symlink；设目录 0700、文件 0600；不放入 Git、聊天或云同步位置。
-- 可以运行该 runner 对这 7 个固定 fixture 做一次本地无网络自检；仅模拟 transport，不真实等待、不生成真实模型输出。若无法证明网络关闭或权限正确，停止并报告，不尝试真实请求。
-- 完成代码后更新本 Handoff 至独立复审任务；作者不得自审。提交并推送前先确认 live `origin/main` 仍是快进祖先。
+- `Tools/Phase0OfflineHarness/`：离线 runner（Swift，`swiftc` 直接编译，不依赖 Xcode 工程）、7 个合成 fixture、README。
+  - 复用生产逻辑：`Config`、`ReplySuggester`（`isLongEnough`／`isChinese`／`transcriptPrompt`／`parse`）、`TranscriptStore.commit`、`ReplyStore.add`，均原文件编译。
+  - `OpenAIChat`、`DebugLog`、`KeychainStore` 只以 `fatalError` 替身存在；`AppCoordinator.updateReply` 与 `ReplySuggester.suggest` 的编排在 `CaseRun.swift` 逐条镜像并标注生产行号。
+- `scripts/run_phase0_offline_harness.sh`：编译 → `sandbox-exec`（`deny network*`，并拒绝读写仓库、App 日志、App 数据、Keychains）→ 校验权限／白名单／symlink／日志与历史未变 → 把核对结果追加进报告。构建产物落在 `mktemp` 目录并于退出时清理，运行数据不删除。
+- 未改动任何生产源码、提示词或实时回答路径。
 
-## 明确排除与停止条件
+## 已核验证据（负责人本地，一次性运行）
 
-- 不联网，不调用模型／API，不读取真实 Profile、个人历史、Keychain 或生产日志，不启动生产 App，不改变 `ReplySuggester`、提示词或实时回答。
-- 不生成额外样本或重复次数，不扩展 fixture 范围，不导入真实或已脱敏的个人材料；不删除或清理批准目录外的数据。
-- 仅报告离线 harness 能验证的上下文整理、终态／计数／评分报告；不得据此声称真实模型回答质量、风格效果、API 延迟或费用已验证。
-- 若现有代码无法在无生产数据、无网络的条件下复用目标逻辑，停止并报告差距；不得改生产边界强行适配。
-- 最终报告用简洁中文，最后可见行必须为 `完成时间：HH:MM`，报告前即时读取 `Australia/Sydney` 系统时间。
+- 运行目录：`/Users/fredcu/InterviewAssist-Evaluation/phase0/Phase0-20261108-231622/`（不在 Git、不在本仓库）。目录 0700、文件 0600、无 symlink、仅白名单 6 项。
+- `N=5`，`5 = filtered 2 + not-run 0 + missing 0 + cancelled 0 + failed 0 + redacted 0 + skip 0 + reply 3`，对账一致；`R=3`；`F=C=S=0` 且 `fact/style_unjudgeable = 3/R`；动作完成率 4/5；短句过滤漏答 1/1（漏答数/N = 1/5）。
+- 生命周期 `L=2`，断言 12/12（取消后迟到响应的附加事件；不可解析与 HTTP 500 两类失败、无重试、无卡片变更）。
+- 无网络：harness 源码网络调用 0 处；编译集合中唯一 `URLSession` 是 `ReplySuggester.swift:16` 的 stored property，且从不实例化 `ReplySuggester`；运行在 `(deny network*)` 下完成。
+- 隔离：`stealth.log` 与 `history/` 文件数在运行前后未变（当时生产 App 正在运行，沙箱已拒绝对该路径的写入，报告如实标注）。
+- 报告自身已披露：固定模拟响应 + 同一次会话编写标签 ⇒ 动作匹配是构造性结果；无评审、无真实延迟、无费用数据。
 
-下一步：当本 Handoff 已推送时，由外部实现模型按批准范围实施；实现提交可见后，再交全新独立审阅会话只读复审代码、固定合成资料与无网络证据，审阅 PASS 前不得进入真实 API／模型基线。
+## 复审要求（只读）
+
+- 不修改代码、fixture 或运行数据；发现问题写进复审结论，由下一轮实现处理，不得先修后宣布 PASS。
+- 逐项核对：与规程的范围／排除项是否一致；终态互斥、分母与对账公式；是否在任何地方把模拟响应当作模型质量证据；隐私检查与写入隔离是否可核验；fixture 是否确为合成且标签先于输出冻结；脚本的检查是否可能被平凡通过或自证；`manifest.json`／`report.md` 字段是否覆盖规程要求的报告项；报告声明的覆盖范围是否夸大（第 2.1 节已列未覆盖分支）。
+- 输出：PASS 或 FAIL，附逐条发现（`文件:行`）与是否要求新 revision。
+
+## 停止条件
+
+- 不联网、不调用模型／API、不读真实 Profile／历史／Keychain、不启动生产 App、不改生产代码、不新增 fixture 或重复次数、不删除批准目录外的数据。
+- 若发现范围越界、隐私或隔离证据不成立、或报告字段与规程不符，直接判 FAIL 并停止，不尝试就地修补。
+
+## 完成标准与下一步
+
+- 复审 PASS 后，才由负责人另行批准具体 API／模型调用（fixture 哈希、模型、项目／凭据、次数／费用上限、存储与保留）；基线完成仅产生报告与门槛建议，不自动进入 Phase 1／2 或现场验收。
+- 所有最终报告最后可见行必须为 `完成时间：HH:MM`，发送前即时读取 `Australia/Sydney` 时间。
+
+下一步：由全新独立审阅会话在本提交可见后只读复审 `Tools/Phase0OfflineHarness/`、`scripts/run_phase0_offline_harness.sh` 与一次运行的 `report.md`／`manifest.json`；复审 PASS 前不得进入真实 API／模型基线，真实调用仍须负责人单独批准。
