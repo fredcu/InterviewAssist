@@ -1,27 +1,59 @@
-# Task：修复 Phase 0 UTF-8 自检的假阳性
+# Task：Round 7 独立复审 —— Phase 0 UTF-8 自检修复
 
 ## 角色、状态与依据
 
-- 角色：实现／修复；Round 6 独立复审结论：FAIL。当前主线为 `e416598c466da07bc8ee600540cc30d6294a1e2b`，只比被审代码 `88c97ecf627b08a2f70f5b0662d806db8656a20a` 多本 handoff 文档更新；工作区干净，复审时 live `origin/main` 与 `e416598` 一致。
-- 下一会话从最新已推送的 `main` 开始；改动范围限于 `Tools/Phase0OfflineHarness/HarnessSelfCheck.swift` 的无效 UTF-8 自检。
+- 角色：只读独立复审（全新会话，不得是本次修复作者；作者不得自审）。状态：待复审。
+- 复审对象：`main` 上的 `2001c214efd6bef4a5500ab2967bb016fc3b266a`
+  （`fix(phase0): NUL-terminate the non-UTF-8 status self-check inputs`），已推送到 `origin/main`；预期工作区干净。
+- 被审改动只有 `Tools/Phase0OfflineHarness/HarnessSelfCheck.swift:269-282`（自检代码）。
+  生产解析器 `RunContextProbe.swift`、wrapper `scripts/run_phase0_offline_harness.sh`、fixtures、README
+  在本提交中都应未被改动 —— 这是复审要确认的范围约束之一。
 
-## 复审发现
+## 需独立确认的断言
 
-- `HarnessSelfCheck.swift:271-277` 的三组无效 UTF-8 `Data` 都缺少结尾 NUL。`RunContextProbe.parseStatusEntries` 先在 `RunContextProbe.swift:193` 因缺少 NUL 拒绝输入，因此自检没有覆盖其后的严格 UTF-8 解码。
-- 证据：当前自检通过；在临时副本把严格 `String(data:encoding:)` 改成有损 `String(decoding:as:)` 后，自检仍通过。仅在临时副本给三组无效 UTF-8 输入加上末尾 `0x00` 后，严格解码版本通过，有损解码变异恰好使 `git_status_z_parser_refuses_non_utf8_path` 失败。
-- 这是假阳性测试缺口，不是生产解析器缺陷。不要改生产解析器、fixture 或运行数据。
+1. 三组无效 UTF-8 `Data` 现在都以 `0x00` 结尾，且其余条件都满足（`XY<space>` 前缀、两个状态字节在 porcelain v1
+   集合内、路径非空），因此 `parseStatusEntries` 只可能在 `RunContextProbe.swift:204` 的严格
+   `String(data:encoding:.utf8)` 处返回 nil；第 193 行的截断门与第 196-202 行的形状门都不可能先拒绝。
+2. 该自检有真实区分力：把第 204 行换成有损 `String(decoding:as:)` 后，`git_status_z_parser_refuses_non_utf8_path`
+   必须失败（Round 6 报告的假阳性必须已消失）。
+3. 注释与代码行为一致 —— 不要只信注释，要在 `/tmp` 副本里实测。
+4. 范围未扩散：除上述自检文件外，无生产代码、wrapper、fixture、运行数据改动。
 
-## 修复范围与验收
+## 复现命令（只读，不建运行目录、不写文件）
 
-- 只给三组无效 UTF-8 Git 状态记录补上终止字节 `0x00`，让每个输入都符合其余解析条件，确保失败来自严格 UTF-8 解码。
-- 编译离线 harness 并运行 `--self-check`，全部 70 项通过；在 `/tmp` 副本把严格解码变成有损解码，该项自检必须失败。
-- 运行 wrapper `--self-check`，15 项通过；运行 `bash -n scripts/run_phase0_offline_harness.sh` 和 `git diff --check`。
+```bash
+swiftc -swift-version 5 -O -o /tmp/phase0-review \
+  StealthApp/Sources/Stealth/Support/Config.swift \
+  StealthApp/Sources/Stealth/Translation/ReplySuggester.swift \
+  StealthApp/Sources/Stealth/Stores/TranscriptStore.swift \
+  StealthApp/Sources/Stealth/Stores/ReplyStore.swift \
+  Tools/Phase0OfflineHarness/*.swift
+/tmp/phase0-review --self-check                          # 期望 70 PASS / 0 FAIL，PHASE0_SELF_CHECK=PASS
+bash scripts/run_phase0_offline_harness.sh --self-check   # 期望 15 PASS，WRAPPER_SELF_CHECK=PASS
+bash -n scripts/run_phase0_offline_harness.sh             # 期望 exit 0
+git diff --check                                          # 期望无输出
+```
+
+变异验证只在 `/tmp` 副本内进行，禁止在仓库工作树内改代码。
+
+## 实现侧已提交的证据（需独立复核，不作为结论）
+
+- harness `--self-check`：70 PASS / 0 FAIL。
+- 修复后有损解码变异：69 PASS / 1 FAIL，唯一失败项就是 `git_status_z_parser_refuses_non_utf8_path`。
+- 对照：用修复前版本的自检 + 有损解码构建，仍 70 PASS / 0 FAIL —— 即被报告的假阳性已复现，并被本次修复关闭。
+- wrapper `--self-check` 15 PASS；`bash -n` 与 `git diff --check` 干净。
+- 未运行完整 harness、未启动 App、未读个人数据或 Keychain、未联网、未调用 API 或模型、未创建或修改运行目录。
+
+## 排除项与停止条件
+
+- 不修改任何代码；复审若发现缺口，只写结论到本 handoff 并路由，不自行修复。
 - 不运行完整 harness，不启动 App，不读个人数据／Keychain，不访问网络，不调用 API 或模型，不创建或修改运行目录。
-- 修复后提交并推送 `main`；随后由全新独立审阅会话只读复审修复提交，作者不得自审。
-
-## 停止条件
-
-- 若分支、提交或工作区不符合上述前提，或发现需要修改约定范围外代码，停止并报告，不自行扩展范围。
+- 若 `main` 已前进到 `2001c21` 之后（后续仅文档提交除外），或工作区存在非本文档改动，停止并报告，不自行修复。
 - 所有最终报告最后可见行必须为 `完成时间：HH:MM`；发送前即时读取 `Australia/Sydney` 时间。
 
-下一步：全新实现会话从最新已推送的 `main` 开始，仅修复上述自检并完成验收；修复提交推送后交全新独立审阅会话。
+## 完成标准
+
+- 逐条对齐上面 4 条断言，给出明确的 PASS 或 FAIL 结论及对应证据。
+- 把复审结论写入本 handoff，提交并推送 `main`；作者不得自审、不得自证。
+
+下一步：全新只读复审会话在确认 `main` 为 `2001c21`（或其后仅含文档提交）时开始独立复审；PASS 则把该自检修复任务标为完成并路由到 Phase 0 计划中的下一阶段工作，FAIL 则写清缺口证据并路由回修复。
