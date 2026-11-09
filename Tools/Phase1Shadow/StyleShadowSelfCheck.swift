@@ -22,7 +22,7 @@ enum StyleShadowSelfCheck {
         var alternates: [Alternate] = []
     }
 
-    /// The 27 frozen samples: 25 in-memory windows plus the 2 window-construction cases.
+    /// The 28 frozen samples: 26 in-memory windows plus the 2 window-construction cases.
     static var allSamples: [Sample] { samples + abstainAndRejectSamples }
 
     /// The two window-construction cases are not estimator inputs, so they are counted separately
@@ -30,10 +30,10 @@ enum StyleShadowSelfCheck {
     static let windowCaseCount = 2
     static var sampleTotalCount: Int { allSamples.count + windowCaseCount }
 
-    static let sampleCount = 27
-    static let checkCount = 33
+    static let sampleCount = 28
+    static let checkCount = 34
 
-    /// Ordered results: 25 sample checks, 2 window-construction checks, 6 invariant checks.
+    /// Ordered results: 26 sample checks, 2 window-construction checks, 6 invariant checks.
     static func all() -> [(name: String, pass: Bool)] {
         var results: [(name: String, pass: Bool)] = []
         for sample in allSamples {
@@ -102,7 +102,7 @@ enum StyleShadowSelfCheck {
         ShadowConditions(language: language, phone: phone)
     }
 
-    /// The 25 synthetic windows: 9 estimates, 7 abstentions and 9 invalid inputs.
+    /// The 26 synthetic windows: 10 estimates, 7 abstentions and 9 invalid inputs.
     static var samples: [Sample] {
         [
             Sample(
@@ -192,6 +192,18 @@ enum StyleShadowSelfCheck {
                 ],
                 conditions: conditions(.english),
                 expected: "estimate label=neutral sufficiency=clear cues=plain-register[T2|T3|T4]"),
+            // Follow-up review regression: a terse-and-formal line beside a standalone formal line and a
+            // standalone terse line must stay out of `style-varies-across-turns` — it supports both
+            // labels at once, so it is not evidence that the register changes between turns.
+            Sample(
+                name: "label-mixed-dual-line-not-variation",
+                window: [
+                    them("T1", "Would you describe the rollout in more detail?"),
+                    them("T2", "Why?"),
+                    them("T3", "Could you elaborate?"),
+                ],
+                conditions: conditions(.english),
+                expected: "estimate label=mixed sufficiency=clear cues=formal-marker[T1|T3],brief-utterance[T2|T3],style-varies-across-turns[T1|T2]"),
         ]
     }
 

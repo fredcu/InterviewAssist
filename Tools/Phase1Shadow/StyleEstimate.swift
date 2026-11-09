@@ -54,6 +54,8 @@ enum StyleCueCode: String, CaseIterable {
     case formalMarker = "formal-marker"
     case briefUtterance = "brief-utterance"
     case plainRegister = "plain-register"
+    /// Names only the lines that stand alone in each register. A line that is both terse and formally
+    /// worded supports two labels at once, so it is never reported as evidence of variation.
     case styleVariesAcrossTurns = "style-varies-across-turns"
 }
 

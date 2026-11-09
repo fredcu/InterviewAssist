@@ -52,7 +52,8 @@ enum StyleEstimator {
 
         // 1. Review finding F2: `mixed` means the registers vary *across turns*, so it needs a formal
         //    line and a terse line that each stand on their own. Dual lines may be present too, and
-        //    their ids are reported under the cue they support, but they cannot create variation.
+        //    their ids are reported under the cue they support, but they cannot create variation:
+        //    `style-varies-across-turns` names only the standalone formal and terse lines.
         if !formalLines.isEmpty && !briefLines.isEmpty {
             let formalCueIDs = cueIDs(formalLines + dualLines)
             let briefCueIDs = cueIDs(briefLines + dualLines)
@@ -61,7 +62,7 @@ enum StyleEstimator {
                 cues: [
                     cue(.formalMarker, formalCueIDs),
                     cue(.briefUtterance, briefCueIDs),
-                    cue(.styleVariesAcrossTurns, formalCueIDs + briefCueIDs),
+                    cue(.styleVariesAcrossTurns, formalIDs + briefIDs),
                 ])
         }
 
