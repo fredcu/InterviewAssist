@@ -1,36 +1,57 @@
-# Phase 1 方案已书面冻结；等待只读实现任务授权
+# Phase 1 只读 fixture 入口已实现；等待全新独立代码复审
 
-## 状态与负责人决定
+## 状态与本轮授权
 
-- 状态：**负责人已于 2026-11-09 书面冻结预注册方案的范围、样本单位、标注原则、描述性指标口径和本地数据生命周期；本轮只授权更新文档。未授权实现运行入口、创建 fixture 或运行评估。**
-- 预注册稿已更新于提交 `0735c729b78fed9247b57359ed7ebd51a39b9db1`；本 Handoff 更新前须核对当前 `main`、HEAD、live `origin/main` 与工作区。
-- 候选代码基线仍为 `main@10246451c76180d396edbccd50ab659a0131ad72`；本轮未改源码、阈值或自检样例。
+- 实现提交：`5094966556fcc7854058e08849c7afa355c7d09e`（`feat(phase1-shadow): add read-only fixture runner mode`），基线为 `8250252`。
+- 负责人于 2026-11-09 在会话中授权**只读 fixture 入口实现轮**，范围仅限 `Tools/Phase1Shadow/`；未授权创建 fixture、运行评估、接入 App／Phase 0、调用网络／API／模型。
+- 预注册方案仍以 `docs/CONVERSATION_FIRST_PHASE1_PREREGISTRATION.md`（`0735c72`）为准；候选代码基线 `main@10246451c76180d396edbccd50ab659a0131ad72` 未变。
 
-负责人决定（记录于 `docs/CONVERSATION_FIRST_PHASE1_PREREGISTRATION.md`）：
+## 改动范围
 
-1. 仅用全新人工合成输入评估本地 `StyleEstimator`；不接入 App，不使用真实或脱敏对话，不调用网络／API／模型。
-2. 8 个互斥主要分层各 4 例，`N = 32`，每例一次。确定性重复与 `phone` 不敏感性仅作为运行前自检，不进入评估账本。
-3. 两名互不可见的初标者加一名第三人裁决者；`ambiguous`／`insufficient` 标为 `not-estimable`。任何 `unresolved` 案例都会阻止评估集冻结和运行，不计入 `N`。
-4. M1–M9 只作描述性报告；本阶段不采用 T1–T5 数值质量门槛。T6/T7 仅约束分层报告和账本完整性，不构成质量放行门。
-5. 应用数据与未来获批的评估产物留在用户本地，不上传或云同步。项目不设保留期限、自动清理、删除义务或删除失败上报；用户自行管理本地保留、备份和删除。
+- 新增 `Tools/Phase1Shadow/StyleFixtureRun.swift`：只读 fixture 读取、严格校验、批量运行、记录白名单与账本对账。
+- 新增 `Tools/Phase1Shadow/StyleFixtureRunSelfCheck.swift`：29 条内存检查（无文件、无目录、无记录落盘）。
+- 修改 `Tools/Phase1Shadow/Phase1ShadowMain.swift`：新增 `--verify-fixture-runner`、`--run-fixture <path> [--expect-units <n>]`；`--self-check` 输出保持不变。
+- 修改 `Tools/Phase1Shadow/README.md`：新增运行模式、临时 fixture schema、记录白名单、退出码与隔离说明。
+- **未改动** `StyleRules.swift`、`StyleEstimator.swift`、`StyleEstimate.swift`、`StyleShadowSelfCheck.swift`——阈值、规则顺序、cue 词表与 28 个自检样例零改动。
+- 未创建 fixture、标签、数据目录、运行记录或报告；未接入 App／`AppCoordinator`／`ReplySuggester.suggest`／Phase 0；未读取 Profile、History、回答卡片、凭据或日志。
 
-## 当前授权与边界
+## 需负责人确认的实现决定（代理解读，非既成事实）
 
-- 本轮只修改 `docs/CONVERSATION_FIRST_PHASE1_PREREGISTRATION.md` 与本 Handoff。未创建 fixture、标签、数据目录、运行记录或报告；未运行测试／评估；未接入 App 或 Phase 0；未访问 Profile、History、回答卡片、凭据、日志或网络服务。
-- 实际标注人员身份、fixture 内容与哈希、未来评估的本地目录及访问控制仍待决定。用户自行管理数据留存和删除；不创建目录或写入评估产物，直到评估另行获批。
-- 用户本轮仅授权出文档；**只读 fixture 运行入口尚未获实现授权**。不得改 `Tools/Phase1Shadow/` 源码、自检样例或阈值。
-- 实际评估仍须另行书面批准合成 fixture、次数及本地输出目录。真实或脱敏材料、网络／API／模型调用、App／Phase 0 接入与 Phase 2 始终需要单独批准。
+1. fixture schema 暂定 `phase1-shadow-fixture-v1`：root 键 `fixture_version`／`revision`／`units`；unit 键 `case_id`／`attempt_id`／`stratum`／`language`／`phone`／`trigger_line_id`／`window`；line 键 `line_id`／`speaker`／`text`。未知键在任何层级都 fail-closed。这是实现为可运行的**最低必要**字段集；预注册稿把 fixture 字段留待负责人批准，未经批准不得据此创建 fixture。
+2. 输出仅写 stdout：不写文件、不建目录、不采集内容哈希。内容哈希是否保留仍是负责人待决项，本次实现不采集，留出加字段的空间。
+3. 新增可选 `--expect-units <n>` 门：与 fixture 单元数不符时在运行任何单元前停止，用来表达“本次获批的 N”。
+4. 退出码：`0` 正常且账本对账；`1` 记录白名单违规或账本不符；`3` fixture／单元缺陷（含 `phone: true` 与 estimator `rejected`）；`2` 用法错误。
 
-## 验证与提交
+## 已验证证据
 
-- 只做 Markdown 文档更新；`git diff --check` 通过。
-- 预注册稿提交：`0735c729b78fed9247b57359ed7ebd51a39b9db1`（`docs: record approved Phase 1 evaluation plan`）。更新本 Handoff 后，按项目规则检查 live remote 是 HEAD 的快进祖先，再提交并推送。
-- 本轮没有复跑三次独立设计复审；负责人决定被记录在已复审方案中。任何后续设计实质变更应重新交独立复审。
+- 构建：`swiftc -swift-version 5 -O -o /tmp/phase1-shadow Tools/Phase1Shadow/*.swift` 成功。
+- 未变基线：`--self-check` 仍为 `PHASE1_SELF_CHECKS=34/34`、`PHASE1_SELF_SAMPLES=28`、`PHASE1_SELF_CHECK=PASS`。
+- 新增检查：`--verify-fixture-runner` 为 `PHASE1_FIXTURE_CHECKS=29/29`、`PHASE1_FIXTURE_CHECK=PASS`。
+- 隔离：三种模式均在 `sandbox-exec`（`(deny network*)`、`(deny file-write*)`，并拒绝读取 App 日志／数据目录／Keychain／`~/.ssh`）下正常输出，证明不需要网络且不写文件。
+- 反空跑：在仓库外副本施加 5 个变异（去掉 `phone: false` 守卫、去掉 8 行窗口裁剪、去掉重复 `(case_id, attempt_id)` 守卫、去掉记录键白名单、去掉 fixture 文本守卫），每个都使对应检查失败。
+- 停止路径实测（fixture 均在 `/tmp`，属一次性冒烟输入，非评估 fixture，未入 Git）：`phone: true` → `unit-phone-not-authorized`；未知字段 → `fixture-unknown-field`；`--expect-units 32` 对 1 例 → `fixture-unit-count-mismatch`；路径不存在 → `fixture-unreadable`；全部 exit `3`。正常 1 例 → 记录 + `PHASE1_RUN=OK`，exit `0`。
+- `git diff --check` 通过。
 
-## 后续门
+## 待完成证据与门
 
-- 实现授权后，新的实现会话才可为 `Tools/Phase1Shadow/` 增加只读本地 fixture 运行入口，先做无网络隔离验证，再交全新独立代码复审。
-- 实现通过不授权评估运行；运行前还须负责人批准具体 fixture、次数、本地输出目录和访问控制。用户自行决定文件保留与删除。
-- 所有最终报告发送前读取实际 `Australia/Sydney` 时间，最后可见行严格为 `完成时间：HH:MM`。
+- 全新会话独立代码复审（本条为门，未过不得进入运行准备）。
+- 负责人批准：fixture 字段集、具体合成 fixture 内容与哈希决定、运行次数与本地输出目录、访问控制。
+- 实现通过**不**授权评估运行；Phase 2 与 App 接入始终需要单独批准。
 
-下一步：等待负责人明确授权单独的只读 fixture 入口实现任务；获授权后由全新实现会话核对分支、HEAD、远端和工作区并开始实施，评估运行仍须另行批准。
+## 复审重点
+
+- 校验顺序是否固定、是否 fail-closed（未知键、`phone` 非 `false`、非不透明 ID、trigger 被裁出窗口、estimator `rejected` 归类为 fixture 缺陷）。
+- 记录是否只含白名单字段，是否可能泄漏输入文本（键白名单 + cue 行来源 + 文本子串三重检查是否足够）。
+- 账本与停止语义是否与预注册稿第 7 节一致（先出记录再停批、不改写已出记录）。
+- 是否确实未改动冻结规则与 28 个自检样例（四个规则／自检文件无 diff）。
+
+## 停止条件
+
+版本漂移、自检未通过、出现白名单外字段、账本不符、需要未获批资源（网络、真实或脱敏材料、App／Phase 0 接入、Profile／History 读取）时立即停止并只报告缺口；不得顺手改阈值、改 fixture、补跑或增加次数。
+
+## 其他
+
+- `docs/README.md` 第 7 行仍写“every proposed value … still awaits owner approval”，与 2026-11-09 的冻结决定不一致；该文件不在本轮授权范围，未修改，需要一轮文档任务单独修正。
+- 所有最终工作报告发送前读取实际 `Australia/Sydney` 时间，最后可见行严格为 `完成时间：HH:MM`。
+
+下一步：请安排一个全新会话做独立代码复审（不改代码，只出结论），通过后由负责人决定是否批准 fixture 内容与运行控制，评估运行仍须另行批准。
