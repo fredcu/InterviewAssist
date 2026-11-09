@@ -117,10 +117,49 @@ enum Phase1FixtureRun {
 
     /// A stop: code, optional unit index and schema key path. Never a fixture value.
     struct Stop: Error, Equatable {
+        /// The marker printed in place of a key path that cannot be rendered safely.
+        static let unrecognizedField = "unrecognized"
+
+        /// The longest key path rendered verbatim. The schema's own paths are far shorter; the bound
+        /// exists so a fixture cannot pad a stop line with a long key.
+        static let maximalFieldLength = 64
+
+        /// The only characters a rendered key path may contain: ASCII letters, digits, `_`, `.`, `[`,
+        /// `]` and `-`. Every schema path the runner builds is inside this set.
+        private static let renderableFieldCharacters: Set<Character> = Set(
+            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.[]-")
+
+        /// A JSON key comes from the fixture, so it is only echoed when it is a bounded ASCII token.
+        /// Anything else — a space, a newline, a quote, a non-ASCII character — would let an unknown
+        /// key write itself into the stop line and forge a second line, so it is refused.
+        static func isRenderableField(_ field: String) -> Bool {
+            guard !field.isEmpty, field.count <= maximalFieldLength else { return false }
+            return field.allSatisfy { $0.isASCII && renderableFieldCharacters.contains($0) }
+        }
+
+        /// The field as it may be printed: itself when it is renderable, the fixed marker otherwise.
+        static func safeField(_ field: String) -> String {
+            isRenderableField(field) ? field : unrecognizedField
+        }
+
         let code: StopCode
         var unitIndex: Int? = nil
         var field: String? = nil
         var estimatorReason: ShadowReason? = nil
+
+        /// Normalises the key path at the single point every stop is built, so neither the in-memory
+        /// stop nor the rendered line can carry a fixture key the schema rules do not allow.
+        init(
+            code: StopCode,
+            unitIndex: Int? = nil,
+            field: String? = nil,
+            estimatorReason: ShadowReason? = nil
+        ) {
+            self.code = code
+            self.unitIndex = unitIndex
+            self.field = field.map(Stop.safeField)
+            self.estimatorReason = estimatorReason
+        }
 
         func render() -> String {
             var tokens = ["PHASE1_RUN=STOPPED", "reason=\(code.rawValue)"]
@@ -323,14 +362,17 @@ enum Phase1FixtureRun {
         }
     }
 
-    /// Names the first offending key in a stable order. An unknown key is named; its value is not,
-    /// and neither is any fixture text.
+    /// Names the first offending key in a stable order. An unknown key is named only when the name is
+    /// itself a safe token; its value is never named, and neither is any fixture text. A key that is
+    /// not renderable keeps the container's fixed path and reports the generic marker instead, so a
+    /// fixture cannot spell into the stop line.
     private static func checkKeys(_ object: [String: Any], allowed: Set<String>, path: String?)
         throws
     {
         let unknown = Set(object.keys).subtracting(allowed).sorted()
         guard let first = unknown.first else { return }
-        throw Stop(code: .fixtureUnknownField, field: path.map { "\($0).\(first)" } ?? first)
+        let token = Stop.isRenderableField(first) ? first : Stop.unrecognizedField
+        throw Stop(code: .fixtureUnknownField, field: path.map { "\($0).\(token)" } ?? token)
     }
 
     /// A coding path as `units[0].window[1].text`, so a reported field is stable and comparable.

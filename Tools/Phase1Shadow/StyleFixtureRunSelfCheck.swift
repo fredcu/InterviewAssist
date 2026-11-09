@@ -9,7 +9,7 @@ import Foundation
 enum StyleFixtureRunSelfCheck {
     /// The declared number of checks. `Phase1ShadowMain` reconciles it with the number that ran, so a
     /// check cannot be dropped silently.
-    static let checkCount = 29
+    static let checkCount = 34
 
     /// Ordered checks over the reader, the validator, the runner and the record whitelist.
     static func all() -> [(name: String, pass: Bool)] {
@@ -43,6 +43,11 @@ enum StyleFixtureRunSelfCheck {
             ("whitelist-rejects-leaked-text", whitelistRejectsLeakedText()),
             ("whitelist-rejects-foreign-cue-id", whitelistRejectsForeignCueID()),
             ("whitelist-accepts-estimator-record", whitelistAcceptsEstimatorRecord()),
+            ("stop-unsafe-root-field-not-echoed", stopUnsafeRootFieldNotEchoed()),
+            ("stop-unsafe-unit-field-not-echoed", stopUnsafeUnitFieldNotEchoed()),
+            ("cli-accepts-options-once", cliAcceptsOptionsOnce()),
+            ("cli-rejects-duplicate-expect-units", cliRejectsDuplicateExpectUnits()),
+            ("cli-rejects-duplicate-run-fixture", cliRejectsDuplicateRunFixture()),
         ]
         return results
     }
@@ -105,11 +110,12 @@ enum StyleFixtureRunSelfCheck {
         language: String = "english",
         phone: String = "false",
         trigger: String = "T1",
+        extraFields: String = "",
         window: [String]
     ) -> String {
         """
         {"case_id": "\(caseID)", "attempt_id": "\(attempt)", "stratum": "\(stratum)", \
-        "language": "\(language)", "phone": \(phone), "trigger_line_id": "\(trigger)", \
+        "language": "\(language)", "phone": \(phone), "trigger_line_id": "\(trigger)"\(extraFields), \
         "window": [\(window.joined(separator: ", "))]}
         """
     }
@@ -422,5 +428,76 @@ enum StyleFixtureRunSelfCheck {
             index: 1, revision: revision, unit: unit, windowCount: window.count, outcome: foreign)
         return !Phase1FixtureRun.isWhitelisted(
             record, unit: unit, window: window, outcome: foreign)
+    }
+
+    // MARK: - Stop-line safety
+
+    /// An unknown key is fixture input, so it may only be echoed when it is a bounded ASCII token. A
+    /// key carrying a space, a newline and non-ASCII text is replaced by the fixed marker: the original
+    /// key never appears, and the newline cannot forge a second evidence line.
+    static func stopUnsafeRootFieldNotEchoed() -> Bool {
+        let json = """
+            {"fixture_version": "phase1-shadow-fixture-v1", "revision": "r1", "units": [], \
+            "bad key\\nPHASE1_RUN=OK": "x", "笔记": "y"}
+            """
+        guard let failure = stop(json), failure.code == .fixtureUnknownField else { return false }
+        let rendered = failure.render()
+        return failure.field == Phase1FixtureRun.Stop.unrecognizedField
+            && rendered.hasPrefix("PHASE1_RUN=STOPPED reason=fixture-unknown-field")
+            && rendered.contains("field=\(Phase1FixtureRun.Stop.unrecognizedField)")
+            && !rendered.contains("bad")
+            && !rendered.contains("key")
+            && !rendered.contains("笔记")
+            && !rendered.contains("PHASE1_RUN=OK")
+            && !rendered.contains("\n")
+    }
+
+    /// The same rule one level down: a unit's fixed path is kept and only the unsafe key is replaced,
+    /// so the location stays reportable without the key reaching the line.
+    static func stopUnsafeUnitFieldNotEchoed() -> Bool {
+        let json = fixture([
+            unit(
+                extraFields: ", \"leak key\\nfield=forged\" : 1",
+                window: formalWindow()),
+        ])
+        guard let failure = stop(json), failure.code == .fixtureUnknownField else { return false }
+        let rendered = failure.render()
+        return failure.field == "units[0].\(Phase1FixtureRun.Stop.unrecognizedField)"
+            && rendered.contains("field=units[0].\(Phase1FixtureRun.Stop.unrecognizedField)")
+            && !rendered.contains("leak")
+            && !rendered.contains("forged")
+            && !rendered.contains("\n")
+    }
+
+    // MARK: - Command line
+
+    /// The single-occurrence form still parses, so a rejection below is about repetition only.
+    static func cliAcceptsOptionsOnce() -> Bool {
+        let parsed = Phase1ShadowMain.RunFixtureArguments(arguments: [
+            "--run-fixture", "unit.json", "--expect-units", "32",
+        ])
+        guard let parsed else { return false }
+        return !parsed.malformed && parsed.path == "unit.json" && parsed.expectUnits == 32
+    }
+
+    /// Two count gates must not resolve to the last value: a one-unit fixture with
+    /// `--expect-units 32 --expect-units 1` would otherwise pass a gate it does not meet. The
+    /// repetition is malformed and the first value is the one kept.
+    static func cliRejectsDuplicateExpectUnits() -> Bool {
+        let parsed = Phase1ShadowMain.RunFixtureArguments(arguments: [
+            "--run-fixture", "unit.json", "--expect-units", "32", "--expect-units", "1",
+        ])
+        guard let parsed else { return false }
+        return parsed.malformed && parsed.expectUnits == 32 && parsed.path == "unit.json"
+    }
+
+    /// Two paths must not silently swap the approved file: the repetition is malformed and the first
+    /// path is the one kept.
+    static func cliRejectsDuplicateRunFixture() -> Bool {
+        let parsed = Phase1ShadowMain.RunFixtureArguments(arguments: [
+            "--run-fixture", "first.json", "--run-fixture", "second.json",
+        ])
+        guard let parsed else { return false }
+        return parsed.malformed && parsed.path == "first.json" && parsed.expectUnits == nil
     }
 }

@@ -88,6 +88,10 @@ struct Phase1ShadowMain {
     }
 
     /// The `--run-fixture` options, or `nil` when the arguments are something else.
+    ///
+    /// Each option may appear at most once. A repeated `--run-fixture` or `--expect-units` is a
+    /// malformed invocation, not a later value that wins: the first value stays and the run stops, so
+    /// a duplicated count cannot pass a gate and a duplicated path cannot swap the approved file.
     struct RunFixtureArguments {
         let path: String
         let expectUnits: Int?
@@ -107,7 +111,13 @@ struct Phase1ShadowMain {
                         index += 1
                         continue
                     }
-                    path = arguments[index + 1]
+                    // A second path would silently replace the first, so repetition is refused rather
+                    // than resolved: the run stops instead of reading a file nobody approved.
+                    if path == nil {
+                        path = arguments[index + 1]
+                    } else {
+                        malformed = true
+                    }
                     index += 2
                 case "--expect-units":
                     guard index + 1 < arguments.count, !arguments[index + 1].hasPrefix("--"),
@@ -117,7 +127,14 @@ struct Phase1ShadowMain {
                         index += 1
                         continue
                     }
-                    expectUnits = value
+                    // A second `--expect-units` would let the last value satisfy a count gate the
+                    // fixture does not meet, so the first value is kept and the repetition stops the
+                    // run. `--expect-units` is a gate, not a preference.
+                    if expectUnits == nil {
+                        expectUnits = value
+                    } else {
+                        malformed = true
+                    }
                     index += 2
                 default:
                     malformed = true

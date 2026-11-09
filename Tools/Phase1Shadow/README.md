@@ -41,7 +41,7 @@ PHASE1_SELF_CHECK_WROTE_NOTHING=true
 Expected tail of `--verify-fixture-runner`:
 
 ```text
-PHASE1_FIXTURE_CHECKS=29/29
+PHASE1_FIXTURE_CHECKS=34/34
 PHASE1_FIXTURE_CHECK=PASS
 PHASE1_FIXTURE_CHECK_WROTE_NOTHING=true
 ```
@@ -116,7 +116,10 @@ to the owner, so this is what the code accepts today and the plan is what a fixt
 ```
 
 An unknown key is refused at root, unit and line level, so a fixture cannot carry a field the plan does
-not account for. A unit must declare `phone: false` (the plan fixes it), a stratum in `S1`–`S8`, a
+not account for. The stop names the key only when the name is a bounded ASCII token (letters, digits,
+`_`, `.`, `[`, `]`, `-`); a key holding a space, a newline, a quote or non-ASCII text is reported as
+`field=unrecognized` (or `field=units[0].unrecognized`) instead, because a key is fixture input and an
+unechoed key cannot write into the stop line or forge a second one. A unit must declare `phone: false` (the plan fixes it), a stratum in `S1`–`S8`, a
 language in `english|chinese|mixed`, and a `trigger_line_id` that is still present after the frozen
 trim. `case_id`, `attempt_id`, `revision`, `trigger_line_id` and every `line_id` must satisfy the
 opaque-id rule, ids within a window must be unique, and `(case_id, attempt_id)` must be unique across
@@ -144,10 +147,16 @@ appear anywhere in the record. A record that fails any of those is never printed
 | the ledger does not reconcile | the records, then `PHASE1_RUN_LEDGER=BROKEN` | `1` |
 | the file cannot be read, parsed or validated, or a unit breaks a frozen rule | one `PHASE1_RUN=STOPPED reason=<code> unit=<n> field=<key path>` line | `3` |
 | `--run-fixture` with no path, or an unknown argument beside it | one stop line with `reason=fixture-unreadable field=arguments` | `3` |
+| `--run-fixture` or `--expect-units` given twice | one stop line with `reason=fixture-unreadable field=arguments`; the first value is kept and the file is never read | `3` |
 | no mode argument, or an unrecognised mode | usage on stderr | `2` |
 
 A stop line carries a closed reason code, a 1-based unit index and a schema key path — never a fixture
-value, never a quotation. The code list lives in `Phase1FixtureRun.StopCode`.
+value, never a quotation. The key path is normalised where the stop is built: only a bounded ASCII
+token is printable, so an unknown key that is not one becomes the fixed marker `unrecognized`. Each
+option may appear at most once — a repeated `--expect-units` is a malformed invocation rather than a
+later value that wins, so a duplicate count cannot satisfy a gate the fixture does not meet, and a
+repeated `--run-fixture` cannot swap the approved file. The code list lives in
+`Phase1FixtureRun.StopCode`.
 
 ### Isolated run
 
@@ -266,9 +275,10 @@ sample fail, so the suite is not vacuous.
 
 ### Fixture-runner checks
 
-`--verify-fixture-runner` runs 29 in-memory checks over the reader, the validator, the runner and the
-record whitelist: no fixture file, no run, no record on disk. Each prints
-`FIXTURE_CHECK PASS|FAIL <name>`, and the declared count is reconciled with the number that ran.
+`--verify-fixture-runner` runs 34 in-memory checks over the reader, the validator, the runner, the
+record whitelist, the stop-line rendering and the command line: no fixture file, no run, no record on
+disk. Each prints `FIXTURE_CHECK PASS|FAIL <name>`, and the declared count is reconciled with the number
+that ran.
 
 | Kind | Count | What it asserts |
 | --- | --- | --- |
@@ -278,10 +288,14 @@ record whitelist: no fixture file, no run, no record on disk. Each prints
 | unit-level stops | 8 | non-opaque id, unknown stratum, unknown language, `phone: true`, duplicate `(case_id, attempt_id)`, duplicate line id, blank text, trigger trimmed out of the window |
 | rejected window | 1 | a unit the estimator rejects stops the batch at that unit and keeps the records already emitted |
 | record whitelist | 4 | an extra key, smuggled fixture text, or a cue naming a `You` line is refused; a genuine estimator record is accepted |
+| stop-line safety | 2 | an unknown key holding a space, a newline and non-ASCII text is replaced by the fixed marker — at root (`field=unrecognized`) and under a unit (`field=units[0].unrecognized`) — so the key never appears and no second line can be forged |
+| command line | 3 | a single `--run-fixture`/`--expect-units` pair still parses; a repeated `--expect-units` and a repeated `--run-fixture` are malformed and keep the first value |
 
 These checks were validated by mutation too: removing the `phone: false` guard, the tail trim, the
 duplicate-`(case_id, attempt_id)` guard, the record key whitelist or the fixture-text guard each makes
-the matching check fail, so the suite is not vacuous.
+the matching check fail, so the suite is not vacuous. The same holds for the two findings this revision
+fixes: restoring the raw-key echo (in `checkKeys` and in `Stop.safeField`) fails both stop-line checks,
+and letting a repeated option overwrite the first value fails both command-line checks.
 
 ## What these numbers do not mean
 
