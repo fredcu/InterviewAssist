@@ -1,56 +1,49 @@
-# Phase 1 Shadow 原型：F1/F2 修复完成，待独立复审
+# Phase 1 Shadow F1/F2 修复复审：FAIL，待补双线索行回归
 
 ## 状态与角色
 
-- 状态：**F1、F2 已修复并通过合成内存自检；等待未参与实现的全新审核会话复审。** 本会话是执行模型，不自行签 PASS。
-- 复审基线：`main@bcf6b5034be22d9fda56cc4d3307fb322453635b`（复审 FAIL 记录）；被修提交 `c6a396f8b48f9efc0f5fc2915564039d9d6b5414`。启动前已核对 `main`＝HEAD＝live remote `refs/heads/main`，工作区干净。
-- 授权范围不变：只改 `Tools/Phase1Shadow/`（加本 handoff）；合成内存样例；不接入 App／Phase 0，不读个人数据，不做评估 cohort，不持久化运行数据，不发网络／API／模型调用。
+- 状态：**独立复审 FAIL；F1 与原 F2 案例通过，F2 的线索归因仍有缺陷。** 本次目标代码提交：`main@5e75d42ca69e6092f45a4a227dd9c8357a522a19`。复审开始时本地 `main`、HEAD、live `origin/main` 相同，工作区干净。
+- 本次为独立复审，不修改原型源码，不自行修复，也不签 PASS。复审记录只更新本 handoff。
+- 范围仍限于 `Tools/Phase1Shadow/` 与本 handoff；仅合成内存输入。不接 App／Phase 0，不读个人数据，不做 cohort，不持久化运行数据，不发网络、API 或模型调用。
 
-## 修复内容（让实现符合冻结规则，未改阈值或规则定义）
+## 复审结果
 
-- **F1 — 非问句行不再贡献正式标记。** `StyleEstimator.features(of:)` 先判定问句，非问句行的标记计数归零（`let markers = isQuestion ? … : 0`）。因此 “Thank you.”／“Please, go on.” 既不能凑够正式阈值，也不能阻止 `neutral`；这与 README“只有问句式 `Them` 行提供证据”一致。
-- **F2 — `mixed` 必须是跨轮变化。** 判定顺序改为：① `formalLines` 与 `briefLines` 都非空（两条不同的行各自独立支撑）→ `mixed`；② 否则只要存在同行双线索行（`dualLines`）→ `ambiguous`／`conflicting-cues`；之后才是 formal／brief／neutral／insufficient。单条 “Could you elaborate?” 加普通问句不再被误报 `mixed`。
-- **附带修正：** 无任何证据时（例如只有礼貌确认语）弃权不再输出空 `plain-register[]`，改为 `cues=none`，保持线索闭集与“线索必带 ID”不变量。
-- README 的规则表、判定顺序、失败边界同步为：证据范围仅限问句式 `Them` 行；`mixed` 需“独立正式行 + 独立简短行”；双线索行永不产生单标签估计；问句行上的正式标记才阻止 `neutral`。
+- **PASS — F1。** 非问句的正式标记不计入证据，也不阻止 `neutral`。
+- **PASS — F2 原回归。** 独立正式行加独立简短行才能输出 `mixed`；`Could you elaborate?` 加普通问句仍弃权为 `ambiguous/conflicting-cues`。
+- **FAIL — F2 线索归因。** `StyleEstimator.swift` 的 mixed 分支把双线索行加入 `formal-marker` 与 `brief-utterance`，随后也把它加入 `style-varies-across-turns`。窗口已有独立正式／简短行时，双线索行本身并不表示跨轮变化，不应出现在变化线索的行 ID 中。
 
-## 回归样例（运行前已冻结，均已实现）
+### 复现
 
-| 样例 | 窗口要点 | 冻结预期渲染 | 修复前 |
-| --- | --- | --- | --- |
-| `label-neutral-amid-polite-acknowledgements`（F1） | 礼貌非问句 + 3 条普通问句 | `estimate label=neutral sufficiency=clear cues=plain-register[T2\|T3\|T4]` | `abstain`／`weak-formal-evidence` |
-| `abstain-non-question-markers-ignored`（F1） | 仅两条非问句 “Thank you.”、“Please, go on.” | `abstain sufficiency=insufficient reason=insufficient-plain-evidence cues=none` | `estimate label=formal` |
-| `abstain-dual-plus-plain`（F2） | “Could you elaborate?” + 1 条普通问句 | `abstain sufficiency=ambiguous reason=conflicting-cues cues=formal-marker[T1],brief-utterance[T1]` | `estimate label=mixed` |
+合成输入：
 
-## 已核实证据
+- `T1`: `Would you describe the rollout in more detail?`（独立正式行）
+- `T2`: `Why?`（独立简短行）
+- `T3`: `Could you elaborate?`（同一行同时具备正式和简短线索）
 
-```bash
-swiftc -swift-version 5 -O -o /tmp/phase1-shadow Tools/Phase1Shadow/*.swift
-/tmp/phase1-shadow --self-check
+当前输出：
+
+```text
+estimate label=mixed sufficiency=clear cues=formal-marker[T1|T3],brief-utterance[T2|T3],style-varies-across-turns[T1|T2|T3]
 ```
 
-- 编译通过（只链接 Foundation，未编译任何生产源码）；退出码 0。
-- 自检：`PHASE1_SELF_CHECKS=33/33`、`PHASE1_SELF_SAMPLE_WINDOWS=25`、`PHASE1_SELF_SAMPLE_WINDOW_CASES=2`、`PHASE1_SELF_SAMPLES=27`、`PHASE1_SELF_CHECK=PASS`、`PHASE1_SELF_CHECK_WROTE_NOTHING=true`；25 条 `SAMPLE` 行。
-- 样例与断言：27 样例（25 窗口 = 9 估计 + 7 弃权 + 9 无效输入，加 2 个窗口构造）；33 断言（25 逐样例 + 2 窗口 + 6 不变量）。
-- 原有 24 个样例的冻结预期渲染未改：本文件 diff 中被删除的行只有计数注释与 `sampleCount`/`checkCount` 常量。
-- 变异对照（`/tmp` 副本，未动仓库）：
-  - 回退 F1（非问句也计标记）→ 恰好 `sample-label-neutral-amid-polite-acknowledgements`、`sample-abstain-non-question-markers-ignored` 失败；
-  - 回退 F2（允许双线索行凑 `mixed`）→ `sample-abstain-conflicting-single-line`、`sample-abstain-dual-plus-plain` 失败。
-- 早前四项变异仍有效（简短阈值、`neutral` 正式标记门、conflicting 规则、语言校验）；`git diff --check` 无空白错误。
+预期 `mixed` 仍由 `T1` 与 `T2` 支撑；双线索 `T3` 可留在正式／简短线索中，但 `style-varies-across-turns` 只应引用独立支撑变化的 `T1|T2`。README 说双线索行不产生变化；当前样例没有覆盖它与独立正式／简短行同时出现的情况。
 
-## 未做事项（仍关闭）
+## 已复现证据
 
-- 未做评估 cohort 运行；未定义或批准 fixture 集合、单位数 `N`、次数、标签流程、验收口径或存储。
-- 未使用真实或脱敏个人材料；未读 Profile、个人 History、回答卡片或凭据；无网络／API／模型调用；无持久数据、报告或运行目录。
-- 未接入 App、`AppCoordinator`、`ReplySuggester.suggest` 或 Phase 0 harness；未改生产源码、提示词或展示流程。
-- 未声明风格识别准确率、真实延迟、成本或 Phase 1 放行结论。
+- 编译并运行 `swiftc -swift-version 5 -O -o /tmp/phase1-shadow-review Tools/Phase1Shadow/*.swift && /tmp/phase1-shadow-review --self-check`：退出码 0，33/33 检查通过；25 个 estimator 窗口、2 个窗口构造样例、27 个总样例；`PHASE1_SELF_CHECK_WROTE_NOTHING=true`。
+- F1 临时变异（让非问句也计正式标记）只失败 `sample-label-neutral-amid-polite-acknowledgements`、`sample-abstain-non-question-markers-ignored`。
+- F2 临时变异（让双线索行本身可触发 `mixed`）只失败 `sample-abstain-conflicting-single-line`、`sample-abstain-dual-plus-plain`。
+- 对比 `c6a396f8b48f9efc0f5fc2915564039d9d6b5414..5e75d42ca69e6092f45a4a227dd9c8357a522a19`：原有 24 个样例的预期渲染保持不变；改动为新增回归、规则修正、文档与计数更新。
+- `git diff --check` 通过。未启动 App、未运行真实或脱敏数据、未访问凭据或本地运行时数据。
 
-## 复审要点（FAIL 即停，不改规则、不放宽指标、不补跑评估）
+## 修复完成标准
 
-1. F1 是否真正关闭：`StyleEstimator.features(of:)` 是否只在问句行计入标记，非问句行能否影响 `formal`／`neutral`。
-2. F2 是否真正关闭：`mixed` 分支是否要求 `formalLines` 与 `briefLines` 同时非空；双线索行是否必然落到 `ambiguous`／`conflicting-cues`；`style-varies-across-turns` 是否只引用不同行。
-3. 旧缺陷是否出现回归：原有 24 个样例预期渲染是否仍逐字一致、无样例被删改。
-4. 附带修正是否正确：无证据弃权是否输出 `cues=none` 且不破坏线索闭集／ID 不变量。
-5. 文档一致性：README 规则表、判定顺序、失败边界、样例与断言计数（27／33／25＋2）是否与实现和输出一致。
-6. 证据可复现：自检 33/33、退出码 0，两个 F1／F2 变异对照是否只触发声明的样例失败。
+1. 在 `Tools/Phase1Shadow/StyleShadowSelfCheck.swift` 增加上述合成窗口，断言结果仍为 `mixed`，但 `style-varies-across-turns[T1|T2]` 不含双线索 `T3`。
+2. 更新 README 与自检计数。不得改冻结规则或阈值来迁就当前输出。
+3. 重跑编译、自检和针对本发现的临时变异；确认该样例能抓到双线索 ID 被加入变化线索的回归。
+4. 仅在 `Tools/Phase1Shadow/` 和本 handoff 内工作；不得运行 cohort、使用个人材料或接入生产流程。
+5. 修复后停止，交由未参与修复的全新会话独立复审；不得自签 PASS。
 
-下一步：由未参与实现的审核模型在全新会话复审 F1／F2 修复、三个回归样例与上述证据并给出 PASS／FAIL；评估运行、真实数据与任何生产接入继续等待负责人另行批准。
+最终总结末行必须为 `完成时间：HH:MM`；发送前读取 `Australia/Sydney` 实际时间。
+
+下一步：修复执行者在收到本 handoff 后，仅按上述标准补充双线索归因回归并更新证据；修复完成后由未参与修复的全新会话独立复审。
