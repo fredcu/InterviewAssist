@@ -18,7 +18,7 @@ sudo ./setup-signing.sh   # ONCE only — creates stable signing cert (see Signi
 
 - **Menu-bar agent** (`LSUIElement`) — no dock icon. Look for the waveform icon top-right. The Xcode target/scheme is `Stealth`, but `PRODUCT_NAME = InterviewAssist`, so the installed bundle and executable are both named `InterviewAssist`.
 - **Needs macOS 26.4+** — the on-device translation draft uses `TranslationSession(installedSource:target:)`. Install the English→Chinese language pack in System Settings > General > Language & Region > Translation Languages.
-- **Debug log:** `~/Library/Logs/Stealth/stealth.log` (`DebugLog` writes here). Timing lines: `TRANSLATE draft … ms`, `TRANSLATE cloud … ms`, `REPLY … ms reply: <text> | Q: <question>` (also `skip` / `failed`).
+- **Debug log:** `~/Library/Logs/Stealth/stealth.log` (`DebugLog` writes here; past 5 MB it rotates to `stealth.log.1`, one backup, checked at the first write of a run). Timing lines: `TRANSLATE draft … ms`, `TRANSLATE cloud … ms`, `REPLY … ms reply: <text> | Q: <question>` (also `skip` / `failed`).
 - **Tests:** `xcodebuild -project Stealth.xcodeproj -scheme Stealth -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test` (run `xcodegen generate` first when files were added; the `.xcodeproj` is git-ignored).
 - With the stable Apple Development signature (see Signing) a rebuild keeps the Keychain authorization: `scripts/keychain-preflight.sh` prints `KEYCHAIN_READY` before and after `run.sh` (verified 2026-11-03). If it prints `KEYCHAIN_INTERACTION_REQUIRED` (signing identity changed, or the key was re-created by another build), use Settings > **Authorize Existing Key…** once; Start is greyed out until then. A relaunch also resets listening, so **Start must be clicked again after every `run.sh`**.
 

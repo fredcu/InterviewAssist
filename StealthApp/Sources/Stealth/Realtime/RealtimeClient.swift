@@ -226,7 +226,8 @@ final class RealtimeClient: NSObject, ObservableObject {
             return
         }
         audioChunkCount += 1
-        if audioChunkCount % 50 == 1 {
+        // Every 1000th chunk only: this line repeats for the whole call and used to fill the log.
+        if audioChunkCount % 1_000 == 1 {
             DebugLog.log("sendAudio OK #\(audioChunkCount) — \(pcm16.count) bytes")
         }
         let event: [String: Any] = [

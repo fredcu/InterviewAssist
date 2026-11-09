@@ -137,7 +137,8 @@ final class AudioCaptureManager: NSObject, ObservableObject {
         let byteCount = Int(outBuffer.frameLength) * MemoryLayout<Int16>.size
         let data = Data(bytes: channel[0], count: byteCount)
         pcmBufferCount += 1
-        if pcmBufferCount % 100 == 1 {
+        // Every 1000th buffer only: this line repeats for the whole call and used to fill the log.
+        if pcmBufferCount % 1_000 == 1 {
             DebugLog.log("AUDIO pcm buffer #\(pcmBufferCount) — \(byteCount) bytes @ \(targetFormat.sampleRate)Hz")
         }
         onPCM16?(data)
