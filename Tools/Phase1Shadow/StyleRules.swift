@@ -30,8 +30,9 @@ enum StyleRules {
     static let plainLinesForNeutral = 3
 
     /// Politeness and corporate-register markers. Matched case-insensitively as substrings, and only
-    /// inside `Them` lines. The matched phrase never leaves the estimator: the output carries the
-    /// `formal-marker` cue code and line ids only.
+    /// on question-form `Them` lines: the estimator discards a non-question line's markers entirely,
+    /// so "Thank you." is never formal evidence. The matched phrase never leaves the estimator — the
+    /// output carries the `formal-marker` cue code and line ids only.
     static let formalMarkersEnglish = [
         "would you", "could you", "might you", "may i ask", "i would like", "i'd like to",
         "please", "thank you", "kindly", "if you don't mind", "at your earliest",

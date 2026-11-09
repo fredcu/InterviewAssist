@@ -64,25 +64,28 @@ them so a reviewer can check the code against the stated rule.
 | Rule | Value |
 | --- | --- |
 | Window | last `8` committed lines, order and `You`/`Them` marks preserved |
+| Evidence scope | only question-form `Them` lines; a polite or terse non-question contributes nothing |
 | Brief question | question-form line of ≤ `4` Latin words, or ≤ `6` CJK units |
 | Plain question | question-form line of ≥ `5` Latin words, or ≥ `10` CJK units |
-| Formal markers needed for `formal` | ≥ `2` across the window, ≤ `3` counted per line |
+| Formal markers needed for `formal` | ≥ `2` across the question lines, ≤ `3` counted per line |
 | Terse questions needed for `brief-reviewer-like` | ≥ `2` |
-| Plain questions needed for `neutral` | ≥ `3`, and zero formal markers in the window |
+| Plain questions needed for `neutral` | ≥ `3`, and zero formal markers on any question line |
+| `mixed` | a formal line **and** a terse line that each stand on their own (two different lines) |
 | Cue vocabulary | `formal-marker`, `brief-utterance`, `plain-register`, `style-varies-across-turns` |
 
-Only question-form `Them` lines carry style evidence, so a terse acknowledgement such as "Got it." is
-ignored rather than read as brevity. Units are "CJK characters + Latin word tokens", so 7–9 CJK units
-is deliberately a dead zone that produces no evidence.
+Only question-form `Them` lines carry style evidence, so a terse acknowledgement such as "Got it." and
+a polite non-question such as "Thank you." are ignored rather than read as brevity or formality. Units
+are "CJK characters + Latin word tokens", so 7–9 CJK units is deliberately a dead zone that produces
+no evidence.
 
 Decision order (first match wins):
 
 1. invalid input → `rejected` (see below);
 2. no `Them` line → `abstain`, `insufficient`, `no-interviewer-line`;
-3. every piece of evidence is a line that is both terse and formally worded → `abstain`, `ambiguous`,
-   `conflicting-cues`;
-4. formal and terse evidence both present (in different lines) → `estimate mixed`;
-5. ≥ 1 formal line and ≥ 2 formal markers → `estimate formal`;
+3. a formal line and a terse line each stand on their own → `estimate mixed` (cross-turn variation);
+4. otherwise any line that is both terse and formally worded → `abstain`, `ambiguous`,
+   `conflicting-cues`: one such line supports two labels and cannot evidence variation;
+5. ≥ 2 formal markers → `estimate formal`;
 6. ≥ 2 terse questions → `estimate brief-reviewer-like`;
 7. zero formal markers and ≥ 3 plain questions → `estimate neutral`;
 8. otherwise → `abstain`, `insufficient`, with the reason that names what was seen
@@ -98,12 +101,16 @@ order.
 The prototype is a rule set, not a classifier, and these are its limits rather than defects to be
 papered over:
 
-- Repeated terse-but-polite questions ("Could you elaborate?", "Would you clarify?") stay
-  `ambiguous`: the vocabulary cannot separate "terse" from "polite" inside one short line.
-- `mixed` can be estimated from two lines, one of each register; it does not require the variation to
-  repeat, so a single terse follow-up beside one formal line already counts as variation.
-- A formal marker anywhere in the window blocks `neutral` even when three ordinary questions
-  dominate, because partial evidence must not be folded into a positive label.
+- A terse-and-polite line ("Could you elaborate?", "Would you clarify?") is never resolved into a
+  single label: the vocabulary cannot separate "terse" from "polite" inside one short line. Unless the
+  window also holds a standalone formal line and a standalone terse line (which yield `mixed`), such a
+  line makes the window abstain as `ambiguous`.
+- `mixed` needs two different lines, one formal and one terse, that each stand on their own; the
+  variation need not repeat, so one formal line beside one terse follow-up already counts. Terse-and-
+  polite lines present beside such a pair are reported under both cues and do not create the label.
+- A formal marker on any question line blocks `neutral` even when three ordinary questions dominate,
+  because partial evidence must not be folded into a positive label. A polite non-question does not
+  block it: it carries no evidence at all.
 - Marker matching is a fixed substring list (English politeness/corporate phrases, Chinese
   `请问`/`能否`/`您`/…), with no stemming, negation handling or context beyond the line.
 - Nothing here measures whether a styled answer is better, and nothing here is evidence about real
@@ -111,12 +118,12 @@ papered over:
 
 ## Self-check
 
-24 synthetic samples, all in memory — 22 estimator windows (8 estimates, 5 abstentions, 9 invalid
-inputs), plus 2 window-construction cases — checked by 30 assertions:
+27 synthetic samples, all in memory — 25 estimator windows (9 estimates, 7 abstentions, 9 invalid
+inputs), plus 2 window-construction cases — checked by 33 assertions:
 
 | Kind | Count | What it asserts |
 | --- | --- | --- |
-| per-sample | 22 | exact rendering: outcome shape, label or abstention reason, sufficiency, cue codes and cue line ids |
+| per-sample | 25 | exact rendering: outcome shape, label or abstention reason, sufficiency, cue codes and cue line ids |
 | window construction | 2 | 12 lines → last 8 with order and speakers preserved; a short window is returned unchanged |
 | invariants | 6 | no abstention/rejection is readable as `neutral`; `estimate` ⇔ `clear`, abstain ⇒ `ambiguous`/`insufficient`, rejected ⇒ no sufficiency; the rendering is a closed vocabulary (four cue codes, no input text, no identity terms); cue ids are sorted, unique and belong to `Them` lines of that window; the `phone` tag is behaviourally inert; 100 repeats are byte-identical |
 
@@ -125,13 +132,19 @@ line as reviewer evidence. Sample names:
 
 - estimates: `label-formal-english`, `label-formal-chinese`, `label-brief-english`,
   `label-brief-chinese`, `label-neutral-english`, `label-neutral-chinese`, `label-mixed-english`,
-  `label-mixed-chinese`;
+  `label-mixed-chinese`, `label-neutral-amid-polite-acknowledgements`;
 - abstentions: `abstain-conflicting-single-line`, `abstain-no-them-line`, `abstain-weak-formal`,
-  `abstain-single-brief`, `abstain-few-plain`;
+  `abstain-single-brief`, `abstain-few-plain`, `abstain-non-question-markers-ignored`,
+  `abstain-dual-plus-plain`;
 - invalid input: `reject-empty-window`, `reject-window-exceeds-limit`, `reject-blank-line-id`,
   `reject-duplicate-line-id`, `reject-nonopaque-line-id`, `reject-blank-line-text`,
   `reject-english-condition-mismatch`, `reject-chinese-condition-mismatch`,
   `reject-mixed-condition-mismatch`.
+
+Three samples are regression pins for the independently reviewed findings F1 and F2: a polite
+non-question must not count as formality nor block `neutral` (`label-neutral-amid-polite-
+acknowledgements`, `abstain-non-question-markers-ignored`), and a terse-and-polite line beside an
+ordinary question must abstain rather than claim cross-turn variation (`abstain-dual-plus-plain`).
 
 Some samples carry alternate spellings that must render identically, so the fail-closed checks are
 exercised by more than one input (`source/app:12`, `T 1`, `1T` and a 33-character id for the id rule;
@@ -139,8 +152,9 @@ a weak-formal window with three ordinary questions beside it, which would otherw
 `neutral`).
 
 The checks were validated by mutation: setting `briefLinesForEstimate` to 1, removing the
-`markerTotal == 0` guard on `neutral`, disabling the conflicting-cue rule, or dropping the language
-check each makes the corresponding sample fail, so the suite is not vacuous.
+`markerTotal == 0` guard on `neutral`, disabling the conflicting-cue rule, dropping the language
+check, counting formal markers on non-question lines (F1), or letting terse-and-polite lines create
+`mixed` (F2) each makes the corresponding sample fail, so the suite is not vacuous.
 
 ## What these numbers do not mean
 

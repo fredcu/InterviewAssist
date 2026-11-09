@@ -46,42 +46,44 @@ enum StyleEstimator {
         let plainLines = features.filter(\.isPlain)
         let markerTotal = features.reduce(0) { $0 + $1.formalMarkerCount }
 
-        // A dual line counts as support for both labels, so the counts below are the full support.
-        let formalSupport = formalLines.count + dualLines.count
-        let briefSupport = briefLines.count + dualLines.count
-        let formalIDs = cueIDs(formalLines + dualLines)
-        let briefIDs = cueIDs(briefLines + dualLines)
+        let formalIDs = cueIDs(formalLines)
+        let briefIDs = cueIDs(briefLines)
+        let dualIDs = cueIDs(dualLines)
 
-        // 1. The only evidence in the window is one-or-more lines that each support both labels, so
-        //    the window cannot resolve to a single style. Abstain rather than pick a side.
-        if !dualLines.isEmpty && formalLines.isEmpty && briefLines.isEmpty && plainLines.isEmpty {
-            let ids = cueIDs(dualLines)
-            return .abstain(
-                sufficiency: .ambiguous,
-                reason: .conflictingCues,
-                cues: [cue(.formalMarker, ids), cue(.briefUtterance, ids)])
-        }
-
-        // 2. Both registers appear, in different lines: that is the `mixed` label, not a conflict.
-        if formalSupport >= 1 && briefSupport >= 1 {
+        // 1. Review finding F2: `mixed` means the registers vary *across turns*, so it needs a formal
+        //    line and a terse line that each stand on their own. Dual lines may be present too, and
+        //    their ids are reported under the cue they support, but they cannot create variation.
+        if !formalLines.isEmpty && !briefLines.isEmpty {
+            let formalCueIDs = cueIDs(formalLines + dualLines)
+            let briefCueIDs = cueIDs(briefLines + dualLines)
             return .estimate(
                 label: .mixed,
                 cues: [
-                    cue(.formalMarker, formalIDs),
-                    cue(.briefUtterance, briefIDs),
-                    cue(.styleVariesAcrossTurns, formalIDs + briefIDs),
+                    cue(.formalMarker, formalCueIDs),
+                    cue(.briefUtterance, briefCueIDs),
+                    cue(.styleVariesAcrossTurns, formalCueIDs + briefCueIDs),
                 ])
         }
 
-        // 3. A single register with enough markers/lines to call.
-        if formalSupport >= 1 && markerTotal >= StyleRules.formalMarkersForEstimate {
+        // 2. A line that is both terse and formally worded supports two labels at once and cannot be
+        //    read as either. One such line also cannot evidence cross-turn variation, so the window
+        //    abstains as ambiguous instead of being reported as `mixed`.
+        if !dualLines.isEmpty {
+            return .abstain(
+                sufficiency: .ambiguous,
+                reason: .conflictingCues,
+                cues: [cue(.formalMarker, dualIDs), cue(.briefUtterance, dualIDs)])
+        }
+
+        // 3. A single register, with enough of it to call.
+        if markerTotal >= StyleRules.formalMarkersForEstimate {
             return .estimate(label: .formal, cues: [cue(.formalMarker, formalIDs)])
         }
-        if briefSupport >= StyleRules.briefLinesForEstimate {
+        if briefLines.count >= StyleRules.briefLinesForEstimate {
             return .estimate(label: .briefReviewerLike, cues: [cue(.briefUtterance, briefIDs)])
         }
-        // `neutral` is a positive label: it needs several ordinary questions and no formal marker at
-        // all. Partial evidence never falls back to it.
+        // `neutral` is a positive label: it needs several ordinary questions and no formal marker on
+        // any question line. Partial evidence never falls back to it.
         if markerTotal == 0 && plainLines.count >= StyleRules.plainLinesForNeutral {
             return .estimate(label: .neutral, cues: [cue(.plainRegister, cueIDs(plainLines))])
         }
@@ -92,21 +94,24 @@ enum StyleEstimator {
                 sufficiency: .insufficient, reason: .weakFormalEvidence,
                 cues: [cue(.formalMarker, formalIDs)])
         }
-        if briefSupport > 0 {
+        if !briefLines.isEmpty {
             return .abstain(
                 sufficiency: .insufficient, reason: .singleBriefUtterance,
                 cues: [cue(.briefUtterance, briefIDs)])
         }
         return .abstain(
             sufficiency: .insufficient, reason: .insufficientPlainEvidence,
-            cues: [cue(.plainRegister, cueIDs(plainLines))])
+            cues: plainLines.isEmpty ? [] : [cue(.plainRegister, cueIDs(plainLines))])
     }
 
     // MARK: - Extraction
 
+    /// Review finding F1: only a question-form interviewer line carries evidence. A terse
+    /// acknowledgement ("Got it.") contributes nothing, and neither does a polite non-question
+    /// ("Thank you."), so such a line can neither reach the formal threshold nor block `neutral`.
     static func features(of line: ShadowLine) -> ShadowLineFeatures {
-        let markers = ShadowTextScan.formalMarkerCount(line.text)
         let isQuestion = ShadowTextScan.isQuestion(line.text)
+        let markers = isQuestion ? ShadowTextScan.formalMarkerCount(line.text) : 0
         let isBrief = isQuestion && ShadowTextScan.isBrief(line.text)
         let isPlain = isQuestion && !isBrief && markers == 0
             && ShadowTextScan.isLongEnoughForPlain(line.text)

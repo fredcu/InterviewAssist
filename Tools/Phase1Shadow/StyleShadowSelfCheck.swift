@@ -22,7 +22,7 @@ enum StyleShadowSelfCheck {
         var alternates: [Alternate] = []
     }
 
-    /// The 24 frozen samples: 22 in-memory windows plus the 2 window-construction cases.
+    /// The 27 frozen samples: 25 in-memory windows plus the 2 window-construction cases.
     static var allSamples: [Sample] { samples + abstainAndRejectSamples }
 
     /// The two window-construction cases are not estimator inputs, so they are counted separately
@@ -30,10 +30,10 @@ enum StyleShadowSelfCheck {
     static let windowCaseCount = 2
     static var sampleTotalCount: Int { allSamples.count + windowCaseCount }
 
-    static let sampleCount = 24
-    static let checkCount = 30
+    static let sampleCount = 27
+    static let checkCount = 33
 
-    /// Ordered results: 24 sample checks, 2 window-construction checks, 6 invariant checks.
+    /// Ordered results: 25 sample checks, 2 window-construction checks, 6 invariant checks.
     static func all() -> [(name: String, pass: Bool)] {
         var results: [(name: String, pass: Bool)] = []
         for sample in allSamples {
@@ -102,7 +102,7 @@ enum StyleShadowSelfCheck {
         ShadowConditions(language: language, phone: phone)
     }
 
-    /// The 22 synthetic windows: 8 estimates, 5 abstentions and 9 invalid inputs.
+    /// The 25 synthetic windows: 9 estimates, 7 abstentions and 9 invalid inputs.
     static var samples: [Sample] {
         [
             Sample(
@@ -180,10 +180,22 @@ enum StyleShadowSelfCheck {
                 ],
                 conditions: conditions(.chinese),
                 expected: "estimate label=mixed sufficiency=clear cues=formal-marker[T1],brief-utterance[T2],style-varies-across-turns[T1|T2]"),
+            // Review finding F1 regression: a polite non-question ("Thank you, that helps.") is not a
+            // style cue, so it must neither reach the formal threshold nor block `neutral`.
+            Sample(
+                name: "label-neutral-amid-polite-acknowledgements",
+                window: [
+                    them("T1", "Thank you, that helps."),
+                    them("T2", "What did you change in the pipeline last quarter?"),
+                    them("T3", "How many people were on the team?"),
+                    them("T4", "Which trade-offs did you accept there?"),
+                ],
+                conditions: conditions(.english),
+                expected: "estimate label=neutral sufficiency=clear cues=plain-register[T2|T3|T4]"),
         ]
     }
 
-    /// The 5 synthetic windows that must abstain, and the 9 that must be rejected as invalid input.
+    /// The 7 synthetic windows that must abstain, and the 9 that must be rejected as invalid input.
     static var abstainAndRejectSamples: [Sample] {
         [
             Sample(
@@ -241,6 +253,27 @@ enum StyleShadowSelfCheck {
                 ],
                 conditions: conditions(.english),
                 expected: "abstain sufficiency=insufficient reason=insufficient-plain-evidence cues=plain-register[T1|T2]"),
+            // Review finding F1 regression: two polite non-questions carry no style evidence at all, so
+            // a window made of them cannot reach the formal threshold. Before the fix this rendered
+            // `estimate label=formal`.
+            Sample(
+                name: "abstain-non-question-markers-ignored",
+                window: [
+                    them("T1", "Thank you."),
+                    them("T2", "Please, go on."),
+                ],
+                conditions: conditions(.english),
+                expected: "abstain sufficiency=insufficient reason=insufficient-plain-evidence cues=none"),
+            // Review finding F2 regression: one terse-and-formal line beside one ordinary question is not
+            // cross-turn variation, so the window must abstain instead of rendering `mixed`.
+            Sample(
+                name: "abstain-dual-plus-plain",
+                window: [
+                    them("T1", "Could you elaborate?"),
+                    them("T2", "What did you change in the pipeline last quarter?"),
+                ],
+                conditions: conditions(.english),
+                expected: "abstain sufficiency=ambiguous reason=conflicting-cues cues=formal-marker[T1],brief-utterance[T1]"),
             Sample(
                 name: "reject-empty-window",
                 window: [],
