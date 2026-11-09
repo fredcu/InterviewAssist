@@ -40,6 +40,12 @@ final class AppCoordinator: ObservableObject {
     private let keyStateProvider: KeyStateProvider
     /// Stands in for `translator.prepare()` + `suggester.prepare()` in tests (`nil` = the real ones).
     private let servicePreparer: (() async -> Void)?
+    /// Stands in for `suggester.suggest(...)` in tests, so a suggestion path can be driven without a
+    /// model call (`nil` = the real one).
+    typealias SuggestProvider =
+        (_ lines: [TranscriptLine], _ answers: [UUID: String], _ phone: Bool, _ profile: String)
+            async -> ReplySuggester.Outcome
+    private let suggestProvider: SuggestProvider?
     /// The service preparation in flight, tagged with the key generation it was started for, so a
     /// Paste or Start that comes after a key change never joins work that began before it.
     private var preparation: (generation: Int, task: Task<Bool, Never>)?
@@ -90,12 +96,14 @@ final class AppCoordinator: ObservableObject {
     init(
         history: HistoryLog? = nil,
         keyStateProvider: KeyStateProvider? = nil,
-        servicePreparer: (() async -> Void)? = nil
+        servicePreparer: (() async -> Void)? = nil,
+        suggestProvider: SuggestProvider? = nil
     ) {
         self.history = history ?? HistoryLog()
         self.keyStateProvider = keyStateProvider
             ?? { await Task.detached { KeychainStore.checkAvailability() }.value }
         self.servicePreparer = servicePreparer
+        self.suggestProvider = suggestProvider
         wire()
         // Deliberately no Keychain check here: the real launch-time check is owned solely by
         // `AppDelegate.applicationDidFinishLaunching`, which awaits it via `refreshKeyStateAsync()`
@@ -215,16 +223,51 @@ final class AppCoordinator: ObservableObject {
             return
         }
         guard ReplySuggester.isLongEnough(line.content) else { return }
+        requestReply(for: line, session: session)
+    }
 
+    /// Asks for an answer to the newest line from the other side again — the reply missed the point,
+    /// or Fred wants it phrased differently. Same terms as a finished line: a newer request replaces
+    /// the one in flight, the same history session token is kept, and the minimum length still applies.
+    /// Nothing else changes: the line is not submitted again, the transcript is untouched, and no new
+    /// `line` event is written — a second card (filed as `reply` / `reply_zh`) is the only effect.
+    func regenerateReply() {
+        guard canRegenerateReply, let line = newestAnswerableLine else { return }
+        requestReply(for: line, session: history.session)
+    }
+
+    /// The line Regenerate re-asks: the last one from the other side, or — in Phone mode, where one
+    /// microphone hears both sides — simply the last line.
+    var newestAnswerableLine: TranscriptLine? {
+        audioMode == .phone
+            ? transcript.lines.last
+            : transcript.lines.last { $0.speaker == .them }
+    }
+
+    /// The Regenerate button's enabled state: a key, no request in flight, and a line worth answering.
+    var canRegenerateReply: Bool {
+        guard hasAPIKey, !replies.isThinking, let line = newestAnswerableLine else { return false }
+        return ReplySuggester.isLongEnough(line.content)
+    }
+
+    /// The one path to a suggestion: a finished line and Regenerate both come through here.
+    private func requestReply(for line: TranscriptLine, session: Int) {
+        let phone = audioMode == .phone
         replyTask?.cancel()
         replies.isThinking = true
         let context = Array(transcript.lines.suffix(Config.replyContextLines))
         let profileText = profile.text
         let answers = Dictionary(replies.cards.map { ($0.lineID, $0.english) }, uniquingKeysWith: { first, _ in first })
+        let suggestProvider = self.suggestProvider
         replyTask = Task { [weak self] in
             guard let self else { return }
             let started = Date()
-            let outcome = await self.suggester.suggest(lines: context, answers: answers, phone: phone, profile: profileText)
+            let outcome: ReplySuggester.Outcome
+            if let suggestProvider {
+                outcome = await suggestProvider(context, answers, phone, profileText)
+            } else {
+                outcome = await self.suggester.suggest(lines: context, answers: answers, phone: phone, profile: profileText)
+            }
             guard !Task.isCancelled else { return }
             self.replies.isThinking = false
             let ms = Int(Date().timeIntervalSince(started) * 1000)

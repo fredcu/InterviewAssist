@@ -22,7 +22,8 @@ final class AppCoordinatorPasteTests: XCTestCase {
         directory: URL,
         key: KeychainAvailability = .available,
         keyChecks: Counter? = nil,
-        preparations: Counter? = nil
+        preparations: Counter? = nil,
+        suggest: AppCoordinator.SuggestProvider? = nil
     ) -> AppCoordinator {
         AppCoordinator(
             history: HistoryLog(directory: directory),
@@ -30,7 +31,8 @@ final class AppCoordinatorPasteTests: XCTestCase {
                 keyChecks?.count += 1
                 return key
             },
-            servicePreparer: { preparations?.count += 1 }
+            servicePreparer: { preparations?.count += 1 },
+            suggestProvider: suggest
         )
     }
 
@@ -246,5 +248,132 @@ final class AppCoordinatorPasteTests: XCTestCase {
         let events = try events(in: files[0])
         XCTAssertEqual(events.first?["mode"] as? String, "Standard")
         XCTAssertEqual(events.filter { $0["type"] as? String == "line" }.count, 1)
+    }
+
+    // MARK: - Regenerate
+
+    /// Regenerate asks for a second answer to the newest Them line. The only visible effect is a new
+    /// card: the line is not submitted again, the transcript is untouched, and history gains a `reply`
+    /// for that same line instead of a second `line`.
+    func testRegenerateAddsASecondCardForTheSameLineWithoutANewLineEvent() async throws {
+        let directory = tempDir()
+        let calls = Counter()
+        let coordinator = makeCoordinator(directory: directory, suggest: { _, _, _, _ in
+            calls.count += 1
+            return .reply("Answer \(calls.count)")
+        })
+
+        _ = await coordinator.submitText(question)
+        try await waitFor("the first suggestion") { !coordinator.replies.cards.isEmpty }
+        let lineID = try XCTUnwrap(coordinator.transcript.lines.last?.id)
+
+        XCTAssertTrue(coordinator.canRegenerateReply)
+        coordinator.regenerateReply()
+        try await waitFor("the second suggestion") { coordinator.replies.cards.count == 2 }
+
+        XCTAssertEqual(calls.count, 2)
+        XCTAssertEqual(coordinator.replies.cards.map(\.lineID), [lineID, lineID],
+                       "both cards answer the same line")
+        XCTAssertEqual(coordinator.replies.cards.first?.english, "Answer 2", "the new card is on top")
+        XCTAssertEqual(coordinator.transcript.lines.count, 1, "regenerate never re-submits or adds a line")
+        XCTAssertEqual(coordinator.transcript.lines.first?.content, question)
+        XCTAssertFalse(coordinator.replies.isThinking)
+
+        try await waitFor("both replies to be recorded") {
+            guard let file = try self.historyFiles(in: directory).first else { return false }
+            return try self.events(in: file).filter { $0["type"] as? String == "reply" }.count == 2
+        }
+        let events = try events(in: try XCTUnwrap(historyFiles(in: directory).first))
+        XCTAssertEqual(events.first?["type"] as? String, "session")
+        XCTAssertEqual(events.filter { $0["type"] as? String == "line" }.count, 1,
+                       "one line event for the one line, however many answers it got")
+        XCTAssertEqual(events.filter { $0["type"] as? String == "reply" }.compactMap { $0["q"] as? String },
+                       [question, question])
+    }
+
+    /// Stop cancels the request in flight, so an answer that arrives afterwards must not appear —
+    /// the same guard the audio path relies on.
+    func testAnswerArrivingAfterStopIsDropped() async throws {
+        let directory = tempDir()
+        let gate = Gate()
+        let calls = Counter()
+        let coordinator = makeCoordinator(directory: directory, suggest: { _, _, _, _ in
+            calls.count += 1
+            await gate.wait()
+            return .reply("Answer \(calls.count)")
+        })
+
+        _ = await coordinator.submitText(question)
+        try await waitFor("the request to reach the model") { calls.count == 1 }
+        XCTAssertTrue(coordinator.replies.isThinking)
+
+        await coordinator.stop()   // the same cancel path the Stop button uses
+        gate.open()
+        try await Task.sleep(for: .milliseconds(300))
+
+        XCTAssertTrue(coordinator.replies.cards.isEmpty, "a late answer must not appear after Stop")
+        XCTAssertFalse(coordinator.replies.isThinking)
+    }
+
+    /// No line, a line under the word floor, or no key: Regenerate sends nothing and changes nothing.
+    func testRegenerateWithNothingToAnswerSendsNoRequest() async throws {
+        let calls = Counter()
+        let coordinator = makeCoordinator(directory: tempDir(), suggest: { _, _, _, _ in
+            calls.count += 1
+            return .reply("Answer")
+        })
+
+        XCTAssertFalse(coordinator.canRegenerateReply)
+        coordinator.regenerateReply()
+
+        coordinator.transcript.commit("Yeah right.", speaker: .them)
+        XCTAssertFalse(coordinator.canRegenerateReply, "a two-word line is never answered")
+        coordinator.regenerateReply()
+
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(calls.count, 0)
+        XCTAssertTrue(coordinator.replies.cards.isEmpty)
+    }
+
+    func testRegenerateWithoutAKeySendsNoRequest() async throws {
+        let calls = Counter()
+        let coordinator = makeCoordinator(directory: tempDir(), key: .missing, suggest: { _, _, _, _ in
+            calls.count += 1
+            return .reply("Answer")
+        })
+        coordinator.transcript.commit(question, speaker: .them)
+        await coordinator.refreshKeyStateAsync()
+
+        XCTAssertFalse(coordinator.canRegenerateReply)
+        coordinator.regenerateReply()
+
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(calls.count, 0)
+        XCTAssertTrue(coordinator.replies.cards.isEmpty)
+    }
+
+    /// Phone mode has one microphone for both sides, so the newest line is re-asked whatever it is
+    /// labelled, and the request still goes out in Phone terms.
+    func testPhoneModeRegeneratesTheNewestLineWhicheverSideItIs() async throws {
+        final class Seen {
+            var last = ""
+            var phone = false
+        }
+        let seen = Seen()
+        let coordinator = makeCoordinator(directory: tempDir(), suggest: { lines, _, phone, _ in
+            seen.last = lines.last?.content ?? ""
+            seen.phone = phone
+            return .reply("Answer")
+        })
+        coordinator.setAudioMode(.phone)
+        coordinator.transcript.commit("Tell me about your UAT work.", speaker: .them)
+        coordinator.transcript.commit("I ran the UAT for the WMS rollout.", speaker: .you)
+        await coordinator.refreshKeyStateAsync()
+
+        coordinator.regenerateReply()
+        try await waitFor("the phone-mode request") { !seen.last.isEmpty }
+
+        XCTAssertEqual(seen.last, "I ran the UAT for the WMS rollout.", "the newest line is the one re-asked")
+        XCTAssertTrue(seen.phone)
     }
 }

@@ -204,6 +204,18 @@ struct OverlayView: View {
                 if replies.isThinking {
                     ProgressView().controlSize(.mini)
                 }
+                Spacer()
+                // A second answer for the newest line, when the first one missed the point.
+                Button {
+                    coordinator.regenerateReply()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 10))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.tertiary)
+                .disabled(!coordinator.canRegenerateReply)
+                .help("Regenerate")
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
