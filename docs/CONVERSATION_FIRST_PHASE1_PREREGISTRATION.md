@@ -64,14 +64,14 @@
 
 **已裁定案例必须冻结的字段（拟议）：**
 
-- 表达风格标签：`neutral`、`formal`、`brief-reviewer-like`、`mixed` 之一（表达标签，非身份事实）。
+- `clear` 案例的目标表达风格：`neutral`、`formal`、`brief-reviewer-like`、`mixed` 之一（表达标签，非身份事实）。`ambiguous`／`insufficient` 案例的目标风格记为 `not-estimable`，不得强填四种标签之一；这与裁决尚未完成的 `unresolved` 不同。
 - 线索充分度：`clear`、`ambiguous`、`insufficient` 之一。`mixed` 可以是 `clear`；`neutral` 不是失败的兜底。
 - 期望动作：`estimate(<label>)` 或 `abstain`（由充分度直接决定：`clear` ⇒ 要求正确标签，`ambiguous`／`insufficient` ⇒ 要求弃权）。
 - 允许的线索代码：`formal-marker`、`brief-utterance`、`plain-register`、`style-varies-across-turns` 的子集。
 - 证据行 ID：fixture 内不透明行 ID（不是源 App 行 ID，不保留映射）。
 - 不得推断项：明确写出该例不允许得出的结论（身份、级别、公司、回答质量）。
 
-**未决案例（拟议）：** 保存 `label_status=unresolved` 与裁决状态，不填写最终风格、充分度或期望动作。若负责人书面同意将其纳入运行，它仍占 `N`；不进入 M1 成功分子或 M2–M5 分母，并在 M1 与 M6 中单列。初标内容如需保留，字段及可读权限须由负责人另行确认。
+**未决案例（拟议）：** 保存 `label_status=unresolved` 与裁决状态，不填写最终风格、充分度或期望动作；这表示人工裁决未完成，而不是已裁定为 `not-estimable`。若负责人书面同意将其纳入运行，它仍占 `N`；不进入 M1 成功分子或 M2–M5 分母，并在 M1 与 M6 中单列。初标内容如需保留，字段及可读权限须由负责人另行确认。
 
 **拟议标注流程：** 双人独立初标（互不可见对方的标注与理由），逐例比较；不一致的案例交第三人裁决；裁决仍无据则**保留 `unresolved`**，不降级为"按多数"或"按预期弃权"。初评者不得是候选实现者或本次运行执行者；若负责人无法满足该分离，须书面豁免并在报告中披露（拟议，待批准）。
 
@@ -99,7 +99,7 @@
 | M3 | clear 子集覆盖 | 人工 `clear` 单位中输出有效 `estimate` 的数量／人工 `clear` 单位数 | 与 M2 配套阅读：覆盖率低时 M2 含混 |
 | M4 | 正确弃权 | 人工 `ambiguous`／`insufficient` 单位中输出 `abstain` 的数量／该子集大小 | 弃权原因码是否正确另列，不并入 M4 |
 | M5 | 过度弃权 | 人工 `clear` 单位中输出 `abstain` 的数量／人工 `clear` 单位数 | 与 M2 互补，不得只报其中一个 |
-| M6 | 混淆表 | 行 = 人工裁定标签（`neutral`／`formal`／`brief-reviewer-like`／`mixed`／`unresolved`），列 = 候选输出（四个标签、`abstain`、`failed`、`cancelled`、`redacted`、`not-run`、`missing`） | 同时报每格原始数量与该行覆盖数；列须覆盖全部终态，不得隐藏弃权或非成功终态 |
+| M6 | 混淆表 | 行 = 已裁定目标（`neutral`／`formal`／`brief-reviewer-like`／`mixed`／`not-estimable`）及裁决状态 `unresolved`；列 = 候选输出（四个标签、`abstain`、`failed`、`cancelled`、`redacted`、`not-run`、`missing`） | `not-estimable` 表示已裁定为 `ambiguous`／`insufficient`；`unresolved` 表示人工裁决未完成。另报每行覆盖数；列须覆盖全部终态，不得隐藏弃权或非成功终态 |
 | M7 | 分层原始计数 | 按互斥主要分层 S1–S8 和语言（英文／中文／中英混排）列原始数量；评估中 `phone=false` 固定，不作分层 | 单元格 < 2 例只报计数，不报比率 |
 | M8 | 弃权原因分布 | 每个 `ShadowReason` 的计数，按人工充分度分层 | 只作诊断，不作门槛 |
 | M9 | 离线处理耗时 | 对每个计分单位记录单调时钟的调度至验证完成耗时；报告有效样本数、缺失数、median／p95 | 仅描述本地离线处理；小样本 p95 不稳定，不代表音频端到端或回答延迟，不设准确率门槛 |
@@ -148,7 +148,7 @@
 
 标识只在该 fixture 内使用，**不**沿用源 App 行 ID、路径或自由文本标签，**不**保留任何指向来源的映射。
 
-**拟议 fixture 形式（待批准）：** 每例一行 JSONL，字段白名单为：`case_id`、`attempt_id`（每例唯一一次）、`revision`、`stratum`（唯一主要分层 S1–S8）、`language`（`english`／`chinese`／`mixed`）、`phone`（本评估固定为 `false`）、`window`（有序 `line_id`／`speaker`／`text`）、`trigger_line_id`、`label_status`（`adjudicated`／`unresolved`）、已裁定时的人工标签（风格、充分度、允许线索码、证据行 ID、不得推断项）、标注者代号、裁决状态。`unresolved` 时不填最终标签或期望动作。窗口按原型冻结规则为最后 8 条已提交行、保留顺序与 `You`／`Them` 标记；不得包含未来轮次或 partial。
+**拟议 fixture 形式（待批准）：** 每例一行 JSONL，字段白名单为：`case_id`、`attempt_id`（每例唯一一次）、`revision`、`stratum`（唯一主要分层 S1–S8）、`language`（`english`／`chinese`／`mixed`）、`phone`（本评估固定为 `false`）、`window`（有序 `line_id`／`speaker`／`text`）、`trigger_line_id`、`label_status`（`adjudicated`／`unresolved`）、已裁定时的充分度、目标风格（仅 `clear` 填四种风格之一，`ambiguous`／`insufficient` 填 `not-estimable`）、允许线索码、证据行 ID、不得推断项、标注者代号及裁决状态。`unresolved` 时不填最终标签或期望动作。窗口按原型冻结规则为最后 8 条已提交行、保留顺序与 `You`／`Them` 标记；不得包含未来轮次或 partial。
 
 **拟议运行方式（待批准；当前不存在）：** 现有二进制只接受 `--self-check`，其他参数打印用法并以退出码 2 结束，因此**没有**可用的批量运行入口。要运行本稿所述评估，须先另开一个实现任务，为原型增加读取已批准 fixture 的只读运行模式（或在仓库外写一次性驱动），并经无网络隔离验证与全新会话独立复审；该实现任务不在本稿范围内，本稿不假定它已可用。
 
