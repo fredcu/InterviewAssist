@@ -2,6 +2,8 @@
 
 **状态：负责人已于 2026-11-09 冻结下列方案范围、样本单位、标注原则、描述性指标口径及本地数据生命周期决定；只授权更新文档，未授权创建 fixture、实现运行入口或运行评估。** 本文件范围仅限**本地规则原型 `StyleEstimator` ＋纯人工合成输入**。此前未创建 fixture、数据根、运行记录或报告；未运行评估；未改 `Tools/Phase1Shadow/` 源码、阈值或自检样例；未接入 App、`AppCoordinator`、`ReplySuggester.suggest` 或 Phase 0 harness；未读取 Profile、个人 History、回答卡片、凭据或日志；未发起网络／API／模型调用。下文明确列为“负责人待决”的事项仍未批准。
 
+**2026-11-09 实现状态更新（不改变任何已冻结决定）：** 负责人此后在同一授权路径上另行批准并已实现两个只读入口——`--run-fixture`（单一严格 fixture 的原型运行，已通过全新会话独立复审）与 `--measure-fixture --labels`（独立标签 manifest 对账与 M1–M9 计量，待全新会话独立复审）。两者只读命令行给定路径、只写 stdout，不建目录、不写文件、不联网。它们**不构成**评估运行授权：fixture 与标签内容、`N`、次数、标签流程、输出目录与标注人员仍待决，本稿不宣称任何评估已获准或已运行。
+
 依据：[当前路线](CONVERSATION_FIRST_ROADMAP.md)、[Phase 0 规程](CONVERSATION_FIRST_PHASE0_PLAN.md)、[Phase 1 Shadow 设计方案](CONVERSATION_FIRST_PHASE1_SHADOW_PLAN.md)与 [Shadow 原型说明](../Tools/Phase1Shadow/README.md)。
 
 候选对象：`main@10246451c76180d396edbccd50ab659a0131ad72` 起的本地规则原型（`StyleEstimate.swift`、`StyleEstimator.swift`、`StyleRules.swift`、`StyleShadowSelfCheck.swift`、`Phase1ShadowMain.swift`）。`1024645..4d34c0a` 对该目录的唯一改动是 `README.md` 预期尾部的 3 行数字修正，原型代码零改动，因此候选代码等于 `1024645`。该原型是固定阈值规则集，不是分类器；本稿评估的是这套规则在冻结合成集上的标签与弃权行为，不是模型质量。
@@ -156,13 +158,21 @@ fixture 与运行产物不提交到 Git。增加案例、重复次数、`phone=t
 
 标识只在该 fixture 内使用，**不**沿用源 App 行 ID、路径或自由文本标签，**不**保留任何指向来源的映射。
 
-**拟议 fixture 形式（待批准）：** 每例一行 JSONL，字段白名单为：`case_id`、`attempt_id`（每例唯一一次）、`revision`、`stratum`（唯一主要分层 S1–S8）、`language`（`english`／`chinese`／`mixed`）、`phone`（本评估固定为 `false`）、`window`（有序 `line_id`／`speaker`／`text`）、`trigger_line_id`、`label_status`（`adjudicated`／`unresolved`）、已裁定时的充分度、目标风格（仅 `clear` 填四种风格之一，`ambiguous`／`insufficient` 填 `not-estimable`）、允许线索码、证据行 ID、不得推断项、标注者代号及裁决状态。`unresolved` 时不填最终标签或期望动作。窗口按原型冻结规则为最后 8 条已提交行、保留顺序与 `You`／`Them` 标记；不得包含未来轮次或 partial。
+**fixture 形式（已实现为严格只读 schema；内容仍待批准）：** 一个 JSON 对象；根字段白名单为 `fixture_version`、`revision`、`units`，每单位字段白名单为 `case_id`、`attempt_id`（每例唯一一次）、`stratum`（唯一主要分层 S1–S8）、`language`（`english`／`chinese`／`mixed`）、`phone`（本评估固定为 `false`）、`trigger_line_id`、`window`（有序 `line_id`／`speaker`／`text`）。窗口按原型冻结规则为最后 8 条已提交行、保留顺序与 `You`／`Them` 标记；不得包含未来轮次或 partial。**标签不写进 fixture**：已裁定的 `label_status`、充分度与目标风格放在独立标签 manifest 中（见下一条），因此标签字段一旦出现在 fixture 里就会被当作未知字段停止。
 
-**拟议运行方式（待批准；当前不存在）：** 现有二进制只接受 `--self-check`，其他参数打印用法并以退出码 2 结束，因此**没有**可用的批量运行入口。要运行本稿所述评估，须先另开一个实现任务，为原型增加读取已批准 fixture 的只读运行模式（或在仓库外写一次性驱动），并经无网络隔离验证与全新会话独立复审；该实现任务不在本稿范围内，本稿不假定它已可用。
+**标签 manifest 形式（实现接口提案，待批准）：** 独立 JSON 对象，根字段为 `manifest_version`、`revision`、`labels`；每条为 `case_id`、`attempt_id`、`label_status`（仅 `adjudicated`；`unresolved` 在运行前禁止）、`sufficiency`（`clear`／`ambiguous`／`insufficient`）、`target_style`（`clear` 填四种风格之一，其余填 `not-estimable`）。期望动作由冻结标签直接决定：`clear` 要求 `estimate(<target>)`，其余要求弃权。按 `(case_id, attempt_id)` 与 fixture 一对一核对，重复、遗漏、多余、未知取值或 `unresolved` 一律停止。第 3 节要求的其余标注内容（允许线索码、证据行 ID、不得推断项、标注者代号）仍属人工标注记录，当前机器接口不读取；它们如何随 manifest 一并冻结与校验仍待负责人决定。
+
+**运行方式（已实现，仍需运行授权）：** 二进制现有三个只读入口与三个内存自检模式：
+
+- `--run-fixture <path> [--expect-units <n>]`：读取一个严格 fixture，逐单位调用冻结估计器，输出一单位一条白名单记录；**不**计算 M1–M9，也不逐单位计时。
+- `--measure-fixture <path> --labels <path> [--expect-units <n>]`：读取同一严格 fixture 与独立标签 manifest，按 `(case_id, attempt_id)` 一对一核对后逐单位入账，输出终态账本与 M1–M9，含单调时钟测得的逐单位「调度至验证完成」耗时。
+- `--self-check`、`--verify-fixture-runner`、`--verify-measure`：内存自检，不读取任何评估材料。
+
+两个读文件的模式都只读命令行给出的路径、只写 stdout，不建目录、不写文件、不联网，并已在拒绝网络与文件写入的隔离环境中验证。**入口存在不构成运行授权**：fixture 与标签内容、`N`、次数、标签流程与本地输出目录仍须负责人另行书面批准，本稿不假定任何评估已运行。上述字段名与格式是**实现接口提案**，不是已批准的真实评估数据格式。
 
 **拟议记录字段白名单（待批准）：**
 
-- 允许：`case_id`、`attempt_id`、`revision`、唯一主要 `stratum`、`language`、固定的 `phone=false`、`label_status`、已裁定时的人工标签与充分度、候选源码版本、`case`／`fixture` 哈希、裁决状态、候选输出标签或弃权原因码、允许的线索码与 fixture 内行 ID、终态、单调时钟的调度至验证完成耗时、适配器版本与生成时间。
+- 允许：`case_id`、`attempt_id`、`revision`、唯一主要 `stratum`、`language`、固定的 `phone=false`、`label_status`、已裁定时的人工标签与充分度、期望动作、`case`／`fixture` 哈希（仍待决，见下）、候选源码版本、候选输出标签或弃权原因码、允许的线索码与 fixture 内行 ID、终态、单调时钟的调度至验证完成耗时、适配器版本与生成时间。当前只读计量入口实际输出的是该白名单的子集——ID、闭合标签／原因码／线索码、计数、终态与耗时；`case`／`fixture` 内容哈希、候选源码版本与生成时间尚未输出，因为其保留与否仍待负责人决定。
 - 禁止：Profile 内容、对话正文副本、回答文本、自由文本理由或引文、请求／响应包、错误正文、凭据、稳定身份标签、重识别映射、外部服务端信息。
 
 输入文本只存在于已批准的 fixture 存储中，不复制成日志；输出先在内存中比对字段白名单，出现白名单外内容即停止该批并只记允许的错误类别。
@@ -173,7 +183,7 @@ fixture 与运行产物不提交到 Git。增加案例、重复次数、`phone=t
 
 **仍待决定：** 实际运行路径与本地文件权限；是否在白名单内保留 `case`／`fixture` 内容哈希；是否要求运行前人工检查合成材料。用户已决定数据留在本地且由用户管理保留、备份和删除；在运行单独获批前不创建目录或写入数据。
 
-**理由：** 只保存最小可复核证据，是因为本评估的结论只需要"标签、弃权、终态、耗时"，而对话正文一旦进日志就变成第二份语料。输入均为纯合成，产物保持在用户本地，且用户自行管理本地保留与删除。标识必须满足原型的不透明 ID 规则，否则运行时会直接 `rejected`，把数据缺陷伪装成候选失败。明确写出"运行入口当前不存在"，是为了避免后续会话把本稿当成已可执行的运行计划。
+**理由：** 只保存最小可复核证据，是因为本评估的结论只需要"标签、弃权、终态、耗时"，而对话正文一旦进日志就变成第二份语料。输入均为纯合成，产物保持在用户本地，且用户自行管理本地保留与删除。标识必须满足原型的不透明 ID 规则，否则运行时会直接 `rejected`，把数据缺陷伪装成候选失败。写明"入口已实现但仍需运行授权"，是为了避免后续会话把已完成的工具当成已批准的评估计划；把标签移出 fixture、放进独立 manifest，是为了让估计器读到的输入里永远不可能夹带人工标签。
 
 ## 7. 停止条件
 
@@ -207,13 +217,15 @@ fixture 与运行产物不提交到 Git。增加案例、重复次数、`phone=t
 | 初标与裁决人员的实际身份及分配 | 开始标注前确定；不生成标签文件前不得推断为已落实 |
 | 运行 fixture 的内容哈希与是否人工检查 | 不创建 fixture；另行批准运行计划时决定 |
 | 评估数据的实际本地目录与本地访问控制 | 不创建目录或运行产物；用户保留、备份与删除权不受项目管理 |
-| 是否授权只读 fixture 运行入口实现 | 未获另行授权前不改 `Tools/Phase1Shadow/` 源码、自检样例或阈值 |
+| 只读运行入口与离线计量入口的授权与复审状态 | 已获授权：`--run-fixture` 已实现并通过全新会话独立复审；`--measure-fixture`＋独立标签 manifest 已实现、待全新会话独立复审。冻结规则、阈值与 28 个自检样例未改；未获运行授权前不创建 fixture 或标签文件、不运行评估 |
+| 标签记录中机器接口未涵盖的字段如何冻结与校验 | 允许线索码、证据行 ID、不得推断项与标注者代号由人工标注记录承载；在负责人决定前不写入 fixture 或 manifest |
 
 **已完成与后续审批顺序：**
 
 1. 本稿的方案与指标口径已由负责人书面冻结，且已完成三次全新独立文档复审。
-2. 负责人另行明确授权只读 fixture 运行入口实现后，才可开实现任务；范围限于 `Tools/Phase1Shadow/`，先做无网络隔离验证，再交全新会话独立复审。
-3. 实现通过后，负责人仍须单独批准具体合成 fixture、运行次数与本地输出目录，才能运行评估。
+2. 负责人已另行明确授权只读 fixture 运行入口实现（范围限于 `Tools/Phase1Shadow/`），无网络隔离验证与全新会话独立复审均已完成。
+3. 离线计量入口（`--measure-fixture` 与独立标签 manifest、M1–M9）已在同一范围内实现，仍待全新会话独立复审；其字段格式仍为实现接口提案。
+4. 上述实现通过后，负责人仍须单独批准具体合成 fixture、标签内容与哈希、运行次数与本地输出目录，才能运行评估。
 
 模型／API 调用、真实或脱敏材料、App／Phase 0 接入与 Phase 2 始终需要单独批准。本稿不授权这些事项，也不自行签 PASS 或把任何复审意见表述为评估批准。
 

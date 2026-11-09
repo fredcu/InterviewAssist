@@ -108,6 +108,33 @@ enum Phase1FixtureRun {
         /// offending unit is not printed.
         case recordNotWhitelisted = "record-not-whitelisted"
 
+        // The label manifest cannot be used, or it does not reconcile with the fixture. Only the
+        // offline measurement entry reads labels, so the single-fixture runner can never report these.
+        case labelUnreadable = "label-unreadable"
+        case labelNotJSON = "label-not-json"
+        case labelRootNotObject = "label-root-not-object"
+        case labelUnknownField = "label-unknown-field"
+        case labelMissingField = "label-missing-field"
+        case labelTypeMismatch = "label-type-mismatch"
+        case labelVersionUnsupported = "label-version-unsupported"
+        case labelEntriesEmpty = "label-entries-empty"
+        case labelNonOpaqueID = "label-non-opaque-id"
+        case labelUnknownStatus = "label-unknown-status"
+        /// An adjudication is still open. The frozen plan forbids starting a run with `unresolved`
+        /// cases, so this stops before any unit is estimated.
+        case labelUnresolved = "label-unresolved"
+        case labelUnknownSufficiency = "label-unknown-sufficiency"
+        case labelUnknownTargetStyle = "label-unknown-target-style"
+        /// `clear` without one of the four styles, or `ambiguous`/`insufficient` with one.
+        case labelTargetInconsistent = "label-target-inconsistent"
+        case labelDuplicateEntry = "label-duplicate-entry"
+        /// A fixture unit has no label. The frozen plan requires a one-to-one frozen label file.
+        case labelMissingEntry = "label-missing-entry"
+        /// A label names a `(case_id, attempt_id)` the fixture does not plan.
+        case labelExtraEntry = "label-extra-entry"
+        /// The monotonic clock went backwards, so dispatch and verification cannot be paired.
+        case clockNonMonotonic = "clock-non-monotonic"
+
         /// Fixture defects exit `3` because no evidence was produced; a whitelist violation exits `1`
         /// because the batch had already started emitting.
         var exitCode: Int32 {
@@ -365,14 +392,18 @@ enum Phase1FixtureRun {
     /// Names the first offending key in a stable order. An unknown key is named only when the name is
     /// itself a safe token; its value is never named, and neither is any fixture text. A key that is
     /// not renderable keeps the container's fixed path and reports the generic marker instead, so a
-    /// fixture cannot spell into the stop line.
-    private static func checkKeys(_ object: [String: Any], allowed: Set<String>, path: String?)
-        throws
-    {
+    /// fixture cannot spell into the stop line. `unknownCode` lets the label manifest reuse the same
+    /// walk while reporting its own file's reason code.
+    static func checkKeys(
+        _ object: [String: Any],
+        allowed: Set<String>,
+        path: String?,
+        unknownCode: StopCode = .fixtureUnknownField
+    ) throws {
         let unknown = Set(object.keys).subtracting(allowed).sorted()
         guard let first = unknown.first else { return }
         let token = Stop.isRenderableField(first) ? first : Stop.unrecognizedField
-        throw Stop(code: .fixtureUnknownField, field: path.map { "\($0).\(token)" } ?? token)
+        throw Stop(code: unknownCode, field: path.map { "\($0).\(token)" } ?? token)
     }
 
     /// A coding path as `units[0].window[1].text`, so a reported field is stable and comparable.
