@@ -92,6 +92,9 @@ enum Phase1FixtureRun {
         case fixtureVersionUnsupported = "fixture-version-unsupported"
         case fixtureUnitsEmpty = "fixture-units-empty"
         case fixtureUnitCountMismatch = "fixture-unit-count-mismatch"
+        /// A JSON object repeats a member name. `JSONSerialization` keeps only the last one, so the raw
+        /// text is refused instead of resolving which of the two the author meant.
+        case fixtureDuplicateField = "fixture-duplicate-field"
         // The fixture is well-formed but a unit breaks a frozen rule.
         case unitNonOpaqueID = "unit-non-opaque-id"
         case unitUnknownStratum = "unit-unknown-stratum"
@@ -132,6 +135,12 @@ enum Phase1FixtureRun {
         case labelMissingEntry = "label-missing-entry"
         /// A label names a `(case_id, attempt_id)` the fixture does not plan.
         case labelExtraEntry = "label-extra-entry"
+        /// A JSON object in the manifest repeats a member name; the fixture's twin is
+        /// `fixture-duplicate-field`.
+        case labelDuplicateField = "label-duplicate-field"
+        /// The manifest was frozen against a different fixture revision than the one being measured.
+        /// Reusing the same ids for new material would silently pair old labels with new fixtures.
+        case labelRevisionMismatch = "label-revision-mismatch"
         /// The monotonic clock went backwards, so dispatch and verification cannot be paired.
         case clockNonMonotonic = "clock-non-monotonic"
 
@@ -275,6 +284,14 @@ enum Phase1FixtureRun {
         }
         guard let root = object as? [String: Any] else {
             throw Stop(code: .fixtureRootNotObject)
+        }
+
+        // `JSONSerialization` collapses a repeated member — the last one wins — so `{"phone": false,
+        // "phone": true}` would be validated as a single value and the other would vanish. The raw text
+        // is scanned before any value is used: a repeat is a schema fault, not a preference to resolve.
+        if let repeated = Phase1JSONScan.repeatedMemberPath(data) {
+            throw Stop(
+                code: .fixtureDuplicateField, field: repeated.isEmpty ? nil : repeated)
         }
 
         // Unknown keys are reported before types, so a typo shows up as a named field instead of as

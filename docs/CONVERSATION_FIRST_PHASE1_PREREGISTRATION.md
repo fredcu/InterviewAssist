@@ -158,9 +158,9 @@ fixture 与运行产物不提交到 Git。增加案例、重复次数、`phone=t
 
 标识只在该 fixture 内使用，**不**沿用源 App 行 ID、路径或自由文本标签，**不**保留任何指向来源的映射。
 
-**fixture 形式（已实现为严格只读 schema；内容仍待批准）：** 一个 JSON 对象；根字段白名单为 `fixture_version`、`revision`、`units`，每单位字段白名单为 `case_id`、`attempt_id`（每例唯一一次）、`stratum`（唯一主要分层 S1–S8）、`language`（`english`／`chinese`／`mixed`）、`phone`（本评估固定为 `false`）、`trigger_line_id`、`window`（有序 `line_id`／`speaker`／`text`）。窗口按原型冻结规则为最后 8 条已提交行、保留顺序与 `You`／`Them` 标记；不得包含未来轮次或 partial。**标签不写进 fixture**：已裁定的 `label_status`、充分度与目标风格放在独立标签 manifest 中（见下一条），因此标签字段一旦出现在 fixture 里就会被当作未知字段停止。
+**fixture 形式（已实现为严格只读 schema；内容仍待批准）：** 一个 JSON 对象；根字段白名单为 `fixture_version`、`revision`、`units`，每单位字段白名单为 `case_id`、`attempt_id`（每例唯一一次）、`stratum`（唯一主要分层 S1–S8）、`language`（`english`／`chinese`／`mixed`）、`phone`（本评估固定为 `false`）、`trigger_line_id`、`window`（有序 `line_id`／`speaker`／`text`）。任何对象层级出现重复成员名即在取值前停止；已转义的同一名字（如 `"\u0074arget_style"`）也算重复。窗口按原型冻结规则为最后 8 条已提交行、保留顺序与 `You`／`Them` 标记；不得包含未来轮次或 partial。**标签不写进 fixture**：已裁定的 `label_status`、充分度与目标风格放在独立标签 manifest 中（见下一条），因此标签字段一旦出现在 fixture 里就会被当作未知字段停止。
 
-**标签 manifest 形式（实现接口提案，待批准）：** 独立 JSON 对象，根字段为 `manifest_version`、`revision`、`labels`；每条为 `case_id`、`attempt_id`、`label_status`（仅 `adjudicated`；`unresolved` 在运行前禁止）、`sufficiency`（`clear`／`ambiguous`／`insufficient`）、`target_style`（`clear` 填四种风格之一，其余填 `not-estimable`）。期望动作由冻结标签直接决定：`clear` 要求 `estimate(<target>)`，其余要求弃权。按 `(case_id, attempt_id)` 与 fixture 一对一核对，重复、遗漏、多余、未知取值或 `unresolved` 一律停止。第 3 节要求的其余标注内容（允许线索码、证据行 ID、不得推断项、标注者代号）仍属人工标注记录，当前机器接口不读取；它们如何随 manifest 一并冻结与校验仍待负责人决定。
+**标签 manifest 形式（实现接口提案，待批准）：** 独立 JSON 对象，根字段为 `manifest_version`、`revision`、`labels`；每条为 `case_id`、`attempt_id`、`label_status`（仅 `adjudicated`；`unresolved` 在运行前禁止）、`sufficiency`（`clear`／`ambiguous`／`insufficient`）、`target_style`（`clear` 填四种风格之一，其余填 `not-estimable`）。**manifest 的 `revision` 必须与 fixture 的 `revision` 相同**：同一 ID 在新 revision 复用时会静默把旧标签配到新 fixture，因此不一致在任何单位被估计前停止。期望动作由冻结标签直接决定：`clear` 要求 `estimate(<target>)`，其余要求弃权。按 `(case_id, attempt_id)` 与 fixture 一对一核对，重复、遗漏、多余、未知取值或 `unresolved` 一律停止；manifest 同样拒绝重复成员名。第 3 节要求的其余标注内容（允许线索码、证据行 ID、不得推断项、标注者代号）仍属人工标注记录，当前机器接口不读取；它们如何随 manifest 一并冻结与校验仍待负责人决定。
 
 **运行方式（已实现，仍需运行授权）：** 二进制现有三个只读入口与三个内存自检模式：
 

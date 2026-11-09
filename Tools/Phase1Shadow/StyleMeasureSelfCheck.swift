@@ -10,7 +10,7 @@ import Foundation
 enum StyleMeasureSelfCheck {
     /// The declared number of checks. `Phase1ShadowMain` reconciles it with the number that ran, so a
     /// check cannot be dropped silently.
-    static let checkCount = 39
+    static let checkCount = 44
 
     /// Ordered checks over the label manifest, the ledger, the metric arithmetic and the clock.
     static func all() -> [(name: String, pass: Bool)] {
@@ -32,6 +32,11 @@ enum StyleMeasureSelfCheck {
             ("labels-reject-nonopaque-id", labelsRejectNonOpaqueID()),
             ("labels-reject-empty", labelsRejectEmpty()),
             ("labels-do-not-mix-into-fixture", labelsDoNotMixIntoFixture()),
+            ("labels-reject-revision-mismatch", labelsRejectRevisionMismatch()),
+            ("labels-reject-duplicate-field", labelsRejectDuplicateField()),
+            ("fixture-rejects-duplicate-field", fixtureRejectsDuplicateField()),
+            ("duplicate-field-at-line-level", duplicateFieldAtLineLevel()),
+            ("duplicate-field-stop-omits-values", duplicateFieldStopOmitsValues()),
             ("measure-one-line-per-unit", measureOneLinePerUnit()),
             ("measure-books-estimate-terminal", measureBooksEstimateTerminal()),
             ("measure-books-abstain-terminal", measureBooksAbstainTerminal()),
@@ -316,6 +321,64 @@ extension StyleMeasureSelfCheck {
                 window: StyleFixtureRunSelfCheck.formalWindow()),
         ])
         return preparationStop(fixture, labels([entry()]))?.code == .fixtureUnknownField
+    }
+
+    /// A manifest records the revision it was frozen against. Reusing an id in a later revision must not
+    /// let an old label attach to new material, so the mismatch stops before anything is estimated.
+    static func labelsRejectRevisionMismatch() -> Bool {
+        preparationStop(oneUnitFixture(), labels([entry()], revision: "r2"))?.code
+            == .labelRevisionMismatch
+    }
+
+    /// `JSONSerialization` keeps only the last of two same-named members, so the manifest is refused
+    /// rather than one of the two targets being chosen silently.
+    static func labelsRejectDuplicateField() -> Bool {
+        let raw = """
+            {"case_id": "caseA1", "attempt_id": "a1", "label_status": "adjudicated", \
+            "sufficiency": "clear", "target_style": "neutral", "target_style": "formal"}
+            """
+        return labelStop([raw])?.code == .labelDuplicateField
+    }
+
+    /// The same rule inside a fixture: a second `phone` member must not be resolved to the last value.
+    static func fixtureRejectsDuplicateField() -> Bool {
+        let fixture = StyleFixtureRunSelfCheck.fixture([
+            StyleFixtureRunSelfCheck.unit(
+                caseID: "caseA1", attempt: "a1",
+                extraFields: ", \"phone\": true",
+                window: StyleFixtureRunSelfCheck.formalWindow()),
+        ])
+        return preparationStop(fixture, labels([entry()]))?.code == .fixtureDuplicateField
+    }
+
+    /// The rule holds at every object level, and the stop names the object rather than the member.
+    static func duplicateFieldAtLineLevel() -> Bool {
+        let duplicated = """
+            {"line_id": "T1", "speaker": "Them", "text": "Why?", "text": "How so?"}
+            """
+        let fixture = StyleFixtureRunSelfCheck.fixture([
+            StyleFixtureRunSelfCheck.unit(
+                caseID: "caseA1", attempt: "a1", window: [duplicated]),
+        ])
+        guard let failure = preparationStop(fixture, labels([entry()])) else { return false }
+        return failure.code == .fixtureDuplicateField && failure.field == "units[0].window[0]"
+    }
+
+    /// The stop reports a structural path only: never the repeated member name, never either value, and
+    /// never a newline that could forge a second line.
+    static func duplicateFieldStopOmitsValues() -> Bool {
+        let raw = """
+            {"case_id": "caseA1", "attempt_id": "a1", "label_status": "adjudicated", \
+            "sufficiency": "clear", "target_style": "sarcastic", "target_style": "formal"}
+            """
+        guard let failure = labelStop([raw]) else { return false }
+        let rendered = failure.render()
+        return failure.code == .labelDuplicateField
+            && failure.field == "labels[0]"
+            && !rendered.contains("target_style")
+            && !rendered.contains("sarcastic")
+            && !rendered.contains("formal")
+            && !rendered.contains("\n")
     }
 }
 

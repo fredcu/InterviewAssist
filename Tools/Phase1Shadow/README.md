@@ -52,7 +52,7 @@ PHASE1_FIXTURE_CHECK_WROTE_NOTHING=true
 Expected tail of `--verify-measure`:
 
 ```text
-PHASE1_MEASURE_CHECKS=39/39
+PHASE1_MEASURE_CHECKS=44/44
 PHASE1_MEASURE_CHECK=PASS
 PHASE1_MEASURE_CHECK_WROTE_NOTHING=true
 ```
@@ -131,7 +131,15 @@ An unknown key is refused at root, unit and line level, so a fixture cannot carr
 not account for. The stop names the key only when the name is a bounded ASCII token (letters, digits,
 `_`, `.`, `[`, `]`, `-`); a key holding a space, a newline, a quote or non-ASCII text is reported as
 `field=unrecognized` (or `field=units[0].unrecognized`) instead, because a key is fixture input and an
-unechoed key cannot write into the stop line or forge a second one. A unit must declare `phone: false` (the plan fixes it), a stratum in `S1`–`S8`, a
+unechoed key cannot write into the stop line or forge a second one.
+
+A **repeated member name** is refused too, at any object level, before any value is read: the parser
+behind `JSONSerialization` keeps only the last of `{"phone": false, "phone": true}`, so accepting the
+collapse would validate one value while the file says two. The stop reports the structural path of the
+offending object (`field=units[0].window[0]`) and never the member name or either value. Escapes are
+decoded first, so `"\u0074arget_style"` counts as the same name as `"target_style"`.
+
+A unit must declare `phone: false` (the plan fixes it), a stratum in `S1`–`S8`, a
 language in `english|chinese|mixed`, and a `trigger_line_id` that is still present after the frozen
 trim. `case_id`, `attempt_id`, `revision`, `trigger_line_id` and every `line_id` must satisfy the
 opaque-id rule, ids within a window must be unique, and `(case_id, attempt_id)` must be unique across
@@ -282,6 +290,12 @@ What it does, in order:
 }
 ```
 
+- `revision` in the manifest must equal the fixture's `revision`. A label file is frozen against one
+  fixture; if ids are reused for new material, pairing by `(case_id, attempt_id)` alone would attach old
+  labels to a different fixture while the report named only the fixture's revision, so a mismatch stops
+  before anything is estimated.
+- A repeated member name is refused at any level of the manifest too, with the same structural-path
+  reporting as the fixture.
 - The manifest is a second file and the fixture schema is unchanged: a fixture unit that carries
   `label_status` is an unknown field, so a label can never ride along inside the input the estimator
   reads (`labels-do-not-mix-into-fixture`).
@@ -426,13 +440,14 @@ and letting a repeated option overwrite the first value fails both command-line 
 
 ### Measurement checks
 
-`--verify-measure` runs 39 in-memory checks over the label manifest, the terminal bookkeeping, the metric
+`--verify-measure` runs 44 in-memory checks over the label manifest, the terminal bookkeeping, the metric
 arithmetic and the clock: no fixture file, no label file, no run. Each prints
 `MEASURE_CHECK PASS|FAIL <name>`, and the declared count is reconciled with the number that ran.
 
 | Kind | Count | What it asserts |
 | --- | --- | --- |
-| label manifest | 17 | a valid entry and a valid `not-estimable` entry are accepted; `unresolved`, an unknown status, an unknown style, an unknown sufficiency and an inconsistent `clear`/`not-estimable` pair are refused; duplicate, missing, extra, unknown-field, missing-field, wrong-version, non-opaque and empty manifests are refused; a label field inside a fixture unit is an unknown fixture field |
+| label manifest | 18 | a valid entry and a valid `not-estimable` entry are accepted; `unresolved`, an unknown status, an unknown style, an unknown sufficiency and an inconsistent `clear`/`not-estimable` pair are refused; duplicate, missing, extra, unknown-field, missing-field, wrong-version, non-opaque, empty and wrong-revision manifests are refused; a label field inside a fixture unit is an unknown fixture field |
+| duplicate JSON members | 4 | a repeated member name is refused in the fixture root/unit, in a label entry and inside a window line, and the stop names the object's structural path without echoing the member name or either value |
 | terminals | 4 | one line per planned unit; an estimate and an abstention are booked with their own terminal and a real duration; a rejected window is booked `failed` and leaves the remaining units `not-run` |
 | metrics | 8 | M1 counts a correct abstention as satisfied and a wrong label as unsatisfied; M2/M3 share the clear denominator while only the matching label counts as correct; M4/M5 cover over-abstention; a zero denominator renders `N/A`; M6 has all ten columns plus coverage; M7 reports every stratum × language cell including the zeros; M8 splits each reason by human sufficiency |
 | M9 and the ledger | 5 | median for odd and even samples; p95 by nearest rank with no interpolation; a backwards clock books `missing` and stops without reporting M9; the terminal counts add up to `N`; a duplicated unit breaks the ledger and withholds every metric |
@@ -446,6 +461,10 @@ These checks were validated by mutation as well: removing the `unresolved` guard
 `measure-books-failed-and-not-run`; and letting p95 fall back to the maximum fails
 `m9-p95-nearest-rank`. `m2-excludes-wrong-label-estimate` exists because the first mutation run showed the
 suite could not tell a right label from a wrong one — a gap worth keeping closed rather than explaining.
+The two parser fixes are covered the same way: removing the revision guard fails
+`labels-reject-revision-mismatch`, removing either duplicate-member scan fails its duplicate checks, and
+letting the scan echo the repeated name fails `duplicate-field-at-line-level` and
+`duplicate-field-stop-omits-values`.
 
 ## What these numbers do not mean
 

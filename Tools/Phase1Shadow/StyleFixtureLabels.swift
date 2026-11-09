@@ -103,6 +103,13 @@ enum Phase1LabelManifest {
             throw Phase1FixtureRun.Stop(code: .labelRootNotObject)
         }
 
+        // Same rule as the fixture: a repeated member name is refused before any value is read, so the
+        // manifest cannot offer two targets and let the last one win.
+        if let repeated = Phase1JSONScan.repeatedMemberPath(data) {
+            throw Phase1FixtureRun.Stop(
+                code: .labelDuplicateField, field: repeated.isEmpty ? nil : repeated)
+        }
+
         try Phase1FixtureRun.checkKeys(
             root, allowed: rootKeys, path: nil, unknownCode: .labelUnknownField)
 
@@ -222,6 +229,14 @@ enum Phase1LabelManifest {
     static func reconcile(
         _ manifest: Manifest, with fixture: Phase1FixtureRun.ShadowFixture
     ) throws -> [Entry] {
+        // A label file is frozen against one fixture revision. If the ids are reused for new material,
+        // pairing by `(case_id, attempt_id)` alone would attach old labels to a different fixture and
+        // the report would only ever name the fixture's revision, so the mismatch stops here — before
+        // any unit is estimated and before any record is printed.
+        guard manifest.revision == fixture.revision else {
+            throw Phase1FixtureRun.Stop(code: .labelRevisionMismatch, field: "revision")
+        }
+
         var byKey: [String: Entry] = [:]
         for entry in manifest.entries {
             byKey["\(entry.caseID)/\(entry.attemptID)"] = entry
