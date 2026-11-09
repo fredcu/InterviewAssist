@@ -10,8 +10,9 @@ Scope is deliberately narrow:
 
 - pure functions; the window and the condition tags arrive as arguments and nothing else is read —
   no profile, no personal history, no reply card, no credential, no config, no clock, no network;
-- no file, no directory, no report, no run data: the only mode is `--self-check`, which prints to
-  stdout and writes nothing;
+- no file, no directory, no report, no run data of its own. `--self-check` and
+  `--verify-fixture-runner` print to stdout and write nothing; `--run-fixture` reads the one path it
+  is given, read-only, and writes nothing but stdout (see “Read-only fixture runner”);
 - not wired into the app, `AppCoordinator`, `ReplySuggester.suggest` or the Phase 0 harness; no
   production source, prompt or display path is touched;
 - the labels describe wording register only. They are not a claim about who the interviewer is, and
@@ -22,9 +23,11 @@ Scope is deliberately narrow:
 ```bash
 swiftc -swift-version 5 -O -o /tmp/phase1-shadow Tools/Phase1Shadow/*.swift
 /tmp/phase1-shadow --self-check
+/tmp/phase1-shadow --verify-fixture-runner
 ```
 
-No Xcode project, no API key, no network. The binary lands in `/tmp`. Expected tail:
+No Xcode project, no API key, no network. The binary lands in `/tmp`. Expected tail of
+`--self-check`:
 
 ```text
 PHASE1_SELF_CHECKS=34/34
@@ -35,7 +38,15 @@ PHASE1_SELF_CHECK=PASS
 PHASE1_SELF_CHECK_WROTE_NOTHING=true
 ```
 
-Any argument other than `--self-check` prints usage and exits 2.
+Expected tail of `--verify-fixture-runner`:
+
+```text
+PHASE1_FIXTURE_CHECKS=29/29
+PHASE1_FIXTURE_CHECK=PASS
+PHASE1_FIXTURE_CHECK_WROTE_NOTHING=true
+```
+
+Any other argument prints usage and exits 2, except the `--run-fixture` form below.
 
 ## Interface
 
@@ -56,7 +67,98 @@ ShadowWindow.tail(lines, limit: StyleRules.windowLimit) -> [ShadowLine]
   codes and fixture-local line ids only: no input text, no matched phrase, no quotation, no
   identity judgement.
 
-## Frozen rules
+## Read-only fixture runner (implementation only)
+
+`--run-fixture <path> [--expect-units <n>]` is the only mode that reads a file. It exists so a later,
+separately approved evaluation can call the unchanged estimator on approved synthetic material. It is
+**not** that approval: creating a fixture, choosing the run count, `N`, the output location and the
+label process all still need the owner's separate written approval, and no fixture ships with this
+repository.
+
+What it does, in order:
+
+1. reads exactly the one path given on the command line, read-only — no directory walk, no glob, no
+   second file;
+2. checks the fixture against the frozen rules below and stops at the first fault;
+3. trims each window to the frozen limit with `ShadowWindow.tail`, calls
+   `StyleEstimator.estimate(window:conditions:)` unchanged, and prints one record per unit;
+4. reconciles the ledger: records emitted must equal the units declared.
+
+`StyleRules`, `StyleEstimator`, `StyleEstimate` and `StyleShadowSelfCheck` are untouched, so this mode
+adds no rule and no threshold. It writes no file, creates no directory, opens no socket, reads no
+profile, history, card, credential or config, and never echoes input text.
+
+### Fixture schema (provisional)
+
+The field set below is implemented but **not approved**: the preregistration leaves the fixture fields
+to the owner, so this is what the code accepts today and the plan is what a fixture must still match.
+
+```json
+{
+  "fixture_version": "phase1-shadow-fixture-v1",
+  "revision": "r1",
+  "units": [
+    {
+      "case_id": "caseA1",
+      "attempt_id": "a1",
+      "stratum": "S1",
+      "language": "english",
+      "phone": false,
+      "trigger_line_id": "T2",
+      "window": [
+        { "line_id": "Y1", "speaker": "You", "text": "…" },
+        { "line_id": "T1", "speaker": "Them", "text": "…" },
+        { "line_id": "T2", "speaker": "Them", "text": "…" }
+      ]
+    }
+  ]
+}
+```
+
+An unknown key is refused at root, unit and line level, so a fixture cannot carry a field the plan does
+not account for. A unit must declare `phone: false` (the plan fixes it), a stratum in `S1`–`S8`, a
+language in `english|chinese|mixed`, and a `trigger_line_id` that is still present after the frozen
+trim. `case_id`, `attempt_id`, `revision`, `trigger_line_id` and every `line_id` must satisfy the
+opaque-id rule, ids within a window must be unique, and `(case_id, attempt_id)` must be unique across
+the fixture. A `phone: true` unit, or a unit the estimator rejects, is reported as a fixture or
+window-construction defect — never as a candidate failure.
+
+### Record format
+
+```text
+PHASE1_UNIT index=1 case_id=caseA1 attempt_id=a1 revision=r1 stratum=S1 language=english phone=false window=8 trigger=B5 abstain sufficiency=ambiguous reason=conflicting-cues cues=formal-marker[B5],brief-utterance[B5]
+```
+
+The whitelist is `index`, `case_id`, `attempt_id`, `revision`, `stratum`, `language`, `phone`,
+`window`, `trigger` plus the estimator's own `label`, `sufficiency`, `reason` and `cues` tokens. Every
+record is checked in memory before it is printed: each key must be on the whitelist, each cue must name
+only `Them` lines of that window (sorted, unique), and no fixture text of four characters or more may
+appear anywhere in the record. A record that fails any of those is never printed.
+
+### Stops and exit codes
+
+| Situation | Output | Exit |
+| --- | --- | --- |
+| every unit produced a record and the ledger reconciles | records, then `PHASE1_RUN=OK` and `PHASE1_RUN_LEDGER=OK` | `0` |
+| a record would break the whitelist | the records already emitted, then `PHASE1_RUN=STOPPED reason=record-not-whitelisted unit=<n>` | `1` |
+| the ledger does not reconcile | the records, then `PHASE1_RUN_LEDGER=BROKEN` | `1` |
+| the file cannot be read, parsed or validated, or a unit breaks a frozen rule | one `PHASE1_RUN=STOPPED reason=<code> unit=<n> field=<key path>` line | `3` |
+| `--run-fixture` with no path, or an unknown argument beside it | one stop line with `reason=fixture-unreadable field=arguments` | `3` |
+| no mode argument, or an unrecognised mode | usage on stderr | `2` |
+
+A stop line carries a closed reason code, a 1-based unit index and a schema key path — never a fixture
+value, never a quotation. The code list lives in `Phase1FixtureRun.StopCode`.
+
+### Isolated run
+
+All three modes were run under `sandbox-exec` with `(deny network*)`, `(deny file-write*)` and denied
+reads of the app log, the app data directory, the keychain and `~/.ssh`, and all three produced their
+normal output. That is the evidence that the runner needs no network and writes nothing:
+
+```bash
+sandbox-exec -f /tmp/phase1-isolation.sb /tmp/phase1-shadow --run-fixture <path>
+```
+
 
 Numbers are part of the definition, not tuning knobs. `StyleRules` holds them and this table repeats
 them so a reviewer can check the code against the stated rule.
@@ -162,6 +264,25 @@ check, counting formal markers on non-question lines (F1), letting terse-and-pol
 `mixed` (F2), or letting a terse-and-polite line join the variation cue each makes the corresponding
 sample fail, so the suite is not vacuous.
 
+### Fixture-runner checks
+
+`--verify-fixture-runner` runs 29 in-memory checks over the reader, the validator, the runner and the
+record whitelist: no fixture file, no run, no record on disk. Each prints
+`FIXTURE_CHECK PASS|FAIL <name>`, and the declared count is reconciled with the number that ran.
+
+| Kind | Count | What it asserts |
+| --- | --- | --- |
+| accepted fixtures | 2 | a minimal fixture and a three-stratum fixture decode and validate |
+| emitted records | 4 | one record per unit; the frozen tail limit is applied; no line text appears; the ledger reconciles |
+| file-level stops | 10 | not JSON, root not an object, unknown field at root/unit/line, missing field, a quoted `phone`, wrong version, empty units, `--expect-units` mismatch |
+| unit-level stops | 8 | non-opaque id, unknown stratum, unknown language, `phone: true`, duplicate `(case_id, attempt_id)`, duplicate line id, blank text, trigger trimmed out of the window |
+| rejected window | 1 | a unit the estimator rejects stops the batch at that unit and keeps the records already emitted |
+| record whitelist | 4 | an extra key, smuggled fixture text, or a cue naming a `You` line is refused; a genuine estimator record is accepted |
+
+These checks were validated by mutation too: removing the `phone: false` guard, the tail trim, the
+duplicate-`(case_id, attempt_id)` guard, the record key whitelist or the fixture-text guard each makes
+the matching check fail, so the suite is not vacuous.
+
 ## What these numbers do not mean
 
 The samples are hand-written and the assertions are about this code's own behaviour. Nothing here is
@@ -169,3 +290,9 @@ a style-recognition accuracy measurement, a latency measurement, a cost measurem
 release decision, and no run over real or redacted material exists — such a run needs the owner's
 separate approval of the fixture set, the unit count `N`, the repeats, the label process, the metric
 rules and the storage controls.
+
+`--run-fixture` changes what is *possible*, not what is *authorized*. No evaluation fixture exists in
+this repository, no evaluation has been run, and the mode produces prototype output only: no accuracy
+figure, no M1–M9 report, no T6/T7 pass and no Phase 1 decision follows from using it. The self-check
+and fixture-runner strings are parser and validator inputs, not evaluation cases: like the 28
+self-check windows they must not be reused, reordered or parameterised into the evaluation set.

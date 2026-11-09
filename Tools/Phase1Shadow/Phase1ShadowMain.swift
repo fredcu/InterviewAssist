@@ -3,25 +3,20 @@ import Foundation
 /// Entry point for the Phase 1 Shadow local-rule prototype.
 ///
 /// Usage:
-///   phase1-shadow --self-check     # in-memory samples only: writes nothing, creates no directory
+///   phase1-shadow --self-check             # in-memory samples only: writes nothing, creates nothing
+///   phase1-shadow --verify-fixture-runner  # in-memory checks of the read-only fixture runner
+///   phase1-shadow --run-fixture <path> [--expect-units <n>]
 ///
-/// There is no other mode by design. The prototype has no evaluation runner, no fixture storage, no
-/// report file and no call path: this binary exists to hold the rules and to demonstrate them on
-/// synthetic material in memory.
+/// `--self-check` and `--verify-fixture-runner` write nothing and create no directory. `--run-fixture`
+/// reads exactly the one path it is given, read-only, and prints one record per unit on stdout: it
+/// writes no file, creates no directory and opens no socket. Creating a fixture and running an
+/// evaluation are separate owner approvals, so no fixture ships with this repository.
 @main
 struct Phase1ShadowMain {
     static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
 
-        guard arguments == ["--self-check"] else {
-            FileHandle.standardError.write(Data("""
-                usage: phase1-shadow --self-check
-                This prototype has no other mode. It is offline only: no network, no API key, no
-                profile, no history, no reply card, no credential and no file.
-
-                """.utf8))
-            exit(2)
-        }
+        if arguments == ["--self-check"] {
 
         let results = StyleShadowSelfCheck.all()
         for result in results {
@@ -46,7 +41,123 @@ struct Phase1ShadowMain {
         if !countsMatch {
             print("PHASE1_SELF_CHECK_FAILED=declared-counts-mismatch")
         }
-        print("PHASE1_SELF_CHECK_WROTE_NOTHING=true")
-        exit(failed.isEmpty && countsMatch ? 0 : 1)
+            print("PHASE1_SELF_CHECK_WROTE_NOTHING=true")
+            exit(failed.isEmpty && countsMatch ? 0 : 1)
+        }
+
+        // In-memory checks of the fixture runner: no fixture file, no run, no record, no directory.
+        if arguments == ["--verify-fixture-runner"] {
+            let results = StyleFixtureRunSelfCheck.all()
+            for result in results {
+                print("FIXTURE_CHECK \(result.pass ? "PASS" : "FAIL") \(result.name)")
+            }
+            let failed = results.filter { !$0.pass }.map(\.name)
+            let countsMatch = results.count == StyleFixtureRunSelfCheck.checkCount
+            print("PHASE1_FIXTURE_CHECKS=\(results.count - failed.count)/\(results.count)")
+            print("PHASE1_FIXTURE_CHECK=\(failed.isEmpty && countsMatch ? "PASS" : "FAIL")")
+            if !failed.isEmpty {
+                print("PHASE1_FIXTURE_CHECK_FAILED=\(failed.joined(separator: ","))")
+            }
+            if !countsMatch {
+                print("PHASE1_FIXTURE_CHECK_FAILED=declared-counts-mismatch")
+            }
+            print("PHASE1_FIXTURE_CHECK_WROTE_NOTHING=true")
+            exit(failed.isEmpty && countsMatch ? 0 : 1)
+        }
+
+        // The only mode that reads a file. It reads one path, read-only, and writes only to stdout.
+        if let run = RunFixtureArguments(arguments: arguments) {
+            guard !run.malformed else {
+                print(Phase1FixtureRun.Stop(code: .fixtureUnreadable, field: "arguments").render())
+                exit(Phase1FixtureRun.StopCode.fixtureUnreadable.exitCode)
+            }
+            exit(execute(run))
+        }
+
+        FileHandle.standardError.write(Data("""
+            usage: phase1-shadow --self-check
+                   phase1-shadow --verify-fixture-runner
+                   phase1-shadow --run-fixture <path> [--expect-units <n>]
+            This prototype is offline only: no network, no API key, no profile, no history, no reply
+            card, no credential and no model call. --run-fixture reads the one path it is given,
+            read-only, and writes nothing but stdout. Creating a fixture and running an evaluation
+            require separate owner approval and are not authorized by this binary.
+
+            """.utf8))
+        exit(2)
     }
+
+    /// The `--run-fixture` options, or `nil` when the arguments are something else.
+    struct RunFixtureArguments {
+        let path: String
+        let expectUnits: Int?
+        let malformed: Bool
+
+        init?(arguments: [String]) {
+            guard arguments.contains("--run-fixture") else { return nil }
+            var path: String?
+            var expectUnits: Int?
+            var malformed = false
+            var index = 0
+            while index < arguments.count {
+                switch arguments[index] {
+                case "--run-fixture":
+                    guard index + 1 < arguments.count, !arguments[index + 1].hasPrefix("--") else {
+                        malformed = true
+                        index += 1
+                        continue
+                    }
+                    path = arguments[index + 1]
+                    index += 2
+                case "--expect-units":
+                    guard index + 1 < arguments.count, !arguments[index + 1].hasPrefix("--"),
+                        let value = Int(arguments[index + 1]), value > 0
+                    else {
+                        malformed = true
+                        index += 1
+                        continue
+                    }
+                    expectUnits = value
+                    index += 2
+                default:
+                    malformed = true
+                    index += 1
+                }
+            }
+            self.path = path ?? ""
+            self.expectUnits = expectUnits
+            self.malformed = malformed || path == nil
+        }
+    }
+
+    /// Reads one fixture, validates it against the frozen rules, then emits one record per unit.
+    /// Every path out of here prints a record, a stop line, or both: nothing else is written anywhere.
+    static func execute(_ run: RunFixtureArguments) -> Int32 {
+        let fixture: Phase1FixtureRun.ShadowFixture
+        do {
+            fixture = try Phase1FixtureRun.load(fromFileAt: run.path)
+            try Phase1FixtureRun.validate(fixture, expectUnits: run.expectUnits)
+        } catch let stop as Phase1FixtureRun.Stop {
+            print(stop.render())
+            return stop.code.exitCode
+        } catch {
+            print(Phase1FixtureRun.Stop(code: .fixtureUnreadable).render())
+            return Phase1FixtureRun.StopCode.fixtureUnreadable.exitCode
+        }
+
+        do {
+            let summary = try Phase1FixtureRun.run(fixture) { record in
+                print(record)
+            }
+            for line in summary.render() { print(line) }
+            return summary.ledgerHolds ? 0 : 1
+        } catch let stop as Phase1FixtureRun.Stop {
+            print(stop.render())
+            return stop.code.exitCode
+        } catch {
+            print(Phase1FixtureRun.Stop(code: .recordNotWhitelisted).render())
+            return Phase1FixtureRun.StopCode.recordNotWhitelisted.exitCode
+        }
+    }
+
 }
