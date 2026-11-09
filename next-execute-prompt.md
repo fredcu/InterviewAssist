@@ -1,59 +1,35 @@
-# Phase 1 离线计量入口：已实现，待全新独立复审
+# Phase 1 离线计量入口：复审失败，待修复
 
-## 状态、角色与目标
+## 状态与目标
 
-- 状态：外部实现会话已完成上一份 handoff 所列的代码与文档工作；本会话不做自审。
-- 候选提交 `d68d2af`（父提交 `5aa29d7`；代码基线 `08f8ee6`）。复审对象为候选提交本身。
-- 目标：确认「只读 fixture 运行入口之外补齐本地离线计量能力 + 修正过时预注册说明」是否已按冻结口径完成，且未越界。
+- 角色：原实现会话负责修复；之后由全新独立会话复审。
+- 候选实现：`d68d2af4fa5417cb34a9f3dba18e2af327e6013c`，父提交 `5aa29d7`。
+- 本次复审基于 `main` 上的 `fa2ac0002426df5d95ea50429cc0f39ec5d7843c`；开始时工作区干净，候选提交是 `HEAD` 祖先。
+- 完成只读复审后按仓库交接规则核对 live `origin/main`，当时为 `fa2ac0002426df5d95ea50429cc0f39ec5d7843c`，与本地 `HEAD` 一致。
+- 结论：FAIL。发现两项可能让错误标签进入计量或让格式错误输入通过的问题；未改源码，未创建运行材料，未运行评估。
 
-## 改动范围（相对 `5aa29d7`）
+## 复审发现
 
-- 新增：`Tools/Phase1Shadow/StyleFixtureLabels.swift`（标签 manifest）、`StyleMeasureRun.swift`（终态/账本/M1–M9）、`StyleMeasureSelfCheck.swift`（39 项内存自检）。
-- 修改：`Tools/Phase1Shadow/Phase1ShadowMain.swift`（新入口与用法）、`StyleFixtureRun.swift`（仅新增 measure 专用停止码、`checkKeys` 增加 `unknownCode` 参数）、`Tools/Phase1Shadow/README.md`、`docs/CONVERSATION_FIRST_PHASE1_PREREGISTRATION.md`。
-- 未改：`StyleRules.swift`、`StyleEstimator.swift`、`StyleEstimate.swift`、`StyleShadowSelfCheck.swift` 相对 `08f8ee6` 为空 diff；冻结规则、判定顺序、阈值与 28 个自检样例均未变。
-- 未创建 fixture、标签文件、报告、账本或运行目录；未运行评估；未接入 App／`AppCoordinator`／`ReplySuggester.suggest`／Phase 0；未使用网络、API、模型、真实或脱敏材料。
+1. **未核对 fixture 与 manifest 的 revision。** `Tools/Phase1Shadow/StyleFixtureLabels.swift` 的 `reconcile` 只按 `(case_id, attempt_id)` 配对；`Manifest.revision` 虽经格式校验，却不与 `fixture.revision` 比较。相同 ID 在不同 revision 重用时，旧标签可静默套到新 fixture，输出还只记录 fixture revision。修复为不一致时在任何估计前停止，并加内存自检。
+2. **重复 JSON 字段未拒绝。** `StyleFixtureLabels.decode` 与 `Phase1FixtureRun.decode` 先用 `JSONSerialization` 转成字典再检查键，重复字段因此无法被 `checkKeys` 发现。只读内存探针确认 `{"target_style":"neutral","target_style":"formal"}` 被接受并折叠为一个值。修复为 fixture 与 manifest 的每个 JSON 对象都拒绝重复成员名，并加内存自检；不得静默选取任一值。
 
-## 实现要点（对应上一份 handoff 的五项要求）
+## 已核查范围与证据
 
-1. `--measure-fixture <path> --labels <path> [--expect-units <n>]`：严格 fixture ＋ 独立标签 manifest。manifest 字段 `case_id`／`attempt_id`／`label_status`／`sufficiency`／`target_style`；只接受 `adjudicated`，`unresolved` 停止；`clear` 必须填四种风格之一、`ambiguous`／`insufficient` 必须填 `not-estimable`；按 `(case_id, attempt_id)` 一对一核对，重复／遗漏／多余／未知取值一律停止；期望动作由冻结标签推出；标签字段若写进 fixture 会按 fixture 未知字段停止。
-2. 复用既有 `validate` 与冻结估计器；一单位一终态。rejected 窗口、被裁掉的目标行、越界记录 → 该单位 `failed` 并停止该批，其余计划单位记 `not-run` 且仍各打印一行；账本满足 T7。
-3. M1–M8 按预注册原义；M9 用 `DispatchTime.now().uptimeNanoseconds` 逐单位测「调度 → 记录通过白名单」，报告 valid／missing／median／p95（单位 µs，p95 为 nearest-rank 无插值）。
-4. 输出只含不透明 ID、闭合标签／原因码／线索码、计数、终态与耗时；单位行与汇总行各有闭合键白名单，单位行另校验 cue 仅指该窗口 `Them` 行、且不含 ≥4 字符原文；默认只写 stdout，不建目录、不写文件、不联网。
-5. README 与预注册已改为：`--run-fixture` 是单一 fixture 原型入口，新入口负责标签对账与 M1–M9，fixture 与标签分离，字段格式标为实现接口提案；冻结决定与待决项保留；未宣称评估获准。
+- 已静态核对标签状态、目标与充分度一致性、ID 字符范围、大小写与空白处理、fixture/manifest 一对一配对、M1–M8 分子分母、M6/M7/M8 分类、M9 单调时钟及 nearest-rank p95、停止账本、输出白名单与文档授权边界。
+- 指标算式、终态处理、`us=` 在白名单检查后追加，以及文档保留冻结口径与未授权评估状态，未发现其他问题。
+- 未运行项目自检或评估；复审期间未联网。另运行了上述不读写项目文件的 Foundation 解析探针。
 
-## 已重跑的证据
+## 修复范围与排除项
 
-- 编译：`swiftc -swift-version 5 -O -o /tmp/phase1-shadow Tools/Phase1Shadow/*.swift` → 退出 0。
-- 三套自检：`PHASE1_SELF_CHECKS=34/34`、`PHASE1_FIXTURE_CHECKS=34/34`、`PHASE1_MEASURE_CHECKS=39/39`，三者均 PASS 且 `WROTE_NOTHING=true`（旧计数未回退）。
-- 隔离：`sandbox-exec -f /tmp/p1-isolation.sb`（`deny network*`、`deny file-write*`，并拒绝 App 日志／数据目录／keychain／`~/.ssh` 读）下三种检查模式均 PASS；`--measure-fixture` 在同一隔离下跑通一次性两文件输入（仅含 3 个单位，已删除，不是评估 fixture），输出 3 条单位行、账本与 M1–M9，退出 0。
-- 端到端停止：`unresolved` 标签 → `reason=label-unresolved field=labels[0].label_status`、退出 3；`clear` + `not-estimable` → `reason=label-target-inconsistent`、退出 3；重复 `--labels`、缺 `--labels` → `field=arguments`、退出 3。
-- 变异（证明新自检非空壳）：删 `unresolved` 守卫 → `labels-reject-unresolved` FAIL；M1 谓词放宽为「任意估计都算对」→ `m2-excludes-wrong-label-estimate` FAIL（该检查是首轮变异未被捕获后补的）；「该 estimate 时接受 abstain」→ `m1-counts-satisfied-actions`、`m2-m3-clear-subset` FAIL；停止后把 `not-run` 改成 `missing` → `measure-books-failed-and-not-run` FAIL；p95 退化为最大值 → `m9-p95-nearest-rank` FAIL。
-- `git diff --check` 干净；提交后工作区干净。
+- 只改 `Tools/Phase1Shadow/` 中解析、版本对齐与对应内存自检；如接口说明需调整，只更新相关 README。保留 `StyleRules`、估计规则、阈值与既有样例。
+- 不创建 fixture、标签、报告或目录；不运行评估；不接入 App、Phase 0、网络、API 或模型；不自行评估标签内容。
+- 修复后运行既有自检与新增检查，并记录实际命令和结果。若修复需改变冻结规则或预注册口径，停止并报告负责人。
 
-## 复审须重点核查
+## 完成标准与下一步
 
-- 标签对账是否真的拒绝重复／遗漏／多余／未知取值／`unresolved`，是否存在绕过路径（重复 JSON 键、空白、大小写、非不透明 ID）。
-- 终态账本：停止后是否每个计划单位都恰有一个终态、终态和是否恒等于 `N`、`BROKEN` 分支与 `STOPPED` 是否语义正确、`failed` 单位是否绝不回写为成功。
-- M1–M8 每个分子分母是否与预注册定义逐条对应（尤其 M2／M3／M5 共用 clear 分母、M6 行＝目标列＝输出终态、M8 按人工充分度分层）。
-- M9 是否只用单调时钟、是否逐单位、median／p95 定义是否与 README 一致、时钟倒退是否停止且不输出 M9。
-- 输出白名单是否覆盖实际打印的每个 token；`us=` 在通过校验后追加属已注明设计，请判断是否可接受。
-- 文档是否仍保留全部冻结决定与待决项，是否误称评估已获准或已运行，是否把实现接口提案写成已批准格式。
-- 是否存在新增阈值、规则、次数、网络或文件写入。
+- fixture 与 manifest revision 不同必定在估计前停止。
+- fixture 与 manifest 中任意层级的重复 JSON 字段必定在估计前停止，且停止输出不含输入值。
+- 自检覆盖两项修复；冻结规则、阈值及 28 个既有样例不变；无 fixture 或评估运行。
+- 修复提交后再交全新独立会话复审。通过后，仍须负责人另行书面批准 fixture 与标签内容、哈希、`N`、运行次数、标签流程和本地输出目录，才可运行评估。
 
-## 完成标准与停止条件
-
-- 通过标准：上述五项要求均已实现、冻结口径未变、文档一致，且无新增发现。
-- 复审为只读：不得修改源码或文档，不得创建 fixture／标签／报告／运行目录，不得运行评估，不得联网或调用模型。
-- 若复审认为需要修改冻结规则、改变预注册口径、接触评估材料或联网，停止并报告所需独立授权，不得自行扩大范围。
-- 复审结论写入本 handoff 后再路由；若通过，下一步是负责人对评估运行（fixture 与标签内容及哈希、`N`、次数、标签流程、本地输出目录）的另行书面批准。
-
-## 已知设计取舍（请复审明确认可或否决）
-
-- 单位行的 `us=` 在记录通过白名单后追加：耗时无法是自身测量的一部分；该 token 只可能是不含分隔符的整数。
-- `cancelled` 与 `redacted` 无触发机制，恒报 0，不暗示其可用。
-- fixture／标签内容哈希、候选源码版本与生成时间未输出：预注册仍把哈希列为待决项。
-- 停止批次只输出账本与 `PHASE1_MEASURE=STOPPED`，不输出 M1–M9。
-
-每份最终报告发送前读取 `Australia/Sydney` 实际时间，最后可见行必须严格为 `完成时间：HH:MM`。
-
-下一步：全新独立会话基于 `d68d2af` 对本实现做只读复审并给出 PASS 或逐条发现；通过后才进入负责人对评估运行的另行审批。
+下一步：原实现会话在本 handoff 提交推送后修复两项发现并补自检；修复提交完成后，才由全新独立复审会话开始只读复审。
