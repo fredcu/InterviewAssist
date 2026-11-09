@@ -1,36 +1,57 @@
-# Phase 1 离线计量入口：复审失败，待修复
+# Phase 1 离线计量入口两项复审发现：已修复，待全新独立复审
 
-## 状态与目标
+## 状态与角色
 
-- 角色：原实现会话负责修复；之后由全新独立会话复审。
-- 候选实现：`d68d2af4fa5417cb34a9f3dba18e2af327e6013c`，父提交 `5aa29d7`。
-- 本次复审基于 `main` 上的 `fa2ac0002426df5d95ea50429cc0f39ec5d7843c`；开始时工作区干净，候选提交是 `HEAD` 祖先。
-- 完成只读复审后按仓库交接规则核对 live `origin/main`，当时为 `fa2ac0002426df5d95ea50429cc0f39ec5d7843c`，与本地 `HEAD` 一致。
-- 结论：FAIL。发现两项可能让错误标签进入计量或让格式错误输入通过的问题；未改源码，未创建运行材料，未运行评估。
+- 角色：原实现会话按上一份 handoff 修复两项 FAIL 发现；本会话不做自审。
+- 候选提交 `f0d7344`（父提交 `6b76692`；上一轮复审对象 `d68d2af` 仍是其祖先）。
+- 修复前工作区干净，`origin/main` 与本地 `HEAD` 一致。
 
-## 复审发现
+## 修复内容
 
-1. **未核对 fixture 与 manifest 的 revision。** `Tools/Phase1Shadow/StyleFixtureLabels.swift` 的 `reconcile` 只按 `(case_id, attempt_id)` 配对；`Manifest.revision` 虽经格式校验，却不与 `fixture.revision` 比较。相同 ID 在不同 revision 重用时，旧标签可静默套到新 fixture，输出还只记录 fixture revision。修复为不一致时在任何估计前停止，并加内存自检。
-2. **重复 JSON 字段未拒绝。** `StyleFixtureLabels.decode` 与 `Phase1FixtureRun.decode` 先用 `JSONSerialization` 转成字典再检查键，重复字段因此无法被 `checkKeys` 发现。只读内存探针确认 `{"target_style":"neutral","target_style":"formal"}` 被接受并折叠为一个值。修复为 fixture 与 manifest 的每个 JSON 对象都拒绝重复成员名，并加内存自检；不得静默选取任一值。
+1. **revision 对齐**（`StyleFixtureLabels.swift`）：`reconcile` 首行比较 `manifest.revision` 与 `fixture.revision`，不一致即抛 `label-revision-mismatch`（`field=revision`），发生在任何单位被估计、任何记录被打印之前。
+2. **重复 JSON 成员**（新增 `StyleJSONScan.swift`）：`JSONSerialization` 会折叠同名成员（后者覆盖前者），因此改为在取值前扫描原始文本。fixture 与 manifest 的每个对象层级都拒绝重复成员名，分别抛 `fixture-duplicate-field` / `label-duplicate-field`；停止行只报该对象的结构路径（如 `units[0].window[0]`、`labels[0]`），从不报成员名或任一取值。扫描器先解码转义，`"\u0074arget_style"` 与 `"target_style"` 视为同名，转义不能绕过。
 
-## 已核查范围与证据
+## 改动范围
 
-- 已静态核对标签状态、目标与充分度一致性、ID 字符范围、大小写与空白处理、fixture/manifest 一对一配对、M1–M8 分子分母、M6/M7/M8 分类、M9 单调时钟及 nearest-rank p95、停止账本、输出白名单与文档授权边界。
-- 指标算式、终态处理、`us=` 在白名单检查后追加，以及文档保留冻结口径与未授权评估状态，未发现其他问题。
-- 未运行项目自检或评估；复审期间未联网。另运行了上述不读写项目文件的 Foundation 解析探针。
+- 改：`StyleFixtureRun.swift`（两个新停止码 + 扫描接入）、`StyleFixtureLabels.swift`（revision 守卫 + 扫描接入）、`StyleMeasureSelfCheck.swift`（新增 5 项自检，39→44）、`Tools/Phase1Shadow/README.md`、`docs/CONVERSATION_FIRST_PHASE1_PREREGISTRATION.md`。
+- 新增：`StyleJSONScan.swift`（单用途重复成员扫描，含转义与代理对解码）。
+- 未改：`StyleRules.swift`、`StyleEstimator.swift`、`StyleEstimate.swift`、`StyleShadowSelfCheck.swift` 相对 `6b76692` 为空 diff；冻结规则、阈值、判定顺序与 28 个既有样例不变。
+- 未创建 fixture、标签、报告或目录；未运行评估；未接入 App／Phase 0；未联网、未用 API 或模型。
 
-## 修复范围与排除项
+## 已重跑的证据
 
-- 只改 `Tools/Phase1Shadow/` 中解析、版本对齐与对应内存自检；如接口说明需调整，只更新相关 README。保留 `StyleRules`、估计规则、阈值与既有样例。
-- 不创建 fixture、标签、报告或目录；不运行评估；不接入 App、Phase 0、网络、API 或模型；不自行评估标签内容。
-- 修复后运行既有自检与新增检查，并记录实际命令和结果。若修复需改变冻结规则或预注册口径，停止并报告负责人。
+- 编译：`swiftc -swift-version 5 -O -o /tmp/phase1-shadow Tools/Phase1Shadow/*.swift` → 退出 0，零 error/warning。
+- 三套自检：`PHASE1_SELF_CHECKS=34/34`、`PHASE1_FIXTURE_CHECKS=34/34`、`PHASE1_MEASURE_CHECKS=44/44`，均 PASS 且 `WROTE_NOTHING=true`。
+- 端到端（一次性 `/tmp` 两文件输入，用完删除，非评估材料）：
+  - fixture 根层重复 `revision` → `PHASE1_RUN=STOPPED reason=fixture-duplicate-field`（无 `field`），退出 3；
+  - manifest 条目重复 `target_style` → `reason=label-duplicate-field field=labels[0]`，退出 3，行内不含成员名与任一取值；
+  - 用 `\u0074arget_style` 写法重复 → 同样被拒；
+  - `revision` 不一致 → `reason=label-revision-mismatch field=revision`，退出 3。
+- 变异（证明新检查非空壳）：删 revision 守卫 → `labels-reject-revision-mismatch` FAIL；删 fixture 端扫描 → `fixture-rejects-duplicate-field`、`duplicate-field-at-line-level` FAIL；删 manifest 端扫描 → `labels-reject-duplicate-field`、`duplicate-field-stop-omits-values` FAIL；让扫描回显成员名 → `duplicate-field-at-line-level`、`duplicate-field-stop-omits-values` FAIL。
+- 隔离：`sandbox-exec -f /tmp/p1-isolation.sb`（`deny network*`、`deny file-write*`，拒绝 App 日志／数据目录／keychain／`~/.ssh` 读）下三种检查模式均 PASS。
+- `git diff --check` 干净；冻结文件空 diff。
 
-## 完成标准与下一步
+## 复审须重点核查
 
-- fixture 与 manifest revision 不同必定在估计前停止。
-- fixture 与 manifest 中任意层级的重复 JSON 字段必定在估计前停止，且停止输出不含输入值。
-- 自检覆盖两项修复；冻结规则、阈值及 28 个既有样例不变；无 fixture 或评估运行。
-- 修复提交后再交全新独立会话复审。通过后，仍须负责人另行书面批准 fixture 与标签内容、哈希、`N`、运行次数、标签流程和本地输出目录，才可运行评估。
-- 最终总结最后一行须按 `Australia/Sydney` 实际时间写成 `完成时间：HH:MM`。
+- 扫描器是否覆盖所有对象层级（fixture 根、单位、窗口行，manifest 根、条目），是否可被转义、代理对、`\/`、非 ASCII 键名或紧邻分隔符绕过；是否存在把合法 JSON 误判为重复的情形。
+- 判定顺序：重复检查是否确实在 `checkKeys`、类型检查与标签语义检查之前，且停止行不含输入值或成员名。
+- revision 守卫是否在任何估计与记录打印之前。
+- 新增 5 项自检是否真的覆盖两项发现；冻结口径与 28 个样例是否未变；是否存在新增阈值、规则或网络／文件写入。
+- 文档是否已写入新规则，且未改变任何冻结决定或宣称评估获准。
 
-下一步：原实现会话在本 handoff 提交推送后修复两项发现并补自检；修复提交完成后，才由全新独立复审会话开始只读复审。
+## 完成标准与停止条件
+
+- 通过标准：两项发现均已闭合，无新增发现，冻结口径未变。
+- 复审为只读：不得修改源码或文档，不得创建 fixture／标签／报告／运行目录，不得运行评估，不得联网或调用模型。
+- 若认为需要修改冻结规则、预注册口径、接触评估材料或联网，停止并报告所需独立授权。
+- 通过后仍须负责人另行书面批准 fixture 与标签内容、哈希、`N`、运行次数、标签流程与本地输出目录，才可运行评估。
+
+## 已知设计取舍（请复审明确认可或否决）
+
+- 重复成员只报对象结构路径、不报成员名，与第一轮「键名不写入停止日志」的结论一致。
+- 重复检测只判成员名重复，不改变其余 JSON 语法；语法错误仍由 `JSONSerialization` 报 `fixture-not-json`／`label-not-json`。
+- 扫描器假设输入已被 `JSONSerialization` 接受为合法 JSON，按合法语法单向推进，不做语法校验。
+
+每份最终报告发送前读取 `Australia/Sydney` 实际时间，最后可见行必须严格为 `完成时间：HH:MM`。
+
+下一步：全新独立会话基于 `f0d7344` 对两项修复做只读复审并给出 PASS 或逐条发现；通过后才进入负责人对评估运行的另行审批。
