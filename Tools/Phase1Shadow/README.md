@@ -27,10 +27,10 @@ swiftc -swift-version 5 -O -o /tmp/phase1-shadow Tools/Phase1Shadow/*.swift
 No Xcode project, no API key, no network. The binary lands in `/tmp`. Expected tail:
 
 ```text
-PHASE1_SELF_CHECKS=30/30
-PHASE1_SELF_SAMPLE_WINDOWS=22
+PHASE1_SELF_CHECKS=34/34
+PHASE1_SELF_SAMPLE_WINDOWS=26
 PHASE1_SELF_SAMPLE_WINDOW_CASES=2
-PHASE1_SELF_SAMPLES=24
+PHASE1_SELF_SAMPLES=28
 PHASE1_SELF_CHECK=PASS
 PHASE1_SELF_CHECK_WROTE_NOTHING=true
 ```
