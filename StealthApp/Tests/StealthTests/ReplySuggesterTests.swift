@@ -53,6 +53,27 @@ final class ReplySuggesterTests: XCTestCase {
         XCTAssertTrue(prompt.contains("Phone: Why this role?"))
         XCTAssertFalse(prompt.contains("You:"))
     }
+
+    /// "Tell me about your UAT experience" was answered as a behaviour question (about 80 words, 30+
+    /// seconds spoken). An open experience question now has its own short tier — without touching the
+    /// STAR rule for "tell me about a time" or the hypothetical rule beside it.
+    func testOpenExperienceQuestionsGetTheirOwnShortTier() {
+        let instructions = Config.replyInstructions
+
+        XCTAssertTrue(instructions.contains("An open-ended experience question"))
+        XCTAssertTrue(instructions.contains("\"tell me about your experience with X\""))
+        XCTAssertTrue(instructions.contains("\"what's your background in X\""))
+        XCTAssertTrue(instructions.contains("gets 2-3 sentences (under 50 words)"),
+                      "the open tier must state a length the model can follow")
+
+        // The tiers the new one sits between are unchanged.
+        XCTAssertTrue(instructions.contains("a simple or factual question gets 1-2 sentences (under 30 words)"))
+        XCTAssertTrue(instructions.contains("A behavioural question"))
+        XCTAssertTrue(instructions.contains("\"tell me about a time\""))
+        XCTAssertTrue(instructions.contains("gets 4-6 short spoken sentences"))
+        XCTAssertTrue(instructions.contains("(under 100 words) organised as situation, task, action, result"))
+        XCTAssertTrue(instructions.contains("For a hypothetical with no matching story, say how Fred would handle it"))
+    }
 }
 
 @MainActor
