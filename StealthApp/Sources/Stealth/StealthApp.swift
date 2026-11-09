@@ -181,7 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
             return
         }
-        let hosting = NSHostingController(rootView: ProfileEditorView(store: coordinator.profile))
+        let hosting = NSHostingController(rootView: ProfileEditorView(coordinator: coordinator))
         let window = NSWindow(contentViewController: hosting)
         window.title = "InterviewAssist Profile"
         window.styleMask = [.titled, .closable, .resizable]

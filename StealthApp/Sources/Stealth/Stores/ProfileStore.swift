@@ -60,6 +60,7 @@ final class ProfileStore: ObservableObject {
     - Company:
     - Role:
     - What they care about most:
+    - Stories to lead with:
 
     ## Candidate
     - Name, location, languages, work rights:

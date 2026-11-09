@@ -4,8 +4,16 @@ import AppKit
 /// The "Edit Profile…" window: a Markdown editor with live syntax colouring.
 struct ProfileEditorView: View {
     @ObservedObject var store: ProfileStore
+    /// Only read for `hasAPIKey`: the Target role sheet needs a key, so the button is disabled without one.
+    @ObservedObject var coordinator: AppCoordinator
+    @State private var isFillingTargetRole = false
 
     private var isLong: Bool { store.text.count > 40_000 }
+
+    init(coordinator: AppCoordinator) {
+        self.coordinator = coordinator
+        self.store = coordinator.profile
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,11 +27,80 @@ struct ProfileEditorView: View {
                         .foregroundStyle(.orange)
                 }
                 Spacer()
+                // Paste a job description and let the model fill the `## Target role` block.
+                Button("Target role") { isFillingTargetRole = true }
+                    .disabled(!coordinator.hasAPIKey)
+                    .help("Fill Target role from a pasted job description")
             }
             .font(.caption)
             .padding(8)
         }
         .frame(minWidth: 520, idealWidth: 680, minHeight: 480, idealHeight: 680)
+        .sheet(isPresented: $isFillingTargetRole) {
+            TargetRoleSheet(store: store)
+        }
+    }
+}
+
+/// The job-description box behind the **Target role** button: paste, generate, done. The profile is
+/// changed only on success (one sheet-level error line otherwise), so a failed or empty reply never
+/// loses what the user typed.
+private struct TargetRoleSheet: View {
+    @ObservedObject var store: ProfileStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var jobDescription = ""
+    @State private var isGenerating = false
+    @State private var failure: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TextEditor(text: $jobDescription)
+                .font(.system(size: 12))
+            if let failure {
+                Text(failure)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button(isGenerating ? "Generating…" : "Generate", action: generate)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(isGenerating || jobDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(14)
+        .frame(minWidth: 520, idealWidth: 600, minHeight: 320, idealHeight: 380)
+    }
+
+    private func generate() {
+        guard !isGenerating else { return }
+        isGenerating = true
+        failure = nil
+        let description = jobDescription
+        let profile = store.text
+        Task {
+            // The same key path the services use; the button is only enabled while one is stored.
+            let apiKey = await Task.detached { KeychainStore.load() }.value
+            guard let apiKey else {
+                isGenerating = false
+                failure = "No API key stored."
+                return
+            }
+            let result = await TargetRoleFiller.fill(
+                jobDescription: description,
+                storyTitles: TargetRoleFiller.storyTitles(in: profile),
+                apiKey: apiKey)
+            isGenerating = false
+            switch result {
+            case .success(let raw):
+                store.text = TargetRoleFiller.applying(raw, to: store.text)
+                dismiss()
+            case .failure:
+                failure = "Couldn't generate — try again."
+            }
+        }
     }
 }
 
